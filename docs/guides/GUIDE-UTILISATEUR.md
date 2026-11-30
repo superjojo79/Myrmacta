@@ -526,7 +526,7 @@ de langue dans le sélecteur recharge le catalogue. Les codes techniques des cha
 
 | Type | Rôle (`capability`) | Champs de config (formulaire généré) |
 |---|---|---|
-| `http-rest` | trigger **et** service (`BOTH`) | `webhookEnabled` (case cochée par défaut ; décochée = instance « service seul », voir ci-dessous), `baseUrl` (optionnel, appels SERVICE), `webhookAuthType` (liste HMAC / token), `webhookSecret`, `processKey`, `dossierTypeCode` (ces quatre-là exigés seulement si le webhook est actif), `authHeaderValue` (optionnel, mot de passe — appels SERVICE), `authMode` et champs `oauth*` (authentification OAuth2, voir ci-dessous), `mapping` (optionnel) |
+| `http-rest` | trigger **et** service (`BOTH`) | `webhookEnabled` (case cochée par défaut ; décochée = instance « service seul », voir ci-dessous), `baseUrl` (optionnel, appels SERVICE), `webhookAuthType` (liste HMAC / token), `webhookSecret`, `processKey`, `dossierTypeCode` (ces quatre-là exigés seulement si le webhook est actif), `authHeaderValue` (optionnel, mot de passe — appels SERVICE), `authMode` (`STATIC_HEADER`, `BASIC` ou OAuth2) avec `basicUsername` / `basicPassword` ou les champs `oauth*` (voir ci-dessous), `customHeaders` (optionnel, en-têtes statiques chiffrés — appels SERVICE), `mapping` (optionnel) |
 | `flowable-signal` | trigger **et** service | `signalName`, `processKey`, `dossierTypeCode`, `mapping` (optionnel) |
 | `scheduler` | trigger | `cronExpression`, `processKey`, `dossierTypeCode` |
 | `flowable-callback` | callback | `webhookAuthType`, `webhookSecret`, `messageName`, `correlationVariableName`, `correlationValuePath`, `mapping` (optionnel) |
@@ -555,6 +555,13 @@ connecteur `http-rest` qui ne sert qu'à appeler une API (SIRH, IAM, ITSM, ERP�
 Méthodes acceptées : `GET`, `POST`, `PUT`, `PATCH` et `DELETE` (sans corps pour `GET` et `DELETE` ; `PATCH` porte un corps,
 comme `POST` et `PUT` — mises à jour partielles OData). Un exemple complet coordonne trois applications avec des validations
 humaines : [exemples/onboarding-collaborateur](../../exemples/onboarding-collaborateur/README.md).
+
+**Authentification Basic et en-têtes statiques (TODO §157).** `authMode = BASIC` : renseigner `basicUsername` (sans `:`) et `basicPassword`
+(chiffré, jamais réaffiché) ; Myrmacta envoie `Authorization: Basic base64(utilisateur:mot de passe)` en UTF-8. `authHeaderValue` est alors
+ignoré et un `Authorization` donné par le process est écarté ; pas de rejeu sur `401`. Sans `baseUrl`, ces identifiants partent vers l'URL donnée à
+chaque appel : fixez `baseUrl`. `customHeaders` ajoute à chaque appel SERVICE des en-têtes fixes, par exemple `{"X-Api-Key":"…","X-Tenant":"acme"}`
+(20 au plus, chiffrés au repos). `Authorization`, `Host`, les en-têtes de cadrage et `Proxy-*` sont refusés. **L'en-tête de l'instance prime** : un en-tête
+de même nom fourni par le process est ignoré sans erreur.
 
 **Appeler une API protégée par OAuth2 (Microsoft Entra ID : D365 F&O, Dataverse, Graph).** Sur un connecteur `http-rest`, choisir
 `authMode = OAUTH2_CLIENT_CREDENTIALS` : Myrmacta obtient lui-même le jeton d'accès, le garde en mémoire et le renouvelle avant son

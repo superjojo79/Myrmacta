@@ -174,6 +174,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 154 | [Yousign : langue du signataire](154-yousign-langue-du-signataire.md) | clos | — |
 | 155 | [Envoi vers l'eBox citoyen et entreprise (rôle expéditeur)](155-envoi-ebox-citoyen-et-entreprise.md) | ouvert | — |
 | 156 | [Signature eID visible, placée par ancre](156-signature-eid-visible-par-ancre.md) | clos | — |
+| 157 | [http-rest : authentification Basic et en-têtes d'instance](157-http-rest-authentification-basic-et-en-tetes-d-instance.md) | clos | — |
 
 ## Sections de l'ancien registre
 

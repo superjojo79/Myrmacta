@@ -838,6 +838,95 @@ class HttpRestConnectorTest {
         connector.validate(serviceConfig(Map.of("customHeaders", "  ")));
     }
 
+    @Test
+    void validate_basicRequiresBaseUrl() {
+        Map<String, Object> config = new HashMap<>(Map.of("webhookEnabled", false,
+                "authMode", "BASIC", "basicUsername", "u", "basicPassword", "p"));
+        assertThatThrownBy(() -> connector.validate(config))
+                .isInstanceOf(ConnectorValidationException.class)
+                .hasMessageContaining("BASIC requires baseUrl so credentials cannot leave the base host");
+        config.put("baseUrl", "  ");
+        assertThatThrownBy(() -> connector.validate(config)).isInstanceOf(ConnectorValidationException.class);
+    }
+
+    @Test
+    void validate_customHeadersRequireBaseUrl() {
+        Map<String, Object> config = new HashMap<>(Map.of("webhookEnabled", false, "customHeaders", "{\"X-A\":\"v\"}"));
+        assertThatThrownBy(() -> connector.validate(config))
+                .isInstanceOf(ConnectorValidationException.class)
+                .hasMessageContaining("customHeaders requires baseUrl");
+        // Vider reste possible sans baseUrl.
+        for (String empty : List.of("{}", " { } ", "", "  ")) {
+            config.put("customHeaders", empty);
+            connector.validate(config);
+        }
+    }
+
+    @Test
+    void customHeaders_withStaticHeaderAuthKeepAuthHeaderValue() throws Exception {
+        var config = serviceConfig(Map.of("authHeaderValue", "Bearer cfg", "customHeaders", "{\"X-Api-Key\":\"k1\"}"));
+        connector.validate(config);
+
+        connector.execute(serviceInstance(config), Map.of("path", "/x"));
+
+        assertThat(httpSender.last.headers()).containsEntry("Authorization", "Bearer cfg").containsEntry("X-Api-Key", "k1");
+    }
+
+    @Test
+    void basicAuth_ignoresLowercaseCallerAuthorization() throws Exception {
+        var config = serviceConfig(Map.of("authMode", "BASIC", "basicUsername", "u", "basicPassword", "p"));
+
+        connector.execute(serviceInstance(config), Map.of("path", "/x", "headers", Map.of("authorization", "Bearer caller")));
+
+        String expected = "Basic " + java.util.Base64.getEncoder().encodeToString("u:p".getBytes(StandardCharsets.UTF_8));
+        assertThat(httpSender.last.headers()).containsEntry("Authorization", expected);
+        assertThat(httpSender.last.headers().values()).doesNotContain("Bearer caller");
+    }
+
+    @Test
+    void validate_customHeadersRefuseContentLength() {
+        assertThatThrownBy(() -> connector.validate(serviceConfig(Map.of("customHeaders", "{\"Content-Length\":\"5\"}"))))
+                .isInstanceOf(ConnectorValidationException.class);
+    }
+
+    @Test
+    void validate_invalidCustomHeadersDoesNotEchoTheValue() {
+        assertThatThrownBy(() -> connector.validate(
+                        serviceConfig(Map.of("customHeaders", "{\"X-A\":\"topsecret\\r\\nInjected: 1\"}"))))
+                .isInstanceOf(ConnectorValidationException.class)
+                .satisfies(ex -> assertThat(ex.getMessage()).doesNotContain("topsecret"));
+    }
+
+    @Test
+    void validate_customHeaderValuesMustBeAsciiAndBounded() {
+        for (String json : List.of("{\"X-A\":\"caf\u00e9\"}",
+                "{\"X-A\":\"" + "a".repeat(4097) + "\"}")) {
+            assertThatThrownBy(() -> connector.validate(serviceConfig(Map.of("customHeaders", json))))
+                    .as(json.length() > 100 ? "too long" : json)
+                    .isInstanceOf(ConnectorValidationException.class);
+        }
+        assertThatThrownBy(() -> connector.validate(serviceConfig(Map.of("customHeaders", "{\"X-A\":\"caf\u00e9\"}"))))
+                .hasMessageContaining("header X-A must be ASCII");
+        connector.validate(serviceConfig(Map.of("customHeaders", "{\"X-A\":\"" + "a".repeat(4096) + "\"}")));
+        // Taille totale > 16384 caractères : 5 valeurs de 4000 + noms.
+        StringBuilder big = new StringBuilder("{");
+        for (int i = 0; i < 5; i++) {
+            big.append(i > 0 ? "," : "").append("\"X-H").append(i).append("\":\"").append("a".repeat(3900)).append("\"");
+        }
+        big.append("}");
+        assertThat(big.length()).isGreaterThan(16384 - 1000);
+        big.insert(big.length() - 1, ",\"X-Z\":\"" + "b".repeat(1000) + "\"");
+        assertThat(big.length()).isGreaterThan(16384);
+        assertThatThrownBy(() -> connector.validate(serviceConfig(Map.of("customHeaders", big.toString()))))
+                .isInstanceOf(ConnectorValidationException.class);
+    }
+
+    @Test
+    void callerHeaderIsNotSubjectToTheAsciiRule() throws Exception {
+        connector.execute(serviceInstance(serviceConfig(Map.of())), Map.of("path", "/x", "headers", Map.of("X-A", "café")));
+        assertThat(httpSender.last.headers()).containsEntry("X-A", "café");
+    }
+
     private static ConnectorInstanceData instance(Map<String, Object> config) {
         return new ConnectorInstanceData(
                 UUID.randomUUID(), "tenant_dev", "http", "http-rest", true, new HashMap<>(config));

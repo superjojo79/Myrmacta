@@ -558,9 +558,8 @@ humaines : [exemples/onboarding-collaborateur](../../exemples/onboarding-collabo
 
 **Authentification Basic et en-têtes statiques (TODO §157).** `authMode = BASIC` : renseigner `basicUsername` (sans `:`) et `basicPassword`
 (chiffré, jamais réaffiché) ; Myrmacta envoie `Authorization: Basic base64(utilisateur:mot de passe)` en UTF-8. `authHeaderValue` est alors
-ignoré et un `Authorization` donné par le process est écarté ; pas de rejeu sur `401`. Sans `baseUrl`, ces identifiants partent vers l'URL donnée à
-chaque appel : fixez `baseUrl`. `customHeaders` ajoute à chaque appel SERVICE des en-têtes fixes, par exemple `{"X-Api-Key":"…","X-Tenant":"acme"}`
-(20 au plus, chiffrés au repos). `Authorization`, `Host`, les en-têtes de cadrage et `Proxy-*` sont refusés. **L'en-tête de l'instance prime** : un en-tête
+ignoré et un `Authorization` donné par le process est écarté ; pas de rejeu sur `401`. `baseUrl` est obligatoire avec `BASIC` (sans elle l'enregistrement est refusé). `customHeaders` ajoute à chaque appel SERVICE des en-têtes fixes, par exemple `{"X-Api-Key":"…","X-Tenant":"acme"}`
+(20 au plus, chiffrés au repos ; `baseUrl` obligatoire, sinon refusé ; pour vider, envoyer `{}` ; valeurs ASCII de 4096 caractères au plus, 16384 au total). `Authorization`, `Host`, les en-têtes de cadrage et `Proxy-*` sont refusés. **L'en-tête de l'instance prime** : un en-tête
 de même nom fourni par le process est ignoré sans erreur.
 
 **Appeler une API protégée par OAuth2 (Microsoft Entra ID : D365 F&O, Dataverse, Graph).** Sur un connecteur `http-rest`, choisir

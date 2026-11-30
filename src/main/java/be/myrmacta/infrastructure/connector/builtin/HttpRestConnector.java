@@ -50,6 +50,8 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
     static final String BASIC = "BASIC";
     /** TODO §157 (D-HTTP-INSTANCE-HEADERS) : borne du nombre d'en-têtes statiques d'une instance. */
     static final int MAX_CUSTOM_HEADERS = 20;
+    static final int MAX_CUSTOM_HEADER_VALUE = 4096;
+    static final int MAX_CUSTOM_HEADERS_JSON = 16384;
     /** TODO §116 (D-HTTP-PATCH) : PATCH avec corps, comme POST et PUT. GET et DELETE restent sans corps (§112). */
     private static final Set<String> SUPPORTED_METHODS = Set.of("GET", "POST", "PUT", "PATCH", "DELETE");
     private static final Set<String> BODYLESS_METHODS = Set.of("GET", "DELETE");
@@ -339,13 +341,22 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
             validateWebhook(config);
         }
         validateOutboundAuth(config);
-        validateCustomHeaders(config.get("customHeaders"));
+        Map<String, String> instanceHeaders = validateCustomHeaders(config.get("customHeaders"));
+        // D-HTTP-BASIC / D-HTTP-INSTANCE-HEADERS : sans baseUrl l'URL est libre, les secrets d'instance fuiraient.
+        boolean hasBaseUrl = stringOr(config.get("baseUrl"), null) != null;
+        if (!hasBaseUrl && BASIC.equals(stringOr(config.get("authMode"), STATIC_HEADER))) {
+            throw new ConnectorValidationException("BASIC requires baseUrl so credentials cannot leave the base host");
+        }
+        if (!hasBaseUrl && !instanceHeaders.isEmpty()) {
+            throw new ConnectorValidationException(
+                    "customHeaders requires baseUrl so headers cannot leave the base host; to clear, send {}");
+        }
     }
 
     /** TODO §157 (D-HTTP-INSTANCE-HEADERS) : refus à l'enregistrement d'un {@code customHeaders} inutilisable. */
-    private void validateCustomHeaders(Object raw) {
+    private Map<String, String> validateCustomHeaders(Object raw) {
         try {
-            parseCustomHeaders(raw);
+            return parseCustomHeaders(raw);
         } catch (IllegalArgumentException ex) {
             throw new ConnectorValidationException("customHeaders: " + ex.getMessage());
         }
@@ -358,6 +369,9 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
         }
         if (!(raw instanceof String json)) {
             throw new IllegalArgumentException("must be a JSON object");
+        }
+        if (json.length() > MAX_CUSTOM_HEADERS_JSON) {
+            throw new IllegalArgumentException("is too large (at most " + MAX_CUSTOM_HEADERS_JSON + " characters)");
         }
         Object parsed;
         try {
@@ -379,6 +393,7 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
                 throw new IllegalArgumentException("header " + name + " must have a text value");
             }
             checkHeader(name, String.valueOf(value));
+            checkInstanceValue(name, String.valueOf(value));
             String lower = name.toLowerCase(Locale.ROOT);
             if ("host".equals(lower) || "authorization".equals(lower)) {
                 throw new IllegalArgumentException("header " + name + " is not allowed (use authMode for authentication)");
@@ -958,6 +973,17 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
         String lower = name.toLowerCase(Locale.ROOT);
         if (FRAMING_HEADERS.contains(lower) || lower.startsWith("proxy-")) {
             throw new IllegalArgumentException("header " + name + " is not allowed");
+        }
+    }
+
+    /** En-têtes d'instance seulement : le client envoie « ? » pour un caractère non ASCII ; valeur bornée. */
+    private static void checkInstanceValue(String name, String value) {
+        if (value.chars().anyMatch(c -> c > 0x7E)) {
+            throw new IllegalArgumentException("header " + name + " must be ASCII");
+        }
+        if (value.length() > MAX_CUSTOM_HEADER_VALUE) {
+            throw new IllegalArgumentException("header " + name + " is too long (at most "
+                    + MAX_CUSTOM_HEADER_VALUE + " characters)");
         }
     }
 

@@ -19,8 +19,15 @@ passe par `authMode`). Les contrôles sont partagés avec les `headers` de l'app
 nom (insensible à la casse) fourni par l'appelant est ignoré en silence. Écarté : le refuser avec une erreur, car un process
 générique ne connaît pas les en-têtes posés par l'administrateur et ne devrait pas échouer pour cela.
 
-Sans `baseUrl`, les identifiants Basic et les en-têtes d'instance partent vers l'URL donnée à chaque appel, comme
-`authHeaderValue` ([§112](112-orchestration-technique-requete-construite-par-le-bpmn.md)) : le guide recommande de fixer `baseUrl`.
+**Revue adversariale.** `BASIC` exige `baseUrl` (« BASIC requires baseUrl so credentials cannot leave the base host ») et un
+`customHeaders` non vide l'exige aussi (pour vider : envoyer `{}`) : sans `baseUrl` l'URL est libre à chaque appel et ces secrets
+partiraient vers un hôte quelconque. Les valeurs d'en-tête d'instance sont limitées à l'ASCII imprimable (le client envoie `?` pour
+le reste, d'où « header X must be ASCII »), à 4096 caractères chacune et 16384 caractères pour le JSON entier. Les en-têtes de l'appelant
+ne sont pas soumis à ces bornes. Point ouvert résolu pour `BASIC` et `customHeaders` ; `authHeaderValue` reste inchangé : sans `baseUrl`,
+il part vers l'URL donnée à chaque appel, comme en [§112](112-orchestration-technique-requete-construite-par-le-bpmn.md).
+
+**Point ouvert.** En `STATIC_HEADER`, l'appelant peut écraser `authHeaderValue` avec un en-tête `authorization` d'une autre casse
+(comportement préexistant, non traité ici).
 
 **Impacte :** `docs/specs/06-connecteurs.md`, `docs/specs/18-connecteur-http-rest-service.md`,
 `docs/guides/GUIDE-UTILISATEUR.md`.

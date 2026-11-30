@@ -209,6 +209,20 @@ Livré en complément du rôle SERVICE (§48) :
   ce drapeau ne coupe que l'entrée).
 - **`DELETE`**, sans corps. **`PATCH`**, avec corps comme `POST` et `PUT` (TODO §116).
 
+## Implémentation — Basic et en-têtes d'instance (TODO §157)
+
+- **`authMode = BASIC`** : `basicUsername` (sans `:` ni caractère de contrôle) et `basicPassword` (`PASSWORD`, chiffré) sont
+  tous deux requis. Le serveur envoie `Authorization: Basic base64(utilisateur:mot de passe)` (UTF-8). `authHeaderValue` n'est
+  jamais envoyé dans ce mode, et un `Authorization` fourni par l'appelant (`headers`) est supprimé, comme en OAuth2. Pas de
+  rejeu sur `401`. **Exige `baseUrl`** (refus à l'enregistrement sinon).
+- **`customHeaders`** (`SECRET_TEXTAREA`, chiffré) : objet JSON `{"Nom":"valeur"}` de 20 entrées au plus, ajouté à chaque appel
+  SERVICE. Refusés à l'enregistrement : JSON non objet, nom hors RFC 7230, caractère de contrôle, `Host`, `Authorization`,
+  en-têtes de cadrage et `Proxy-*` (contrôles partagés avec les `headers` de l'appelant : `checkHeader`). **L'instance prime** :
+  un en-tête de même nom (insensible à la casse) fourni par l'appelant est ignoré sans erreur. **Exige `baseUrl`** s'il est non vide
+  (pour vider : `{}`). Valeurs ASCII uniquement, 4096 caractères au plus chacune, 16384 pour le JSON entier (en-têtes d'instance seulement).
+
+Tests de référence : `HttpRestConnectorTest.basicAuth_*`, `customHeaders_*`, `validate_customHeaders*`.
+
 ## Implémentation — PATCH (TODO §116, issue #261)
 
 `http-rest` envoie `PATCH` par Apache HttpClient 5 (version gérée par Spring Boot). L'URL garde le nom d'hôte d'origine :

@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -45,6 +46,12 @@ import tools.jackson.databind.ObjectMapper;
 public class HttpRestConnector implements ConnectorDefinition, TriggerConnector, ServiceConnector {
 
     private static final String STATIC_HEADER = "STATIC_HEADER";
+    /** TODO §157 (D-HTTP-BASIC) : Basic construit côté serveur depuis basicUsername et basicPassword. */
+    static final String BASIC = "BASIC";
+    /** TODO §157 (D-HTTP-INSTANCE-HEADERS) : borne du nombre d'en-têtes statiques d'une instance. */
+    static final int MAX_CUSTOM_HEADERS = 20;
+    static final int MAX_CUSTOM_HEADER_VALUE = 4096;
+    static final int MAX_CUSTOM_HEADERS_JSON = 16384;
     /** TODO §116 (D-HTTP-PATCH) : PATCH avec corps, comme POST et PUT. GET et DELETE restent sans corps (§112). */
     private static final Set<String> SUPPORTED_METHODS = Set.of("GET", "POST", "PUT", "PATCH", "DELETE");
     private static final Set<String> BODYLESS_METHODS = Set.of("GET", "DELETE");
@@ -204,17 +211,45 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
                         List.of(),
                         "Sent verbatim as the Authorization header on SERVICE calls, "
                                 + "e.g. 'Bearer xxx' or 'Basic yyy'. Leave empty for no auth header. "
-                                + "Ignored (never sent) when authMode is OAUTH2_CLIENT_CREDENTIALS."),
+                                + "Ignored (never sent) when authMode is BASIC or OAUTH2_CLIENT_CREDENTIALS."),
                 new ConfigField(
                         "authMode",
                         "Outbound authentication",
                         ConfigFieldType.SELECT,
                         false,
                         STATIC_HEADER,
-                        List.of(STATIC_HEADER, OAuth2TokenProvider.MODE),
+                        List.of(STATIC_HEADER, BASIC, OAuth2TokenProvider.MODE),
                         "SERVICE calls only. STATIC_HEADER sends authHeaderValue as is (default). "
+                                + "BASIC builds 'Authorization: Basic base64(user:password)' from basicUsername "
+                                + "and basicPassword. "
                                 + "OAUTH2_CLIENT_CREDENTIALS obtains, caches and renews a Bearer token "
                                 + "(e.g. Microsoft Entra ID for D365 F&O, Dataverse, Graph)."),
+                new ConfigField(
+                        "basicUsername",
+                        "Basic user name",
+                        ConfigFieldType.STRING,
+                        false,
+                        null,
+                        List.of(),
+                        "Used only when authMode is BASIC. Must not contain ':' or a control character."),
+                new ConfigField(
+                        "basicPassword",
+                        "Basic password",
+                        ConfigFieldType.PASSWORD,
+                        false,
+                        null,
+                        List.of(),
+                        "Encrypted at rest. Required when authMode is BASIC. Sent UTF-8 encoded."),
+                new ConfigField(
+                        "customHeaders",
+                        "Static headers",
+                        ConfigFieldType.SECRET_TEXTAREA,
+                        false,
+                        null,
+                        List.of(),
+                        "JSON object {\"X-Api-Key\":\"...\"} of at most 20 headers added to every SERVICE call. "
+                                + "Encrypted at rest. A caller header of the same name is ignored. Authorization, "
+                                + "Host, framing and Proxy-* headers are refused: use authMode for authentication."),
                 new ConfigField(
                         "oauthTokenUrl",
                         "OAuth2 token URL",
@@ -306,6 +341,69 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
             validateWebhook(config);
         }
         validateOutboundAuth(config);
+        Map<String, String> instanceHeaders = validateCustomHeaders(config.get("customHeaders"));
+        // D-HTTP-BASIC / D-HTTP-INSTANCE-HEADERS : sans baseUrl l'URL est libre, les secrets d'instance fuiraient.
+        boolean hasBaseUrl = stringOr(config.get("baseUrl"), null) != null;
+        if (!hasBaseUrl && BASIC.equals(stringOr(config.get("authMode"), STATIC_HEADER))) {
+            throw new ConnectorValidationException("BASIC requires baseUrl so credentials cannot leave the base host");
+        }
+        if (!hasBaseUrl && !instanceHeaders.isEmpty()) {
+            throw new ConnectorValidationException(
+                    "customHeaders requires baseUrl so headers cannot leave the base host; to clear, send {}");
+        }
+    }
+
+    /** TODO §157 (D-HTTP-INSTANCE-HEADERS) : refus à l'enregistrement d'un {@code customHeaders} inutilisable. */
+    private Map<String, String> validateCustomHeaders(Object raw) {
+        try {
+            return parseCustomHeaders(raw);
+        } catch (IllegalArgumentException ex) {
+            throw new ConnectorValidationException("customHeaders: " + ex.getMessage());
+        }
+    }
+
+    /** Objet JSON {@code {"Nom":"valeur"}} ; vide ou absent = aucun en-tête. Mêmes contrôles que {@link #applyHeaders}. */
+    private Map<String, String> parseCustomHeaders(Object raw) {
+        if (raw == null || (raw instanceof String text && text.isBlank())) {
+            return Map.of();
+        }
+        if (!(raw instanceof String json)) {
+            throw new IllegalArgumentException("must be a JSON object");
+        }
+        if (json.length() > MAX_CUSTOM_HEADERS_JSON) {
+            throw new IllegalArgumentException("is too large (at most " + MAX_CUSTOM_HEADERS_JSON + " characters)");
+        }
+        Object parsed;
+        try {
+            parsed = objectMapper.readValue(json, Object.class);
+        } catch (JacksonException ex) {
+            throw new IllegalArgumentException("is not valid JSON");
+        }
+        if (!(parsed instanceof Map<?, ?> map)) {
+            throw new IllegalArgumentException("must be a JSON object");
+        }
+        if (map.size() > MAX_CUSTOM_HEADERS) {
+            throw new IllegalArgumentException("accepts at most " + MAX_CUSTOM_HEADERS + " headers");
+        }
+        Map<String, String> result = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            String name = String.valueOf(entry.getKey()).strip();
+            Object value = entry.getValue();
+            if (value == null || value instanceof Map<?, ?> || value instanceof List<?>) {
+                throw new IllegalArgumentException("header " + name + " must have a text value");
+            }
+            checkHeader(name, String.valueOf(value));
+            checkInstanceValue(name, String.valueOf(value));
+            String lower = name.toLowerCase(Locale.ROOT);
+            if ("host".equals(lower) || "authorization".equals(lower)) {
+                throw new IllegalArgumentException("header " + name + " is not allowed (use authMode for authentication)");
+            }
+            if (result.keySet().stream().anyMatch(n -> n.equalsIgnoreCase(name))) {
+                throw new IllegalArgumentException("header " + name + " is duplicated");
+            }
+            result.put(name, String.valueOf(value));
+        }
+        return result;
     }
 
     /** TODO §112 (D-ORCH-SERVICE-ONLY) : absent = vrai (comportement d'avant) ; seul un faux explicite le coupe. */
@@ -368,6 +466,15 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
     private void validateOutboundAuth(Map<String, Object> config) {
         String mode = stringOr(config.get("authMode"), STATIC_HEADER);
         if (STATIC_HEADER.equals(mode)) {
+            return;
+        }
+        if (BASIC.equals(mode)) {
+            String user = requireString(config, "basicUsername");
+            if (user.indexOf(':') >= 0 || hasControlCharacter(user)) {
+                throw new ConnectorValidationException(
+                        "basicUsername must not contain ':' or a control character");
+            }
+            requireString(config, "basicPassword");
             return;
         }
         if (!OAuth2TokenProvider.MODE.equals(mode)) {
@@ -770,16 +877,28 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
             byte[] requestBody,
             boolean oauth) {
         Map<String, String> headers = new LinkedHashMap<>();
+        boolean basic = BASIC.equals(stringOr(instance.config().get("authMode"), STATIC_HEADER));
         Object authHeaderValue = instance.config().get("authHeaderValue");
-        if (!oauth && authHeaderValue instanceof String authValue && !authValue.isBlank()) {
+        if (!oauth && !basic && authHeaderValue instanceof String authValue && !authValue.isBlank()) {
             headers.put("Authorization", authValue);
         }
         applyHeaders(headers, inputParams.get("headers"));
-        if (oauth) {
-            // Le jeton du connecteur prévaut toujours : un en-tête Authorization fourni par l'appelant est ignoré.
+        if (oauth || basic) {
+            // Le jeton ou l'identifiant du connecteur prévaut toujours : un Authorization de l'appelant est ignoré.
             headers.keySet().removeIf(name -> "authorization".equalsIgnoreCase(name.trim()));
-            headers.put("Authorization", "Bearer " + tokenProvider.accessToken(instance));
         }
+        if (oauth) {
+            headers.put("Authorization", "Bearer " + tokenProvider.accessToken(instance));
+        } else if (basic) {
+            String credentials = requireString(instance.config(), "basicUsername") + ":"
+                    + requireString(instance.config(), "basicPassword");
+            headers.put("Authorization", "Basic "
+                    + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8)));
+        }
+        // D-HTTP-INSTANCE-HEADERS : l'instance prime, un en-tête de même nom fourni par l'appelant est ignoré.
+        Map<String, String> instanceHeaders = parseCustomHeaders(instance.config().get("customHeaders"));
+        headers.keySet().removeIf(name -> instanceHeaders.keySet().stream().anyMatch(n -> n.equalsIgnoreCase(name.trim())));
+        headers.putAll(instanceHeaders);
         headers.put("Host", pinned.originalHost());
         try {
             return httpSender.send(new HttpCallRequest(
@@ -830,23 +949,46 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
         }
         for (Map.Entry<String, Object> entry : ((Map<String, Object>) headersMap).entrySet()) {
             String name = entry.getKey() == null ? "" : entry.getKey().strip();
-            // Revue §112 (B3) : nom conforme au token RFC 7230, valeur sans caractère de contrôle (un CR seul passait).
-            if (!HEADER_NAME.matcher(name).matches()) {
-                throw new IllegalArgumentException("header names must be RFC 7230 tokens");
-            }
             String value = String.valueOf(entry.getValue());
-            if (value.chars().anyMatch(c -> (c < 0x20 && c != '\t') || c == 0x7F)) {
-                throw new IllegalArgumentException("header " + name + " contains a control character");
-            }
+            checkHeader(name, value);
             if ("host".equalsIgnoreCase(name)) {
                 continue;
             }
-            // Seconde revue §112 (bas 3) : les en-têtes de cadrage et de connexion appartiennent au client HTTP.
-            if (FRAMING_HEADERS.contains(name.toLowerCase(Locale.ROOT)) || name.toLowerCase(Locale.ROOT).startsWith("proxy-")) {
-                throw new IllegalArgumentException("header " + name + " is not allowed");
-            }
             target.put(name, value);
         }
+    }
+
+    /**
+     * Contrôles communs d'un en-tête (appelant et instance). Revue §112 (B3) : nom conforme au token RFC 7230, valeur
+     * sans caractère de contrôle (un CR seul passait). Seconde revue §112 (bas 3) : les en-têtes de cadrage et de
+     * connexion appartiennent au client HTTP. {@code Host} n'est pas traité ici : chacun décide (ignoré ou refusé).
+     */
+    private static void checkHeader(String name, String value) {
+        if (!HEADER_NAME.matcher(name).matches()) {
+            throw new IllegalArgumentException("header names must be RFC 7230 tokens");
+        }
+        if (hasControlCharacter(value)) {
+            throw new IllegalArgumentException("header " + name + " contains a control character");
+        }
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (FRAMING_HEADERS.contains(lower) || lower.startsWith("proxy-")) {
+            throw new IllegalArgumentException("header " + name + " is not allowed");
+        }
+    }
+
+    /** En-têtes d'instance seulement : le client envoie « ? » pour un caractère non ASCII ; valeur bornée. */
+    private static void checkInstanceValue(String name, String value) {
+        if (value.chars().anyMatch(c -> c > 0x7E)) {
+            throw new IllegalArgumentException("header " + name + " must be ASCII");
+        }
+        if (value.length() > MAX_CUSTOM_HEADER_VALUE) {
+            throw new IllegalArgumentException("header " + name + " is too long (at most "
+                    + MAX_CUSTOM_HEADER_VALUE + " characters)");
+        }
+    }
+
+    private static boolean hasControlCharacter(String value) {
+        return value.chars().anyMatch(c -> (c < 0x20 && c != '\t') || c == 0x7F);
     }
 
     private Map<String, Object> mapPaths(Object item, Map<String, Object> paths) {

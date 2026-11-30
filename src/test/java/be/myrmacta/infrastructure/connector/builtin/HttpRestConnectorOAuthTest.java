@@ -118,6 +118,23 @@ class HttpRestConnectorOAuthTest {
     }
 
     @Test
+    void instanceCustomHeadersSurviveTheReplayAfter401AndAuthorizationStaysTheBearer() {
+        apiStatuses.add(401);
+        apiStatuses.add(200);
+        Map<String, Object> config = oauthConfig();
+        config.put("baseUrl", "https://erp.example.com/data/");
+        config.put("customHeaders", "{\"X-Api-Key\":\"k1\"}");
+        connector.validate(config);
+
+        Map<String, Object> result = connector.execute(instance(config), Map.of("path", "/Vendors"));
+
+        assertThat(result).containsEntry("status", 200);
+        assertThat(apiCalls()).hasSize(2).allSatisfy(c -> assertThat(c.headers()).containsEntry("X-Api-Key", "k1"));
+        assertThat(apiCalls().get(0).headers()).containsEntry("Authorization", "Bearer tok-1");
+        assertThat(apiCalls().get(1).headers()).containsEntry("Authorization", "Bearer tok-2");
+    }
+
+    @Test
     void a401RefreshesTheTokenAndRetriesExactlyOnce() {
         apiStatuses.add(401);
         apiStatuses.add(200);

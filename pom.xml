@@ -47,7 +47,7 @@
         <poi.version>6.0.0</poi.version>
         <commons-csv.version>1.14.1</commons-csv.version>
         <!-- TODO §121 (D-CAL-ICS) — lecture des calendriers ICS (BSD-3-Clause), en infrastructure seulement. -->
-        <ical4j.version>4.4.0</ical4j.version>
+        <ical4j.version>4.5.0</ical4j.version>
         <!-- TODO §138 (D-EID-VALIDATION) — validation PAdES de la signature apportée par carte eID : DSS de la
              Commission européenne (LGPL-2.1). Son POM parent déclare PDFBox 3.0.8, HttpClient 5.6.5 et BouncyCastle
              1.86 : BouncyCastle est aligné ci-dessous pour tout le projet (sshj compris). -->

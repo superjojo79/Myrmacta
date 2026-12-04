@@ -1,0 +1,28 @@
+{
+  "description": "Demandes types et skill attendu. Rejouer avec l'outil d'évaluation de skills après toute modification d'une description. expected = null : aucun skill de ce plugin ne doit se déclencher.",
+  "cases": [
+    {"prompt": "Voici la spec de notre processus d'arrivée des collaborateurs, construis-moi la solution Myrmacta complète.", "expected": "myrmacta-flavor"},
+    {"prompt": "À partir de ce cahier des charges, fais-moi une flavor pour la gestion du courrier entrant.", "expected": "myrmacta-flavor"},
+    {"prompt": "Comment préparer une flavor onboarding pour la publier en version 1.0 ?", "expected": "myrmacta-flavor"},
+    {"prompt": "Je me connecte au serveur MCP de Myrmacta, dans quel ordre appeler les outils pour déployer un workflow ?", "expected": "myrmacta-mcp"},
+    {"prompt": "Pourquoi publish_draft est refusé sur mon instance ?", "expected": "myrmacta-mcp"},
+    {"prompt": "Mon agent doit-il lire les dossiers pendant qu'il conçoit la configuration ?", "expected": "myrmacta-mcp"},
+    {"prompt": "Définis un type de dossier DEMANDE_CONGE avec date de début, date de fin et motif.", "expected": "myrmacta-design-dossier-type"},
+    {"prompt": "Quels types de champ puis-je utiliser et comment rendre un champ obligatoire selon un autre ?", "expected": "myrmacta-design-dossier-type"},
+    {"prompt": "Dessine le process BPMN de validation d'une facture avec une tâche pour le manager et une pour la compta.", "expected": "myrmacta-design-bpmn"},
+    {"prompt": "Comment ajouter une tâche externe pour qu'un tiers réponde sans compte ?", "expected": "myrmacta-design-bpmn"},
+    {"prompt": "Je veux router le courrier selon l'expéditeur et le montant : table de décision ou passerelles ?", "expected": "myrmacta-design-dmn"},
+    {"prompt": "Crée une table DMN d'éligibilité et teste-la avec trois cas.", "expected": "myrmacta-design-dmn"},
+    {"prompt": "Écris la formule qui calcule 20 % du montant et vérifie-la.", "expected": "myrmacta-design-expressions"},
+    {"prompt": "Pourquoi mon expression $now() est refusée ?", "expected": "myrmacta-design-expressions"},
+    {"prompt": "Configure un connecteur http-rest vers notre SIRH avec authentification Basic et décris ses opérations.", "expected": "myrmacta-design-connectors"},
+    {"prompt": "Importe ce document OpenAPI comme contrat de l'instance de connecteur.", "expected": "myrmacta-design-connectors"},
+    {"prompt": "Génère le PDF de décision et l'accusé de réception par e-mail en français et en anglais.", "expected": "myrmacta-design-documents"},
+    {"prompt": "Aperçu d'un gabarit de notification avant activation.", "expected": "myrmacta-design-documents"},
+    {"prompt": "Qui doit voir les dossiers de la compta, et comment escalader quand l'échéance est dépassée ?", "expected": "myrmacta-design-organisation"},
+    {"prompt": "Quelles étapes un administrateur doit-il faire à la main après l'import de la flavor ?", "expected": "myrmacta-design-organisation"},
+    {"prompt": "Ajoute un endpoint REST au backend Spring Boot de Myrmacta.", "expected": null},
+    {"prompt": "Corrige le test Playwright qui échoue sur la page des dossiers.", "expected": null},
+    {"prompt": "Explique-moi ce qu'est BPMN en général.", "expected": null}
+  ]
+}

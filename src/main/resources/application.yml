@@ -97,8 +97,8 @@ spring:
     model:
       chat: none
     # Serveur MCP M2M (serveur-mcp, D-TRANSPORT/D-ENDPOINT=A) — outillage interne
-    # (API_SERVICE) sous la chaîne Security /api/m2m/** existante : capabilities.tool seul,
-    # annotation-scanner détecte les @McpTool.
+    # (API_SERVICE) sous la chaîne Security /api/m2m/** existante : capabilities tool, resource et prompt (§159,
+    # D-MCP-LC-RESOURCES) ; annotation-scanner détecte les @McpTool, @McpResource et @McpPrompt.
     mcp:
       server:
         enabled: true
@@ -110,8 +110,8 @@ spring:
         type: SYNC
         capabilities:
           tool: true
-          resource: false
-          prompt: false
+          resource: true
+          prompt: true
           completion: false
         annotation-scanner:
           enabled: true

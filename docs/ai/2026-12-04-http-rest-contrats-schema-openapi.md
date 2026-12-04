@@ -70,7 +70,7 @@ jamais de changeSet modifié, architecture hexagonale (parseurs et validateurs e
 (spec 35 : les instances de connecteur y figurent, à étendre au contrat, voir Q7), exposition MCP en lecture, documentation à mettre à jour
 (spec 06 et 18, guide de conception §3septies et §4, guide utilisateur, §158).
 
-Validé par l'utilisateur le : en attente.
+Validé par l'utilisateur le : Q1, Q3 et Q4 tranchées le 2026-12-04 ; hypothèses Q2, Q5 à Q9 à confirmer.
 
 ## Options et arbitrages
 
@@ -150,8 +150,8 @@ identifiants d'instance.
 |---|---|---|---|
 | **Q1** Modèle | O2 seul, O3, O4 | O3, livré en deux temps (manuel d'abord, OpenAPI ensuite) | tranchée par Benoit le 2026-12-04 : O3 |
 | **Q2** Où vit le contrat | par instance (une instance = un service) ; bibliothèque de contrats partagés entre instances | par instance au départ : une instance a un seul `baseUrl`, donc un seul service ; une bibliothèque se déduira plus tard | hypothèse |
-| **Q3** Politique de validation | `ENFORCE` partout ; `WARN` partout ; requête stricte et réponse en avertissement | requête `ENFORCE`, réponse `WARN` : les OpenAPI publiés sont souvent inexacts, mais une requête invalide ne doit jamais partir | ouverte |
-| **Q4** Dépendances | validateur JSON Schema tiers (par ex. networknt, compatibilité Jackson 3 à vérifier) et lecteur OpenAPI maison ; ou validateur maison du sous-ensemble ; `swagger-parser` | validateur tiers éprouvé + lecteur OpenAPI maison limité au sous-ensemble ; décision de dépendance à prendre avant le lot 1 | ouverte (irréversible au sens du cycle) |
+| **Q3** Politique de validation | `ENFORCE` partout ; `WARN` partout ; requête stricte et réponse en avertissement | requête `ENFORCE`, réponse `WARN` : les OpenAPI publiés sont souvent inexacts, mais une requête invalide ne doit jamais partir | tranchée par Benoit le 2026-12-04 : requête `ENFORCE`, réponse `WARN` |
+| **Q4** Dépendances | validateur JSON Schema tiers (par ex. networknt, compatibilité Jackson 3 à vérifier) et lecteur OpenAPI maison ; ou validateur maison du sous-ensemble ; `swagger-parser` | validateur tiers éprouvé + lecteur OpenAPI maison limité au sous-ensemble ; décision de dépendance à prendre avant le lot 1 | tranchée par Benoit le 2026-12-04 : validateur tiers + lecteur maison (version et compatibilité Jackson 3 à vérifier au lot 1) |
 | **Q5** `pattern` et ReDoS | refuser `pattern` ; le plafonner et le borner en temps | plafonner (≤ 256) avec délai d'exécution | hypothèse |
 | **Q6** Import par URL | jamais ; lot 5 avec garde SSRF ; dès le lot 3 | lot 5, après usage réel du dépôt de fichier | ouverte |
 | **Q7** Promotion entre environnements | contrat promu avec l'instance ; contrat saisi à chaque environnement | promu avec l'instance | hypothèse |

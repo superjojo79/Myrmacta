@@ -15,5 +15,5 @@ l'envoi, pas d'aide à la conception.
 depuis un document OpenAPI figé à l'enregistrement (les `servers`, `securitySchemes` et `$ref` distants sont ignorés ou refusés), choisi dans
 le BPMN par un attribut littéral `flowable:connectorOperation`. Additif : sans contrat, rien ne change.
 
-**Questions ouvertes.** Modèle (Q1), politique de validation requête/réponse (Q3), dépendances JSON Schema et OpenAPI (Q4) ; les autres
+**Tranché le 2026-12-04.** Modèle O3 (Q1), requête stricte et réponse en alerte (Q3), validateur tiers et lecteur OpenAPI maison (Q4). Les autres questions
 sont des hypothèses nommées dans le document de travail.

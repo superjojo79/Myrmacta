@@ -83,9 +83,11 @@ class Ical4jIcsCalendarParser implements IcsCalendarParser {
         if (events.size() > MAX_EVENTS) {
             throw new IllegalArgumentException("calendar has more than " + MAX_EVENTS + " events");
         }
-        // Les bornes d'un Period d'ical4j sont incluses : la fenêtre finit le 31 décembre de la dernière année, sinon une règle
-        // au 1er janvier produirait une occurrence de l'année suivante.
+        // Fenêtre métier inclusive (1er janvier → 31 décembre). Depuis ical4j 4.5.0, la fenêtre de
+        // calculateRecurrenceSet est semi-ouverte : une occurrence qui commence le jour de fin en est absente.
+        // On interroge donc jusqu'au 1er janvier de l'année suivante, et unfold écarte tout ce qui dépasse le 31 décembre.
         Period<LocalDate> window = new Period<>(LocalDate.of(fromYear, 1, 1), LocalDate.of(toYear, 12, 31));
+        Period<LocalDate> queryWindow = new Period<>(window.getStart(), window.getEnd().plusDays(1));
         Map<IcsIgnoreReason, Integer> ignored = new EnumMap<>(IcsIgnoreReason.class);
         List<CalendarEntry> entries = new ArrayList<>();
         Map<String, SeriesOverride> overridden = overriddenOccurrences(events, zone);
@@ -99,7 +101,7 @@ class Ical4jIcsCalendarParser implements IcsCalendarParser {
                 Predicate<LocalDate> skipped = event.getProperty(Property.RECURRENCE_ID).isPresent()
                         ? day -> false
                         : overridden.getOrDefault(uidOf(event), SeriesOverride.NONE)::skips;
-                IcsIgnoreReason reason = unfold(event, window, skipped, entries);
+                IcsIgnoreReason reason = unfold(event, window, queryWindow, skipped, entries);
                 if (reason != null) {
                     ignored.merge(reason, 1, Integer::sum);
                 }
@@ -123,8 +125,8 @@ class Ical4jIcsCalendarParser implements IcsCalendarParser {
     }
 
     /** Ajoute les périodes de l'événement ; rend la raison pour laquelle il est écarté, nul s'il est retenu. */
-    private static IcsIgnoreReason unfold(VEvent event, Period<LocalDate> window, Predicate<LocalDate> skipped,
-                                          Collection<CalendarEntry> into) {
+    private static IcsIgnoreReason unfold(VEvent event, Period<LocalDate> window, Period<LocalDate> queryWindow,
+                                          Predicate<LocalDate> skipped, Collection<CalendarEntry> into) {
         if (event.getProperty(Property.STATUS).map(Property::getValue).filter("CANCELLED"::equalsIgnoreCase).isPresent()) {
             return IcsIgnoreReason.CANCELLED;
         }
@@ -166,7 +168,7 @@ class Ical4jIcsCalendarParser implements IcsCalendarParser {
                 return IcsIgnoreReason.INVALID;
             }
         }
-        for (Period<LocalDate> occurrence : event.<LocalDate>calculateRecurrenceSet(window)) {
+        for (Period<LocalDate> occurrence : event.<LocalDate>calculateRecurrenceSet(queryWindow)) {
             if (skipped.test(occurrence.getStart())) {
                 continue;
             }

@@ -148,7 +148,7 @@ identifiants d'instance.
 
 | Question | Options | Recommandation | Statut |
 |---|---|---|---|
-| **Q1** Modèle | O2 seul, O3, O4 | O3, livré en deux temps (manuel d'abord, OpenAPI ensuite) | ouverte |
+| **Q1** Modèle | O2 seul, O3, O4 | O3, livré en deux temps (manuel d'abord, OpenAPI ensuite) | tranchée par Benoit le 2026-12-04 : O3 |
 | **Q2** Où vit le contrat | par instance (une instance = un service) ; bibliothèque de contrats partagés entre instances | par instance au départ : une instance a un seul `baseUrl`, donc un seul service ; une bibliothèque se déduira plus tard | hypothèse |
 | **Q3** Politique de validation | `ENFORCE` partout ; `WARN` partout ; requête stricte et réponse en avertissement | requête `ENFORCE`, réponse `WARN` : les OpenAPI publiés sont souvent inexacts, mais une requête invalide ne doit jamais partir | ouverte |
 | **Q4** Dépendances | validateur JSON Schema tiers (par ex. networknt, compatibilité Jackson 3 à vérifier) et lecteur OpenAPI maison ; ou validateur maison du sous-ensemble ; `swagger-parser` | validateur tiers éprouvé + lecteur OpenAPI maison limité au sous-ensemble ; décision de dépendance à prendre avant le lot 1 | ouverte (irréversible au sens du cycle) |

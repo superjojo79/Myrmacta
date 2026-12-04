@@ -225,6 +225,26 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
                                 + "OAUTH2_CLIENT_CREDENTIALS obtains, caches and renews a Bearer token "
                                 + "(e.g. Microsoft Entra ID for D365 F&O, Dataverse, Graph)."),
                 new ConfigField(
+                        "contractRequestMode",
+                        "Contract: request validation",
+                        ConfigFieldType.SELECT,
+                        false,
+                        "ENFORCE",
+                        List.of("ENFORCE", "WARN", "OFF"),
+                        "Used by operations declared in the instance contract. ENFORCE (default) refuses a request that "
+                                + "does not match the contract before sending it; WARN sends it and reports the "
+                                + "differences in connectorResult.contract; OFF does not validate."),
+                new ConfigField(
+                        "contractResponseMode",
+                        "Contract: response validation",
+                        ConfigFieldType.SELECT,
+                        false,
+                        "WARN",
+                        List.of("ENFORCE", "WARN", "OFF"),
+                        "Used by operations declared in the instance contract. WARN (default) reports a response that "
+                                + "does not match the contract in connectorResult.contract; ENFORCE fails the activity "
+                                + "(the request has already been sent); OFF does not validate."),
+                new ConfigField(
                         "basicUsername",
                         "Basic user name",
                         ConfigFieldType.STRING,
@@ -341,6 +361,7 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
             validateWebhook(config);
         }
         validateOutboundAuth(config);
+        validateContractModes(config);
         Map<String, String> instanceHeaders = validateCustomHeaders(config.get("customHeaders"));
         // D-HTTP-BASIC / D-HTTP-INSTANCE-HEADERS : sans baseUrl l'URL est libre, les secrets d'instance fuiraient.
         boolean hasBaseUrl = stringOr(config.get("baseUrl"), null) != null;
@@ -350,6 +371,17 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
         if (!hasBaseUrl && !instanceHeaders.isEmpty()) {
             throw new ConnectorValidationException(
                     "customHeaders requires baseUrl so headers cannot leave the base host; to clear, send {}");
+        }
+    }
+
+    /** TODO §158 (D-CONTRACT-MODES) : politiques de validation du contrat, refusées à l'enregistrement si inconnues. */
+    private static void validateContractModes(Map<String, Object> config) {
+        for (String key : List.of("contractRequestMode", "contractResponseMode")) {
+            try {
+                be.myrmacta.domain.connector.contract.ContractMode.parse(config.get(key), be.myrmacta.domain.connector.contract.ContractMode.WARN);
+            } catch (IllegalArgumentException e) {
+                throw new ConnectorValidationException(key + " must be ENFORCE, WARN or OFF");
+            }
         }
     }
 

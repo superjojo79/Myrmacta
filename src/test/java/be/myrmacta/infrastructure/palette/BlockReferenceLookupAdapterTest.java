@@ -45,8 +45,10 @@ class BlockReferenceLookupAdapterTest {
     private final DossierTypeRepository dossierTypes = mock(DossierTypeRepository.class);
     private final WorkflowTypeConfigRepository workflows = mock(WorkflowTypeConfigRepository.class);
     private final DmnDeploymentPort dmnDeployments = mock(DmnDeploymentPort.class);
+    private final be.myrmacta.domain.connector.port.out.ConnectorContractRepository contracts =
+            mock(be.myrmacta.domain.connector.port.out.ConnectorContractRepository.class);
     private final BlockReferenceLookupAdapter adapter = new BlockReferenceLookupAdapter(
-            templates, notificationTemplates, connectors, catalog, webhooks, dossierTypes, workflows, dmnDeployments);
+            templates, notificationTemplates, connectors, catalog, webhooks, dossierTypes, workflows, dmnDeployments, contracts);
 
     @BeforeEach
     void setUp() {
@@ -294,5 +296,28 @@ class BlockReferenceLookupAdapterTest {
         assertThat(adapter.status(TENANT, "workflowTypes", "autre")).isEqualTo(ReferenceStatus.MISSING);
         assertThat(adapter.status(TENANT, "dmnTables", "scoring")).isEqualTo(ReferenceStatus.ACTIVE);
         assertThat(adapter.status(TENANT, "dmnTables", "absente")).isEqualTo(ReferenceStatus.MISSING);
+    }
+
+    @Test
+    void connectorOperationsAreActiveOnlyWhenTheInstancesActiveContractDeclaresThem() {
+        // TODO §158 (D-CONTRACT-EXECUTION)
+        java.util.UUID instance = java.util.UUID.randomUUID();
+        var draft = new be.myrmacta.domain.connector.contract.ContractDraft(java.util.Map.of(), java.util.List.of(
+                new be.myrmacta.domain.connector.contract.ConnectorOperation(
+                        "createUser", "POST", "/users", null, null, null, null, null, java.util.Map.of())));
+        when(contracts.findActive("tenant_dev", instance)).thenReturn(java.util.Optional.of(
+                new be.myrmacta.domain.connector.contract.ConnectorContract(
+                        instance, "tenant_dev", 1, true, draft, "h".repeat(64), java.time.Instant.now(), "t")));
+
+        assertThat(adapter.status("tenant_dev", "connectorOperations", instance + "/createUser"))
+                .isEqualTo(be.myrmacta.domain.workflow.palette.port.out.ReferenceStatus.ACTIVE);
+        assertThat(adapter.status("tenant_dev", "connectorOperations", instance + "/dropTable"))
+                .isEqualTo(be.myrmacta.domain.workflow.palette.port.out.ReferenceStatus.MISSING);
+        assertThat(adapter.status("tenant_dev", "connectorOperations", java.util.UUID.randomUUID() + "/createUser"))
+                .isEqualTo(be.myrmacta.domain.workflow.palette.port.out.ReferenceStatus.MISSING);
+        assertThat(adapter.status("tenant_dev", "connectorOperations", "not-a-uuid/createUser"))
+                .isEqualTo(be.myrmacta.domain.workflow.palette.port.out.ReferenceStatus.MISSING);
+        assertThat(adapter.status("tenant_dev", "connectorOperations", "no-slash"))
+                .isEqualTo(be.myrmacta.domain.workflow.palette.port.out.ReferenceStatus.MISSING);
     }
 }

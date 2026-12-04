@@ -236,7 +236,7 @@ class BlockAttributeRulesTest {
                 "notificationAttachment", "notificationAttachmentName", "childDossierTypeCode", "childDossierLabel", "workflowProcessKey",
                 "relationType", "targetDossierStatus", "targetWorkflowStatus", "formula", "formulaResult", "fieldMapping",
                 "searchCriteria", "searchCountResult", "searchFirstReferenceResult", "precheckPieces", "precheckFields",
-                "precheckQuestions", "precheckRules", "precheckResult", "connectorRequest", "groupeTri", "champEcheance", "delaiJours",
+                "precheckQuestions", "precheckRules", "precheckResult", "connectorRequest", "connectorOperation", "groupeTri", "champEcheance", "delaiJours",
                 "rappelJours", "delaiOuvrable", "rappelOuvrable", "eboxActionId", "eboxPartitionCible",
                 "eboxEnvoiTypeDestinataire", "eboxEnvoiDestinataire", "eboxEnvoiDocument", "eboxEnvoiObjet", "eboxEnvoiApplication", "eboxEnvoiTypeMessage",
                 "eboxEnvoiLangue", "eboxEnvoiRecommande", "eboxEnvoiSecours");
@@ -385,5 +385,39 @@ class BlockAttributeRulesTest {
                             Map.of("formula", "1", "formulaResult", malformed)))
                     .as(malformed).isInstanceOf(InvalidBpmnException.class);
         }
+    }
+
+    @Test
+    void connectorOperationNeedsALiteralInstanceAndAWellFormedId() {
+        // TODO §158 (D-CONTRACT-EXECUTION)
+        String instance = UUID.randomUUID().toString();
+        BlockAttributeRules.validate("call", "connectorServiceTask",
+                Map.of("connectorInstanceId", instance, "connectorOperation", "createUser"));
+
+        assertThatThrownBy(() -> BlockAttributeRules.validate("call", "connectorServiceTask",
+                Map.of("connectorOperation", "createUser")))
+                .isInstanceOf(InvalidBpmnException.class)
+                .hasMessageContaining("flowable:connectorInstanceId is required");
+        for (String bad : List.of("1abc", "a-b", "a b", "../x", "${op}", "a".repeat(65))) {
+            assertThatThrownBy(() -> BlockAttributeRules.validate("call", "connectorServiceTask",
+                    Map.of("connectorInstanceId", instance, "connectorOperation", bad)))
+                    .as(bad)
+                    .isInstanceOf(InvalidBpmnException.class);
+        }
+        assertThatThrownBy(() -> BlockAttributeRules.validate("n", "notificationDispatchTask",
+                Map.of("connectorOperation", "createUser")))
+                .isInstanceOf(InvalidBpmnException.class)
+                .hasMessageContaining("is not allowed");
+    }
+
+    @Test
+    void connectorOperationProducesACompositeReferenceCheckedAtDeployment() {
+        String instance = UUID.randomUUID().toString();
+
+        List<BlockParameterUsage> usages = BlockAttributeRules.referenceUsages("call", "connectorServiceTask",
+                Map.of("connectorInstanceId", instance, "connectorOperation", "createUser"));
+
+        assertThat(usages).contains(new BlockParameterUsage(
+                "call", "call-connector", "connectorOperation", BlockAttributeRules.CONNECTOR_OPERATIONS, instance + "/createUser"));
     }
 }

@@ -2,6 +2,7 @@ package be.myrmacta.infrastructure.flowable;
 
 import be.myrmacta.domain.connector.model.ConnectorCallContext;
 import be.myrmacta.domain.connector.port.in.ExecuteConnectorUseCase;
+import be.myrmacta.domain.connector.port.in.ExecuteContractOperationUseCase;
 import be.myrmacta.domain.dossier.port.in.GetDossierUseCase;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
 import be.myrmacta.domain.expression.model.ExpressionResult;
@@ -32,6 +33,7 @@ class ConnectorServiceTask implements JavaDelegate {
 
     private static final String DELEGATE = "connectorServiceTask";
     static final String CONNECTOR_REQUEST = "connectorRequest";
+    static final String CONNECTOR_OPERATION = "connectorOperation";
 
     private final ExecuteConnectorUseCase executeConnectorUseCase;
     private final TenantProperties tenantProperties;
@@ -39,10 +41,21 @@ class ConnectorServiceTask implements JavaDelegate {
     private final GetDossierUseCase getDossier;
     private final DossierTypeRepository dossierTypes;
     private final ObjectMapper objectMapper;
+    private final ExecuteContractOperationUseCase contractOperations;
 
     /** Sans moteur d'expressions : un {@code connectorRequest} échoue fermé (tests du seul appel). */
     ConnectorServiceTask(ExecuteConnectorUseCase executeConnectorUseCase, TenantProperties tenantProperties) {
-        this(executeConnectorUseCase, tenantProperties, null, null, null, null);
+        this(executeConnectorUseCase, tenantProperties, null, null, null, null, null);
+    }
+
+    ConnectorServiceTask(
+            ExecuteConnectorUseCase executeConnectorUseCase,
+            TenantProperties tenantProperties,
+            ExpressionEnginePort expressionEngine,
+            GetDossierUseCase getDossier,
+            DossierTypeRepository dossierTypes,
+            ObjectMapper objectMapper) {
+        this(executeConnectorUseCase, tenantProperties, expressionEngine, getDossier, dossierTypes, objectMapper, null);
     }
 
     @Autowired
@@ -52,30 +65,52 @@ class ConnectorServiceTask implements JavaDelegate {
             ExpressionEnginePort expressionEngine,
             GetDossierUseCase getDossier,
             DossierTypeRepository dossierTypes,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            ExecuteContractOperationUseCase contractOperations) {
         this.executeConnectorUseCase = executeConnectorUseCase;
         this.tenantProperties = tenantProperties;
         this.expressionEngine = expressionEngine;
         this.getDossier = getDossier;
         this.dossierTypes = dossierTypes;
         this.objectMapper = objectMapper;
+        this.contractOperations = contractOperations;
     }
 
     @Override
     public void execute(DelegateExecution execution) {
         String request = DeployedActivityParameters.getLiteral(execution, CONNECTOR_REQUEST);
+        // TODO §158 (D-CONTRACT-EXECUTION) : une opération du contrat s'écrit dans le BPMN, jamais dans une variable.
+        String operation = DeployedActivityParameters.getLiteral(execution, CONNECTOR_OPERATION);
         // TODO §112 (revue M3) : une requête construite par le BPMN ne part que vers l'instance écrite dans le BPMN.
-        Object instanceIdVar = request != null
+        Object instanceIdVar = request != null || operation != null
                 ? DeployedActivityParameters.getLiteral(execution, "connectorInstanceId")
                 : DeployedActivityParameters.get(execution, "connectorInstanceId");
         if (instanceIdVar == null) {
-            throw new IllegalArgumentException(request != null
-                    ? "connectorInstanceId must be a literal flowable:connectorInstanceId attribute with connectorRequest"
+            throw new IllegalArgumentException(request != null || operation != null
+                    ? "connectorInstanceId must be a literal flowable:connectorInstanceId attribute with connectorRequest "
+                            + "or connectorOperation"
                     : "connectorInstanceId process variable is required");
         }
         UUID instanceId = UUID.fromString(instanceIdVar.toString());
 
         String tenantId = tenantProperties.id();
+
+        if (operation != null) {
+            if (contractOperations == null) {
+                throw new IllegalStateException("flowable:connectorOperation cannot be executed on this instance");
+            }
+            // Les arguments (pathParams, query, headers, body) viennent de connectorRequest ; la variable connectorInput,
+            // posable à une complétion de tâche, n'est jamais lue.
+            Map<String, Object> arguments = request != null
+                    ? evaluateRequest(execution, request, instanceIdVar.toString())
+                    : Map.of();
+            Map<String, Object> contractResult = contractOperations.execute(
+                    instanceId, tenantId, operation, arguments, ConnectorCallContext.processWithBuiltRequest(dossierId(execution)));
+            if (contractResult != null && !contractResult.isEmpty()) {
+                execution.setVariable("connectorResult", contractResult);
+            }
+            return;
+        }
 
         Map<String, Object> input = request != null
                 ? evaluateRequest(execution, request, instanceIdVar.toString())

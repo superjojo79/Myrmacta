@@ -30,6 +30,10 @@ public final class BlockAttributeRules {
     private static final Set<String> KEY_TEXT = Set.of("documentVariant", "documentLocale");
     /** TODO §151 (D-EBOX-MOVE) — identifiant de partition eBox, même grammaire que la configuration du connecteur. */
     private static final Pattern EBOX_PARTITION = Pattern.compile("[A-Za-z0-9._:-]{1,100}");
+    /** TODO §158 — source de référence composite {@code <instance>/<opération>}, vérifiée contre le contrat actif. */
+    public static final String CONNECTOR_OPERATIONS = "connectorOperations";
+    /** TODO §158 — même grammaire qu'un {@code operationId} du contrat. */
+    private static final Pattern CONTRACT_OPERATION = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,63}");
     /** Paramètres pouvant s'étendre sur plusieurs lignes (texte libre ou expression). */
     private static final Set<String> MULTILINE = BlockParameter.MULTILINE_NAMES;
 
@@ -122,9 +126,10 @@ public final class BlockAttributeRules {
         }
         // TODO §112 (revue M3) : la requête construite par le BPMN part vers l'instance écrite dans le BPMN, jamais vers une
         // instance choisie par une variable de process (posable à une complétion de tâche ou au démarrage).
-        if (flowableAttributes.containsKey("connectorRequest") && !flowableAttributes.containsKey("connectorInstanceId")) {
+        if ((flowableAttributes.containsKey("connectorRequest") || flowableAttributes.containsKey("connectorOperation"))
+                && !flowableAttributes.containsKey("connectorInstanceId")) {
             throw new InvalidBpmnException("BPMN attribute flowable:connectorInstanceId is required on " + activityId
-                    + " when flowable:connectorRequest is set");
+                    + " when flowable:connectorRequest or flowable:connectorOperation is set");
         }
         checkTemplateCompanions(activityId, flowableAttributes);
         if (flowableAttributes.containsKey("notificationAttachment") || flowableAttributes.containsKey("notificationAttachmentName")) {
@@ -154,6 +159,13 @@ public final class BlockAttributeRules {
                 }
             }
         });
+        // TODO §158 (D-CONTRACT-EXECUTION) : l'opération doit exister au contrat de l'instance écrite dans le même BPMN.
+        String operation = flowableAttributes.get("connectorOperation");
+        String instance = flowableAttributes.get("connectorInstanceId");
+        if (operation != null && instance != null && "connectorServiceTask".equals(delegate)) {
+            usages.add(new BlockParameterUsage(
+                    activityId, "call-connector", "connectorOperation", CONNECTOR_OPERATIONS, instance.strip() + "/" + operation.strip()));
+        }
         return List.copyOf(usages);
     }
 
@@ -300,6 +312,9 @@ public final class BlockAttributeRules {
             case TEXT -> {
                 if (KEY_TEXT.contains(parameter.name()) && !KEY.matcher(value).matches()) {
                     throw new InvalidBpmnException(owner + " has an invalid format");
+                }
+                if ("connectorOperation".equals(parameter.name()) && !CONTRACT_OPERATION.matcher(value).matches()) {
+                    throw new InvalidBpmnException(owner + " must match [A-Za-z][A-Za-z0-9_]{0,63}");
                 }
                 if ("eboxPartitionCible".equals(parameter.name()) && !EBOX_PARTITION.matcher(value).matches()) {
                     throw new InvalidBpmnException(owner + " must be an eBox partition id ([A-Za-z0-9._:-]{1,100})");

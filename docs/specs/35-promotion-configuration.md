@@ -83,6 +83,12 @@ et P4 de l'[analyse 46](46-exposition-mcp-couche-low-code.md)) ; jamais de secre
 `docs/guides/DEPLOIEMENT.md` (procédure recette → production), `docs/guides/GUIDE-UTILISATEUR.md` (écran d'export /
 import), `docs/guides/GETTING-STARTED.md` si une CLI est fournie.
 
+## 10. Format 3 : paramètres et références de connecteur (§159)
+
+L'export écrit le format 3. À partir de lui, `{{NOM}}` est remplacé dans les BPMN, DMN, templates de documents et gabarits de notification (valeur échappée),
+et `flowable:connectorInstanceId="{{connector:NOM}}"` devient l'identifiant de l'instance de ce nom ; l'export fait l'inverse. Détail, garanties et tests :
+[50-flavors-et-skills-de-conception.md](50-flavors-et-skills-de-conception.md) §4, [§159](../decisions/159-flavors-skills-de-conception-et-ressources-mcp.md).
+
 ## 9. Tranche 2 : groupes, templates, parcours, réglages de type
 
 > Livrée le 2026-11-01 (issue [#279](https://github.com/superjojo79/Myrmacta/issues/279)). Décisions :

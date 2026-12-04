@@ -50,6 +50,7 @@ class BlockReferenceLookupAdapter implements BlockReferenceLookupPort {
     private final DossierTypeRepository dossierTypes;
     private final WorkflowTypeConfigRepository workflowTypes;
     private final DmnDeploymentPort dmnDeployments;
+    private final be.myrmacta.domain.connector.port.out.ConnectorContractRepository contracts;
 
     BlockReferenceLookupAdapter(
             DocumentTemplateRepository templates,
@@ -59,7 +60,8 @@ class BlockReferenceLookupAdapter implements BlockReferenceLookupPort {
             NotificationWebhookRepository webhooks,
             DossierTypeRepository dossierTypes,
             WorkflowTypeConfigRepository workflowTypes,
-            DmnDeploymentPort dmnDeployments) {
+            DmnDeploymentPort dmnDeployments,
+            be.myrmacta.domain.connector.port.out.ConnectorContractRepository contracts) {
         this.templates = templates;
         this.notificationTemplates = notificationTemplates;
         this.connectors = connectors;
@@ -68,6 +70,7 @@ class BlockReferenceLookupAdapter implements BlockReferenceLookupPort {
         this.dossierTypes = dossierTypes;
         this.workflowTypes = workflowTypes;
         this.dmnDeployments = dmnDeployments;
+        this.contracts = contracts;
     }
 
     @Override
@@ -112,6 +115,7 @@ class BlockReferenceLookupAdapter implements BlockReferenceLookupPort {
                     .filter(c -> !BLOCK_ONLY_TYPES.contains(c.connectorType()))
                     .map(c -> c.enabled() ? ReferenceStatus.ACTIVE : ReferenceStatus.INACTIVE)
                     .orElse(ReferenceStatus.MISSING);
+            case "connectorOperations" -> operationStatus(tenantId, value);
             case EBOX_SENDERS -> uuid(value)
                     .flatMap(id -> connectors.findByIdAndTenantId(id, tenantId))
                     .filter(c -> EBOX_SENDER_TYPE.equals(c.connectorType()))
@@ -207,5 +211,18 @@ class BlockReferenceLookupAdapter implements BlockReferenceLookupPort {
         } catch (IllegalArgumentException ex) {
             return java.util.Optional.empty();
         }
+    }
+
+    /** TODO §158 : {@code <instance>/<opération>} ; l'opération doit exister au contrat actif de l'instance. */
+    private ReferenceStatus operationStatus(String tenantId, String value) {
+        int slash = value.indexOf('/');
+        if (slash < 0) {
+            return ReferenceStatus.MISSING;
+        }
+        return uuid(value.substring(0, slash))
+                .flatMap(id -> contracts.findActive(tenantId, id))
+                .filter(contract -> contract.operation(value.substring(slash + 1)).isPresent())
+                .map(contract -> ReferenceStatus.ACTIVE)
+                .orElse(ReferenceStatus.MISSING);
     }
 }

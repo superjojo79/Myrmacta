@@ -42,6 +42,7 @@ export const TEST_BLOCKS: BuildingBlock[] = [
   block('attach-document', 'SERVICE_TASK', { delegate: 'attachGeneratedDocumentTask' }),
   block('call-connector', 'SERVICE_TASK', { delegate: 'connectorServiceTask' }, [
     param({ name: 'connectorInstanceId', type: 'REFERENCE', valueSource: 'connectorInstances', required: true }),
+    param({ name: 'connectorOperation', type: 'TEXT', valueSource: 'connectorOperations', maxLength: 64 }),
   ]),
   block('notify', 'SERVICE_TASK', { delegate: 'notificationDispatchTask' }, [
     param({ name: 'notificationChannels', type: 'ENUM_MULTI', enumValues: ['EMAIL', 'WEBHOOK'], required: true }),

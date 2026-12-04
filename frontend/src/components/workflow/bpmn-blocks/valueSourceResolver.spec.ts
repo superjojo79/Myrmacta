@@ -92,3 +92,50 @@ describe('resolveValueSourceCached', () => {
     }
   })
 })
+
+describe('connectorOperations (TODO §158)', () => {
+  const INSTANCE = '123e4567-e89b-12d3-a456-426614174000'
+  beforeEach(() => {
+    vi.mocked(axios.get).mockReset()
+    resetValueSourceCache()
+  })
+
+  it('liste les opérations du contrat actif de l’instance choisie', async () => {
+    vi.mocked(axios.get).mockResolvedValue({
+      data: { operations: [
+        { operationId: 'getUser', method: 'GET', pathTemplate: '/users/{id}', summary: 'Lire' },
+        { operationId: 'ping', method: 'GET', pathTemplate: '/ping' },
+      ] },
+    })
+
+    expect(await resolveValueSource('connectorOperations', { instanceId: INSTANCE })).toEqual([
+      { value: 'getUser', label: 'getUser — GET /users/{id} (Lire)' },
+      { value: 'ping', label: 'ping — GET /ping' },
+    ])
+    expect(axios.get).toHaveBeenCalledWith(`/api/connectors/${INSTANCE}/contract`)
+  })
+
+  it('sans instance valide, saisie libre et aucun appel réseau', async () => {
+    expect(await resolveValueSource('connectorOperations', {})).toBeNull()
+    expect(await resolveValueSource('connectorOperations', { instanceId: '../../x' })).toBeNull()
+    expect(axios.get).not.toHaveBeenCalled()
+  })
+
+  it('une instance sans contrat (404) ou un échec réseau donne la saisie libre', async () => {
+    vi.mocked(axios.get).mockRejectedValue(new Error('404'))
+
+    expect(await resolveValueSource('connectorOperations', { instanceId: INSTANCE })).toBeNull()
+  })
+
+  it('le cache est propre à chaque instance', async () => {
+    vi.mocked(axios.get).mockResolvedValue({ data: { operations: [{ operationId: 'a', method: 'GET', pathTemplate: '/a' }] } })
+    const other = '223e4567-e89b-12d3-a456-426614174000'
+
+    await resolveValueSourceCached('connectorOperations', { instanceId: INSTANCE })
+    await resolveValueSourceCached('connectorOperations', { instanceId: INSTANCE })
+    await resolveValueSourceCached('connectorOperations', { instanceId: other })
+
+    expect(axios.get).toHaveBeenCalledTimes(2)
+  })
+})
+

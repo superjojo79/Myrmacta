@@ -14,6 +14,7 @@ et `groupId` : `be.myrmacta`. Règles détaillées : skill `myrmacta-conventions
 | Pourquoi c'est ainsi, points ouverts | `docs/decisions/` — « TODO §N » = `docs/decisions/NNN-*.md` ; identifiants `D-…` : `docs/decisions/identifiants.md` |
 | Quoi faire ensuite | issues GitHub (libellés `priorite-*`, `type-*`, `vague-*`) ; vision : `ROADMAP.md` |
 | Mener une feature | skill `myrmacta-feature` (cadrer, concevoir, livrer par lots, clore), même cycle pour Claude Code et Cursor |
+| Configurer Myrmacta, produire une flavor | plugin `plugins/myrmacta-design/` (usage, pas développement) ; spec `docs/specs/50-*.md` ; flavors dans `flavors/` |
 | Erreurs déjà payées | `myrmacta-conventions` § Précédents |
 | Lancer, déployer, utiliser | `docs/guides/` (GETTING-STARTED, DEPLOIEMENT, GUIDE-UTILISATEUR, GUIDE-CONCEPTION-BPMN) |
 

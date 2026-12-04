@@ -44,6 +44,8 @@
         <sshj.version>0.41.2</sshj.version>
         <!-- LC2 (TODO §75) — JSONata, port Java de référence (Apache 2.0) -->
         <jsonata.version>0.9.11</jsonata.version>
+        <!-- TODO §158 : validateur JSON Schema (déjà tiré en transitif par Spring AI, version alignée). Jackson 3. -->
+        <json-schema-validator.version>3.0.1</json-schema-validator.version>
         <poi.version>6.0.0</poi.version>
         <commons-csv.version>1.14.1</commons-csv.version>
         <!-- TODO §121 (D-CAL-ICS) — lecture des calendriers ICS (BSD-3-Clause), en infrastructure seulement. -->
@@ -344,6 +346,14 @@
             <groupId>com.dashjoin</groupId>
             <artifactId>jsonata</artifactId>
             <version>${jsonata.version}</version>
+        </dependency>
+
+        <!-- TODO §158 (D-CONTRACT-DEPENDENCY) — validateur JSON Schema 2020-12 (Apache 2.0, Jackson 3). Déjà présent en transitif via
+             Spring AI : déclaré pour ne plus dépendre de lui. Utilisé sans chargeur de ressource (aucun $ref hors du contrat). -->
+        <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
+            <version>${json-schema-validator.version}</version>
         </dependency>
 
         <!-- connecteurs-cible (lot B1) — batch-import : parsing .csv robuste (champs cités, virgules

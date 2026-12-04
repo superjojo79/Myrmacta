@@ -13,6 +13,9 @@ Skills spécifiques à Myrmacta, hors registres AI DevKit (registre §107).
 - Distribution : `./scripts/vendor-ai-devkit-skills.sh` (ou `--local`, sans réseau) les copie vers `.cursor/skills/`
   et `.claude/skills/` ; les deux outils reçoivent les mêmes skills.
 
+Les skills d'**usage** de Myrmacta (concevoir une configuration, utiliser le MCP, produire une flavor) ne sont pas ici : ils forment le plugin `plugins/myrmacta-design/`
+(spec 50, registre §159), que le même script recopie vers `.claude/skills` et `.cursor/skills`.
+
 Pour ajouter un skill local : créer `.project-skills/<name>/SKILL.md`, puis relancer le script de vendor.
 
 `verify`, `tdd`, `structured-debug`, `security-review` et `document-code` sont adaptés des skills d'AI DevKit

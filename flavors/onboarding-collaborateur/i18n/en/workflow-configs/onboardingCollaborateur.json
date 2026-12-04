@@ -1,0 +1,55 @@
+{
+  "workflowKey": "onboardingCollaborateur",
+  "label": "Employee arrival",
+  "onStartDossierStatus": "EN_COURS",
+  "allowedDossierStatuses": [
+    "OUVERT",
+    "EN_COURS",
+    "CLOTURE"
+  ],
+  "statusDefinitions": [
+    {
+      "code": "EN_VALIDATION",
+      "label": "Awaiting manager",
+      "initial": true,
+      "outcome": "NONE"
+    },
+    {
+      "code": "A_CORRIGER",
+      "label": "To correct",
+      "initial": false,
+      "outcome": "NONE"
+    },
+    {
+      "code": "VALIDATION_IT",
+      "label": "IT validation",
+      "initial": false,
+      "outcome": "NONE"
+    },
+    {
+      "code": "EN_INCIDENT",
+      "label": "Incident",
+      "initial": false,
+      "outcome": "NONE"
+    },
+    {
+      "code": "TERMINE",
+      "label": "Completed",
+      "initial": false,
+      "outcome": "COMPLETED"
+    },
+    {
+      "code": "REFUSE",
+      "label": "Refused",
+      "initial": false,
+      "outcome": "CANCELLED"
+    },
+    {
+      "code": "ABANDONNE",
+      "label": "Abandoned",
+      "initial": false,
+      "outcome": "CANCELLED"
+    }
+  ],
+  "observerUserIds": []
+}

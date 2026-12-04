@@ -1,0 +1,17 @@
+{
+  "schemaKey": "decisionManager",
+  "label": "Manager decision",
+  "fields": [
+    {
+      "name": "decisionManager",
+      "label": "Decision",
+      "type": "SELECT",
+      "required": true,
+      "options": [
+        "VALIDER",
+        "CORRIGER",
+        "REFUSER"
+      ]
+    }
+  ]
+}

@@ -12,9 +12,18 @@ import type { ValueOption } from './types'
 
 const SERVER_SOURCES = new Set(['documentTemplates', 'connectorInstances', 'notificationWebhooks', 'dmnTables', 'eboxSenders'])
 
+interface ContractOperationRow {
+  operationId: string
+  method: string
+  pathTemplate: string
+  summary?: string | null
+}
+
 export interface ResolveContext {
   /** Clé du process ouvert dans l'éditeur (pour `workflowStatuses`). */
   processKey?: string | null
+  /** Instance de connecteur choisie dans le même bloc (pour `connectorOperations`). */
+  instanceId?: string | null
 }
 
 export async function resolveValueSource(source: string, context: ResolveContext = {}): Promise<ValueOption[] | null> {
@@ -32,6 +41,17 @@ export async function resolveValueSource(source: string, context: ResolveContext
         if (!context.processKey) return null
         const config = await getWorkflowTypeConfig(context.processKey)
         return (config.statusDefinitions ?? []).map((s) => ({ value: s.code, label: s.label || s.code }))
+      }
+      case 'connectorOperations': {
+        // TODO §158 (D-CONTRACT-EDITOR-PICKER) : opérations du contrat actif de l'instance choisie ; sans instance ou sans contrat, saisie libre.
+        if (!context.instanceId || !/^[0-9a-fA-F-]{36}$/.test(context.instanceId)) return null
+        const { data } = await axios.get<{ operations: ContractOperationRow[] }>(
+          `/api/connectors/${context.instanceId}/contract`,
+        )
+        return data.operations.map((o) => ({
+          value: o.operationId,
+          label: `${o.operationId} — ${o.method} ${o.pathTemplate}${o.summary ? ` (${o.summary})` : ''}`,
+        }))
       }
       case 'questionSchemas':
         return (await listAllPages((page, size) => listTaskQuestionSchemas({ page, size }))).map((s) => ({
@@ -56,7 +76,9 @@ const loadedAt = new Map<string, number>()
 const TTL_MS = 60_000
 
 function cacheKey(source: string, context: ResolveContext): string {
-  return `${source}|${source === 'workflowStatuses' ? (context.processKey ?? '') : ''}`
+  const scope =
+    source === 'workflowStatuses' ? (context.processKey ?? '') : source === 'connectorOperations' ? (context.instanceId ?? '') : ''
+  return `${source}|${scope}`
 }
 
 export function resolveValueSourceCached(source: string, context: ResolveContext = {}): Promise<ValueOption[] | null> {

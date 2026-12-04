@@ -1,0 +1,5 @@
+{
+  "name": "myrmacta-design",
+  "version": "0.1.0",
+  "description": "Skills de conception Myrmacta : un skill par concept, un skill pour le serveur MCP, et un skill englobant qui part d'une spec métier pour produire une flavor."
+}

@@ -1,0 +1,17 @@
+{
+  "schemaKey": "choixGroupeIT",
+  "label": "IT access validation",
+  "fields": [
+    {
+      "name": "groupeAcces",
+      "label": "Access group to grant",
+      "type": "SELECT",
+      "required": true,
+      "options": [
+        "AUCUN",
+        "DEVELOPPEURS",
+        "DIRECTION"
+      ]
+    }
+  ]
+}

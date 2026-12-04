@@ -1,0 +1,14 @@
+{
+  "dossierTypeCode": "ARRIVEE",
+  "fields": {
+    "nom": "Leroy",
+    "prenom": "Hugo",
+    "emailPersonnel": "hugo.leroy@example.invalid",
+    "dateEntree": "2027-01-11",
+    "fonction": "Développeur backend",
+    "profil": "DEVELOPPEUR",
+    "service": "Ingénierie",
+    "managerNom": "Claire Petit",
+    "managerEmail": "claire.petit@example.invalid"
+  }
+}

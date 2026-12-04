@@ -1,5 +1,8 @@
 # Serveur MCP (Model Context Protocol)
 
+> **Mise à jour §159 (2026-12-04).** Le serveur déclare aussi les capacités `resources` (guide de conception, langage d'expression, manifeste de flavor,
+> catalogue de briques) et `prompts` (`design_flavor`, `design_dossier_type`, `design_process`) : [50-flavors-et-skills-de-conception.md](50-flavors-et-skills-de-conception.md) §3.
+
 > **Mise à jour TODO §82 (D6, 2026-10-01).** `deploy_workflow`, `deploy_decision_table` et `redeploy_decision_table` n'agissent plus
 > directement sur l'instance : ils déposent un **brouillon** (BPMN, DMN) qu'un humain publie ([37-socle-mcp-low-code.md](37-socle-mcp-low-code.md),
 > `docs/guides/DEPLOIEMENT.md` §13). Nouveaux outils : `list_pending_drafts`, `publish_draft`. Chaque outil est classé *conception* / *opération*
@@ -30,6 +33,10 @@
 > placés en [backlog](#backlog--écritures-métier-lot-a3--mcp-ecritures-metier),
 > pas retenus pour le V1.
 >
+> **Contrat http-rest (2026-12-04, TODO §158) :** six tools en mode conception : `list_connector_operations`,
+> `describe_connector_operation` (gabarit de `connectorRequest`), `get_connector_contract`, `list_connector_contract_revisions`,
+> `define_connector_contract` (`dryRun`) et `import_openapi_contract` (aperçu par défaut). Écriture par `API_SERVICE`, comme les instances.
+
 > **Extension (2026-09-06, feature `extension-mcp-flux-metier`, TODO §56) :** 7 nouveaux tools
 > livrés pour couvrir des mécanismes de configuration ajoutés après ce cadrage initial —
 > connecteurs (`list_connector_definitions`, `list_connector_instances`, `get_connector_instance`,

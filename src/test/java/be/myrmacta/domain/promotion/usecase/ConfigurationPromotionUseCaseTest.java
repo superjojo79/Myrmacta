@@ -437,7 +437,7 @@ class ConfigurationPromotionUseCaseTest {
 
     @Test
     void bundleInvariantsAreEnforced() {
-        assertThatThrownBy(() -> new ConfigurationBundle(3, Instant.now(), "", "", List.of())).hasMessageContaining("unsupported");
+        assertThatThrownBy(() -> new ConfigurationBundle(4, Instant.now(), "", "", List.of())).hasMessageContaining("unsupported");
         assertThatThrownBy(() -> new ConfigurationBundle(0, Instant.now(), "", "", List.of())).hasMessageContaining("unsupported");
         // TODO §117 (D-PROMO-FORMAT2) — un bundle de format 1 ne porte que les artefacts de la première tranche
         assertThat(new ConfigurationBundle(2, Instant.now(), "", "", List.of()).formatVersion()).isEqualTo(2);
@@ -1185,5 +1185,70 @@ class ConfigurationPromotionUseCaseTest {
         var v1 = new ConfigurationBundle(1, Instant.parse("2026-10-01T09:00:00Z"), "recette", "t", List.of(dmn, type));
         String canonical = "DOSSIER_TYPE/T1:" + type.sha256() + "\nDMN/grid:" + dmn.sha256() + "\n";
         assertThat(v1.sha256()).isEqualTo(BundleEntry.sha256(canonical.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    // ---- §159 (D-PROMO-PARAMS2) : paramètres et références de connecteur dans les BPMN, format 3 ----
+
+    private static ConfigurationBundle bundleV3(BundleEntry... entries) {
+        return new ConfigurationBundle(3, Instant.parse("2026-12-04T09:00:00Z"), "recette", "t", List.of(entries));
+    }
+
+    private static BundleEntry bpmnText(String xml) {
+        return new BundleEntry(ArtifactType.BPMN, "wf", xml.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String proposedXml() {
+        var xml = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(propose).proposeBpmn(any(), any(), org.mockito.ArgumentMatchers.eq("wf"), xml.capture(), any(), anyBoolean());
+        return xml.getValue();
+    }
+
+    @Test
+    void aFormat3BpmnReceivesItsParametersEscapedAndItsConnectorByTheIdOfTheInstanceOfThatName() {
+        var sirh = existing("SIRH", true, Map.of());
+        when(connectors.listByTenantId(TENANT)).thenReturn(List.of(sirh));
+        var b = bundleV3(bpmnText("<p flowable:connectorInstanceId=\"{{connector:SIRH}}\" a=\"{{LABEL}}\"/>"), json(ArtifactType.WORKFLOW_CONFIG, "wf", WF));
+
+        var plan = useCase.plan(ADMIN, b, Map.of("LABEL", "a\"b<c&d"));
+        useCase.apply(ADMIN, b, Map.of(), Map.of("LABEL", "a\"b<c&d"), null, Channel.ADMIN);
+
+        assertThat(plan.find(ArtifactType.BPMN, "wf").orElseThrow().action()).isEqualTo(PlanAction.CREATE);
+        assertThat(proposedXml()).contains("flowable:connectorInstanceId=\"" + sirh.id() + "\"")
+                .contains("a=\"a&quot;b&lt;c&amp;d\"").doesNotContain("{{");
+    }
+
+    @Test
+    void aFormat3BpmnReferencingAConnectorOnlyTheBundleBringsIsBlockedUntilTheSecondRun() {
+        var connector = json(ArtifactType.CONNECTOR_INSTANCE, "SIRH", new ConnectorDoc("SIRH", "http-rest", true, Map.of(), List.of()));
+        var b = bundleV3(connector, bpmnText("<p flowable:connectorInstanceId=\"{{connector:SIRH}}\"/>"),
+                json(ArtifactType.WORKFLOW_CONFIG, "wf", WF));
+
+        var bpmn = useCase.plan(ADMIN, b, Map.of()).find(ArtifactType.BPMN, "wf").orElseThrow();
+
+        assertThat(bpmn.action()).isEqualTo(PlanAction.BLOCKED);
+        assertThat(bpmn.reason()).contains("SIRH").contains("which this import creates").contains("run the import again");
+    }
+
+    @Test
+    void aFormat3BpmnReferencingAnUnknownConnectorOrAMissingParameterIsBlocked() {
+        var unknown = bundleV3(bpmnText("<p flowable:connectorInstanceId=\"{{connector:NOPE}}\"/>"), json(ArtifactType.WORKFLOW_CONFIG, "wf", WF));
+        assertThat(useCase.plan(ADMIN, unknown, Map.of()).find(ArtifactType.BPMN, "wf").orElseThrow().reason())
+                .contains("NOPE").contains("does not exist");
+
+        var missing = bundleV3(bpmnText("<p a=\"{{URL}}\"/>"), json(ArtifactType.WORKFLOW_CONFIG, "wf", WF));
+        var blocked = useCase.plan(ADMIN, missing, Map.of()).find(ArtifactType.BPMN, "wf").orElseThrow();
+        assertThat(blocked.action()).isEqualTo(PlanAction.BLOCKED);
+        assertThat(blocked.reason()).contains("URL");
+    }
+
+    @Test
+    void aBundleBeforeFormat3IsNeverTransformedAndAControlCharacterInAParameterIsRefused() {
+        var old = bundle(bpmnText("<p a=\"{{URL}}\"/>"), json(ArtifactType.WORKFLOW_CONFIG, "wf", WF));
+        useCase.apply(ADMIN, old, Map.of(), Map.of(), null, Channel.ADMIN);
+        assertThat(proposedXml()).contains("{{URL}}");
+
+        var current = bundleV3(bpmnText("<p a=\"{{URL}}\"/>"), json(ArtifactType.WORKFLOW_CONFIG, "wf", WF));
+        assertThatThrownBy(() -> useCase.plan(ADMIN, current, Map.of("URL", "x\ny")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("URL");
     }
 }

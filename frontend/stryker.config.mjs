@@ -27,9 +27,10 @@ export default {
     '!portal/main.ts',
   ],
   ignorePatterns: ['dist', 'coverage', 'playwright-report', 'test-results'],
-  // Cliquet : score mesuré (55,16 % le 2026-10-28, 1 686 mutants, 28 min sur 4 cœurs) moins 2 points, arrondi par
-  // défaut ; à remonter quand le score progresse.
-  thresholds: { high: 80, low: 60, break: process.env.STRYKER_NO_BREAK === '1' ? null : 53 },
+  // Cliquet : fixé à 85 % sur décision de l'utilisateur (2026-12-04, TODO §108). Score mesuré le même jour après
+  // renforcement des tests : 91,77 % (1 945 mutants, 16 min sur 4 cœurs) ; il était de 55,16 % le 2026-10-28.
+  // À remonter quand le score progresse.
+  thresholds: { high: 90, low: 85, break: process.env.STRYKER_NO_BREAK === '1' ? null : 85 },
   reporters: ['clear-text', 'progress', 'html', 'json'],
   htmlReporter: { fileName: 'reports/mutation/index.html' },
   jsonReporter: { fileName: 'reports/mutation/mutation.json' },

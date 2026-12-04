@@ -704,6 +704,16 @@ class HttpRestConnectorTest {
     }
 
     @Test
+    void validate_contractModes_acceptKnownValuesOnly() {
+        // TODO §158 (D-CONTRACT-MODES)
+        connector.validate(Map.of("webhookEnabled", false, "contractRequestMode", "warn", "contractResponseMode", "ENFORCE"));
+        connector.validate(Map.of("webhookEnabled", false, "contractRequestMode", "OFF"));
+        assertThatThrownBy(() -> connector.validate(Map.of("webhookEnabled", false, "contractResponseMode", "STRICT")))
+                .isInstanceOf(ConnectorValidationException.class)
+                .hasMessageContaining("contractResponseMode must be ENFORCE, WARN or OFF");
+    }
+
+    @Test
     void validate_webhookEnabledByDefault_stillRequiresWebhookFields() {
         assertThatThrownBy(() -> connector.validate(Map.of("baseUrl", "https://api.example.com")))
                 .isInstanceOf(ConnectorValidationException.class)

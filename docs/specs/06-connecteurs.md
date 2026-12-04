@@ -564,3 +564,9 @@ Les connecteurs mail / dépôt renseignent déjà `objet` (et souvent `expediteu
 supervision montrent l'objet du courrier. Pas de reprise des dossiers déjà créés avec l'ancien libellé.
 Tests : `TriggerDossierLabelTest`, `ConnectorTriggerRuntimeImplTest` (libellé depuis `objet`,
 `createdBy` inchangé).
+
+## Implémentation — contrat d'opérations d'une instance http-rest (TODO §158)
+
+Voir [18-connecteur-http-rest-service.md](18-connecteur-http-rest-service.md#implémentation--contrats-dopérations-todo-158-issue-170).
+Seul `http-rest` porte un contrat ; la révision active est promue avec l'instance, les autres types ne sont pas concernés.
+

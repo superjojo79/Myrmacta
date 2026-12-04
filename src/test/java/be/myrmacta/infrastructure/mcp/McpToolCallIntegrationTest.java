@@ -67,6 +67,9 @@ class McpToolCallIntegrationTest {
     @Autowired
     private be.myrmacta.domain.workflow.port.in.ManageDraftsUseCase manageDraftsUseCase;
 
+    @Autowired
+    private be.myrmacta.domain.connector.port.out.ConnectorContractRepository contractRepository;
+
     private String sessionId;
 
     @BeforeEach
@@ -296,6 +299,79 @@ class McpToolCallIntegrationTest {
 
         String body = call.getResponse().getContentAsString();
         assertThat(body).as("body: %s", body).contains("\\\"size\\\":20");
+    }
+
+    @Test
+    void connectorOperationTools_listAndDescribeTheActiveContract() throws Exception {
+        UUID instanceId = connectorInstanceRepository.save(new be.myrmacta.domain.connector.model.ConnectorInstanceData(
+                UUID.randomUUID(), TENANT, "MCP IT Contract " + UUID.randomUUID(), "http-rest", true,
+                java.util.Map.of())).id();
+        var op = new be.myrmacta.domain.connector.contract.ConnectorOperation(
+                "createUser", "POST", "/users", "Create a user", null, null, null,
+                new be.myrmacta.domain.connector.contract.ConnectorOperation.BodySpec("application/json",
+                        java.util.Map.of("type", "object",
+                                "properties", java.util.Map.of("name", java.util.Map.of("type", "string"),
+                                        "note", java.util.Map.of("type", "string")),
+                                "required", java.util.List.of("name"))),
+                java.util.Map.of());
+        var draft = new be.myrmacta.domain.connector.contract.ContractDraft(java.util.Map.of(), java.util.List.of(op));
+        contractRepository.appendRevision(TENANT, instanceId, draft,
+                be.myrmacta.domain.connector.contract.ContractDigest.of(draft), java.time.Instant.now(), "test");
+
+        String list = callMcp(sessionId, TENANT, "API_SERVICE", 2, "tools/call", """
+                {"name": "list_connector_operations", "arguments": {"instanceId": "%s"}}
+                """.formatted(instanceId)).getResponse().getContentAsString();
+        assertThat(list).as(list).contains("\"isError\":false").contains("createUser").contains("/users");
+
+        String describe = callMcp(sessionId, TENANT, "API_SERVICE", 3, "tools/call", """
+                {"name": "describe_connector_operation", "arguments": {"instanceId": "%s", "operationId": "createUser"}}
+                """.formatted(instanceId)).getResponse().getContentAsString();
+        assertThat(describe).as(describe).contains("\"isError\":false").contains("connectorRequestSkeleton")
+                .contains("body").contains("name").doesNotContain("\\\"note\\\":\\\"\\\"");
+
+        String unknown = callMcp(sessionId, TENANT, "API_SERVICE", 4, "tools/call", """
+                {"name": "describe_connector_operation", "arguments": {"instanceId": "%s", "operationId": "nope"}}
+                """.formatted(instanceId)).getResponse().getContentAsString();
+        assertThat(unknown).contains("\"isError\":true");
+    }
+
+    @Test
+    void connectorContractTools_defineImportAndReadRevisions() throws Exception {
+        UUID instanceId = connectorInstanceRepository.save(new be.myrmacta.domain.connector.model.ConnectorInstanceData(
+                UUID.randomUUID(), TENANT, "MCP IT Contract RW " + UUID.randomUUID(), "http-rest", true,
+                java.util.Map.of())).id();
+        String contract = "{\"operations\":[{\"operationId\":\"ping\",\"method\":\"GET\",\"pathTemplate\":\"/ping\"}]}";
+
+        String dry = tool(10, "define_connector_contract", "{\"instanceId\":\"%s\",\"contract\":%s,\"dryRun\":true}".formatted(instanceId, contract));
+        assertThat(dry).as(dry).contains("\"isError\":false").contains("valid");
+        assertThat(tool(11, "get_connector_contract", "{\"instanceId\":\"%s\"}".formatted(instanceId))).contains("\"isError\":true");
+
+        String stored = tool(12, "define_connector_contract", "{\"instanceId\":\"%s\",\"contract\":%s}".formatted(instanceId, contract));
+        assertThat(stored).as(stored).contains("\"isError\":false").contains("sha256");
+        String typo = tool(13, "define_connector_contract", "{\"instanceId\":\"%s\",\"contract\":{\"operations\":[],\"oops\":1}}".formatted(instanceId));
+        assertThat(typo).contains("\"isError\":true");
+
+        String yaml = "openapi: 3.0.0\\npaths:\\n  /users:\\n    get:\\n      operationId: listUsers\\n      responses:\\n        '200': {description: ok}\\n";
+        String preview = tool(14, "import_openapi_contract", "{\"instanceId\":\"%s\",\"document\":\"%s\"}".formatted(instanceId, yaml));
+        assertThat(preview).as(preview).contains("\"isError\":false").contains("listUsers").contains("dryRun");
+        assertThat(tool(15, "list_connector_contract_revisions", "{\"instanceId\":\"%s\"}".formatted(instanceId)))
+                .doesNotContain("listUsers").contains("revisions");
+
+        String applied = tool(16, "import_openapi_contract", "{\"instanceId\":\"%s\",\"document\":\"%s\",\"dryRun\":false}".formatted(instanceId, yaml));
+        assertThat(applied).as(applied).contains("\"isError\":false").contains("sha256");
+        String hostile = yaml.replace("'200': {description: ok}", "'200': {content: {application/json: {schema: {$ref: 'http://169.254.169.254/x'}}}}");
+        String refused = tool(17, "import_openapi_contract", "{\"instanceId\":\"%s\",\"document\":\"%s\",\"dryRun\":false}".formatted(instanceId, hostile));
+        assertThat(refused).contains("\"isError\":true").doesNotContain("169.254");
+
+        String active = tool(18, "get_connector_contract", "{\"instanceId\":\"%s\"}".formatted(instanceId));
+        assertThat(active).contains("listUsers");
+        String first = tool(19, "get_connector_contract", "{\"instanceId\":\"%s\",\"revision\":1}".formatted(instanceId));
+        assertThat(first).contains("ping");
+    }
+
+    private String tool(int id, String name, String arguments) throws Exception {
+        return callMcp(sessionId, TENANT, "API_SERVICE", id, "tools/call",
+                "{\"name\": \"%s\", \"arguments\": %s}".formatted(name, arguments)).getResponse().getContentAsString();
     }
 
     @Test

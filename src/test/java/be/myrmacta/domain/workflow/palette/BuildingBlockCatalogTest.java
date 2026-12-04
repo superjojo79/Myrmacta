@@ -94,7 +94,7 @@ class BuildingBlockCatalogTest {
         assertThat(request.required()).isFalse();
         assertThat(request.multiline()).isTrue();
         assertThat(request.maxLength()).isEqualTo(2000);
-        assertThat(BuildingBlockCatalog.VERSION).isEqualTo(10);
+        assertThat(BuildingBlockCatalog.VERSION).isEqualTo(12);
     }
 
     @Test

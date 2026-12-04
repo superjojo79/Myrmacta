@@ -141,21 +141,29 @@ function referenceEntry(block: BuildingBlock, param: BlockParameter) {
   return function BlockReference(props: EntryProps) {
     const { element, value, setValue, debounce, description } = usePreparedEntry(props, block, param)
     const [options, setOptions] = useState<ValueOption[] | null | undefined>(undefined)
+    // TODO §158 : le sélecteur d'opération dépend du connecteur choisi dans le même bloc (valeur littérale).
+    const bo = element.businessObject as unknown as Moddled
+    const instanceParam = block.parameters.find((p) => p.name === 'connectorInstanceId')
+    const instanceId =
+      param.valueSource === 'connectorOperations' && instanceParam ? readValue(bo, block, instanceParam).trim() : ''
     useEffect(() => {
       let alive = true
-      resolveValueSourceCached(param.valueSource as string, { processKey: getOpenProcessKey() }).then((o) => {
+      setOptions(undefined)
+      resolveValueSourceCached(param.valueSource as string, { processKey: getOpenProcessKey(), instanceId }).then((o) => {
         if (alive) setOptions(o)
       })
       return () => {
         alive = false
       }
-    }, [element.id])
+    }, [element.id, instanceId])
     // Source non listable ou indisponible : saisie libre, l'existence est vérifiée au déploiement.
     if (!options) {
       const hint =
         param.valueSource === 'workflowStatuses'
           ? 'Aucune configuration de workflow pour ce process : saisie libre, statut vérifié au déploiement.'
-          : 'Liste indisponible : saisie libre, existence vérifiée au déploiement.'
+          : param.valueSource === 'connectorOperations'
+            ? 'Choisissez d’abord un connecteur qui a un contrat : saisie libre sinon, opération vérifiée au déploiement.'
+            : 'Liste indisponible : saisie libre, existence vérifiée au déploiement.'
       return TextFieldEntry({
         element,
         id: `block-${param.name}`,
@@ -292,6 +300,10 @@ export function blockEntries(block: BuildingBlock) {
         entries.push({ id: `block-${param.name}`, component: referenceEntry(block, param), isEdited: isSelectEntryEdited })
         break
       default:
+        if (param.type === 'TEXT' && param.valueSource === 'connectorOperations') {
+          entries.push({ id: `block-${param.name}`, component: referenceEntry(block, param), isEdited: isSelectEntryEdited })
+          break
+        }
         entries.push({
           id: `block-${param.name}`,
           component: textEntry(block, param),

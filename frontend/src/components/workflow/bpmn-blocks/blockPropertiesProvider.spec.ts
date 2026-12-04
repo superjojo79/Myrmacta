@@ -114,6 +114,26 @@ describe('blockPropertiesProvider', () => {
     expect(props.getOptions()).toContainEqual({ value: 'CLOSED', label: 'CLOSED (invalide)' })
   })
 
+  it('l’opération du contrat est un sélecteur lié au connecteur choisi, avec repli en saisie libre (TODO §158)', async () => {
+    const hooks = await import('@bpmn-io/properties-panel/preact/hooks')
+    const INSTANCE = '123e4567-e89b-12d3-a456-426614174000'
+    const el = element('bpmn:ServiceTask', {
+      'flowable:delegateExpression': '${connectorServiceTask}',
+      'flowable:connectorInstanceId': INSTANCE,
+      'flowable:connectorOperation': 'getUser',
+    })
+    const entry = groupsFor(el)[1].entries!.find((e) => e.id === 'block-connectorOperation')!
+    vi.mocked(hooks.useEffect).mockClear()
+
+    const props = entry.component({ element: el }) as { id: string; getValue: () => string; description: string }
+
+    expect(props.id).toBe('block-connectorOperation')
+    expect(props.getValue()).toBe('getUser')
+    expect(props.description).toContain('connecteur qui a un contrat')
+    // l’effet se relance quand le connecteur change
+    expect(vi.mocked(hooks.useEffect).mock.calls[0][1]).toEqual(['Task_1', INSTANCE])
+  })
+
   it('multi-sélection : une case par canal, écrit la liste ordonnée', () => {
     const el = element('bpmn:ServiceTask', {
       'flowable:delegateExpression': '${notificationDispatchTask}',

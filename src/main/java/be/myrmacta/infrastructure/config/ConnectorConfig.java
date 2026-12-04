@@ -9,7 +9,14 @@ import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
 import be.myrmacta.domain.connector.usecase.CallbackConnectorRuntimeImpl;
 import be.myrmacta.domain.connector.usecase.ExecuteConnectorUseCaseImpl;
 import be.myrmacta.domain.connector.usecase.ConnectorTriggerRuntimeImpl;
+import be.myrmacta.domain.connector.usecase.ManageConnectorContractUseCaseImpl;
 import be.myrmacta.domain.connector.usecase.ManageConnectorInstanceUseCaseImpl;
+import be.myrmacta.domain.connector.port.in.ExecuteContractOperationUseCase;
+import be.myrmacta.domain.connector.port.in.ManageConnectorContractUseCase;
+import be.myrmacta.domain.connector.port.out.JsonSchemaValidator;
+import be.myrmacta.domain.connector.usecase.ExecuteContractOperationUseCaseImpl;
+import be.myrmacta.domain.connector.port.out.ConnectorContractRepository;
+import be.myrmacta.domain.connector.port.out.JsonSchemaChecker;
 import be.myrmacta.domain.dossier.TenantAdminGuard;
 import be.myrmacta.domain.dossier.port.in.CreateDossierUseCase;
 import be.myrmacta.domain.dossier.port.in.GetDossierUseCase;
@@ -72,6 +79,32 @@ public class ConnectorConfig {
                 catalog,
                 tenantAdminGuard,
                 Map.of("kafka", properties.kafka().maxInstancesPerTenant()));
+    }
+
+    @Bean
+    ManageConnectorContractUseCase manageConnectorContractUseCase(
+            ConnectorInstanceRepository instances,
+            ConnectorContractRepository contracts,
+            JsonSchemaChecker schemaChecker,
+            TenantAdminGuard tenantAdminGuard) {
+        return new ManageConnectorContractUseCaseImpl(
+                instances, contracts, schemaChecker, tenantAdminGuard, java.time.Clock.systemUTC());
+    }
+
+    @Bean
+    be.myrmacta.domain.connector.port.in.ImportOpenApiContractUseCase importOpenApiContractUseCase(
+            be.myrmacta.domain.connector.port.out.OpenApiContractReader reader,
+            ManageConnectorContractUseCase manageUseCase) {
+        return new be.myrmacta.domain.connector.usecase.ImportOpenApiContractUseCaseImpl(reader, manageUseCase);
+    }
+
+    @Bean
+    ExecuteContractOperationUseCase executeContractOperationUseCase(
+            ConnectorInstanceRepository instances,
+            ConnectorContractRepository contracts,
+            JsonSchemaValidator validator,
+            ExecuteConnectorUseCase executeConnectorUseCase) {
+        return new ExecuteContractOperationUseCaseImpl(instances, contracts, validator, executeConnectorUseCase);
     }
 
     @Bean

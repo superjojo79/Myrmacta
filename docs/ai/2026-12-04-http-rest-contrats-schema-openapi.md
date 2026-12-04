@@ -1,6 +1,6 @@
 # Contrats REST de http-rest (JSON Schema, OpenAPI) — document de travail
 
-Issue : à créer · Spec du domaine : [spec 06](../specs/06-connecteurs.md), [spec 18](../specs/18-connecteur-http-rest-service.md) ·
+Issue : #170 · Spec du domaine : [spec 06](../specs/06-connecteurs.md), [spec 18](../specs/18-connecteur-http-rest-service.md) ·
 Points du registre : [§158](../decisions/158-contrats-de-requete-et-de-reponse-http-rest.md) (nouveau), [§78](../decisions/078-mapping-d-une-reponse-de-connecteur-champs.md),
 [§112](../decisions/112-orchestration-technique-requete-construite-par-le-bpmn.md), [§157](../decisions/157-http-rest-authentification-basic-et-en-tetes-d-instance.md)
 
@@ -70,7 +70,7 @@ jamais de changeSet modifié, architecture hexagonale (parseurs et validateurs e
 (spec 35 : les instances de connecteur y figurent, à étendre au contrat, voir Q7), exposition MCP en lecture, documentation à mettre à jour
 (spec 06 et 18, guide de conception §3septies et §4, guide utilisateur, §158).
 
-Validé par l'utilisateur le : Q1, Q3 et Q4 tranchées le 2026-12-04 ; hypothèses Q2, Q5 à Q9 à confirmer.
+Validé par l'utilisateur le : Q1, Q3 et Q4 tranchées le 2026-12-04 ; hypothèses Q2, Q5 à Q9 confirmées le 2026-12-04.
 
 ## Options et arbitrages
 
@@ -149,14 +149,14 @@ identifiants d'instance.
 | Question | Options | Recommandation | Statut |
 |---|---|---|---|
 | **Q1** Modèle | O2 seul, O3, O4 | O3, livré en deux temps (manuel d'abord, OpenAPI ensuite) | tranchée par Benoit le 2026-12-04 : O3 |
-| **Q2** Où vit le contrat | par instance (une instance = un service) ; bibliothèque de contrats partagés entre instances | par instance au départ : une instance a un seul `baseUrl`, donc un seul service ; une bibliothèque se déduira plus tard | hypothèse |
+| **Q2** Où vit le contrat | par instance (une instance = un service) ; bibliothèque de contrats partagés entre instances | par instance au départ : une instance a un seul `baseUrl`, donc un seul service ; une bibliothèque se déduira plus tard | tranchée par Benoit le 2026-12-04 (hypothèse confirmée) |
 | **Q3** Politique de validation | `ENFORCE` partout ; `WARN` partout ; requête stricte et réponse en avertissement | requête `ENFORCE`, réponse `WARN` : les OpenAPI publiés sont souvent inexacts, mais une requête invalide ne doit jamais partir | tranchée par Benoit le 2026-12-04 : requête `ENFORCE`, réponse `WARN` |
 | **Q4** Dépendances | validateur JSON Schema tiers (par ex. networknt, compatibilité Jackson 3 à vérifier) et lecteur OpenAPI maison ; ou validateur maison du sous-ensemble ; `swagger-parser` | validateur tiers éprouvé + lecteur OpenAPI maison limité au sous-ensemble ; décision de dépendance à prendre avant le lot 1 | tranchée par Benoit le 2026-12-04 : validateur tiers + lecteur maison (version et compatibilité Jackson 3 à vérifier au lot 1) |
-| **Q5** `pattern` et ReDoS | refuser `pattern` ; le plafonner et le borner en temps | plafonner (≤ 256) avec délai d'exécution | hypothèse |
+| **Q5** `pattern` et ReDoS | refuser `pattern` ; le plafonner et le borner en temps | plafonner (≤ 256) avec délai d'exécution | tranchée par Benoit le 2026-12-04 (hypothèse confirmée) |
 | **Q6** Import par URL | jamais ; lot 5 avec garde SSRF ; dès le lot 3 | lot 5, après usage réel du dépôt de fichier | ouverte |
-| **Q7** Promotion entre environnements | contrat promu avec l'instance ; contrat saisi à chaque environnement | promu avec l'instance | hypothèse |
-| **Q8** Lien mapping et contrat | avertissement au déploiement ; erreur ; rien | avertissement seulement | hypothèse |
-| **Q9** Instance « opérations seulement » | défaut ; option ; absente | option, non défaut | hypothèse |
+| **Q7** Promotion entre environnements | contrat promu avec l'instance ; contrat saisi à chaque environnement | promu avec l'instance | tranchée par Benoit le 2026-12-04 (hypothèse confirmée) |
+| **Q8** Lien mapping et contrat | avertissement au déploiement ; erreur ; rien | avertissement seulement | tranchée par Benoit le 2026-12-04 (hypothèse confirmée) |
+| **Q9** Instance « opérations seulement » | défaut ; option ; absente | option, non défaut | tranchée par Benoit le 2026-12-04 (hypothèse confirmée) |
 
 ## Lots (proposition, chacun livrable seul en une PR)
 
@@ -169,7 +169,7 @@ identifiants d'instance.
 | 4 | Aide à la conception : outils MCP de lecture, sélecteur d'opération dans l'éditeur, squelettes `connectorRequest` et `fieldMapping`, avertissement de chemins de réponse au déploiement, guides | à faire | — |
 | 5 | Optionnel : import par URL (garde SSRF), resynchronisation avec comparaison de révisions, schéma de payload du webhook entrant | à faire | — |
 
-Prochaine action : validation du cadrage par Benoit (Q1, Q3, Q4 d'abord), puis création de l'issue et du lot 1.
+Prochaine action : lot 1 (vérifier version et compatibilité Jackson 3 du validateur JSON Schema).
 
 ## Preuves
 

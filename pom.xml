@@ -585,9 +585,10 @@
                      (ExpressionLimits, du domaine, par les tests de infrastructure.expression). Même liste que
                      pit.targetClasses, écrite en entier : une PR surcharge les classes, jamais les tests. -->
                 <pit.targetTests>be.myrmacta.domain.*,be.myrmacta.infrastructure.expression.*,be.myrmacta.infrastructure.connector.*,be.myrmacta.infrastructure.mcp.*,be.myrmacta.infrastructure.security.*,be.myrmacta.infrastructure.notification.*,be.myrmacta.infrastructure.document.*,be.myrmacta.infrastructure.pdf.*,be.myrmacta.infrastructure.storage.*,be.myrmacta.infrastructure.precheck.*,be.myrmacta.infrastructure.assistant.*</pit.targetTests>
-                <!-- Cliquet : score mesuré (79,0 % le 2026-10-27, issue #244) moins 2 points, arrondi par défaut ;
-                     à remonter quand le score progresse. -->
-                <pit.mutationThreshold>76</pit.mutationThreshold>
+                <!-- Cliquet : fixé à 85 % sur décision de l'utilisateur (2026-12-04, TODO §108). Dernière mesure complète :
+                     79,0 % le 2026-10-27 (issue #244) ; mesure partielle du 2026-12-04 : 85,3 % sur 6 270 mutants.
+                     À remonter quand le score progresse, jamais à baisser pour faire passer une PR. -->
+                <pit.mutationThreshold>85</pit.mutationThreshold>
                 <pit.threads>4</pit.threads>
             </properties>
             <build>

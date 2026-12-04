@@ -35,7 +35,7 @@ Sur la couche Spring, le coût par mutant est environ six fois plus élevé (`in
   une PR surcharge les classes, jamais les tests ; `ExpressionLimits` n'est tué que depuis `infrastructure.expression`),
   hors les tests à contexte Spring, base embarquée ou navigateur. Restent exclues les classes `@Configuration`
   (`SecurityConfig`, `PortalSecurityConfig` : faux survivants) et `McpDesignToolCatalog` (testée seulement sous Spring).
-- **Seuil** (`pit.mutationThreshold`) : cliquet à 76 %. Sur ce périmètre, sous JDK 25 : 7 023 mutants, score
+- **Seuil** (`pit.mutationThreshold`) : cliquet à 85 % depuis le 2026-12-04 (voir « Seuils à 85 % » plus bas) ; il était de 76 %. Sur ce périmètre, sous JDK 25 : 7 023 mutants, score
   79,0 %, force des tests 87 %, 23 min sur 4 cœurs ; le seuil est ce score moins 2 points, arrondi par défaut. On le
   remonte quand le score progresse, on ne le baisse pas pour faire passer une PR.
 - **CI** ([`mutation.yml`](../../.github/workflows/mutation.yml)) : chaque semaine (dimanche, 02:23 UTC) et à la demande, tout le périmètre
@@ -64,13 +64,21 @@ Sur la couche Spring, le coût par mutant est environ six fois plus élevé (`in
 semaine (dimanche, 02:23 UTC), plus le run ciblé de chaque PR et le lancement à la demande.
 
 **Seuil PIT sur les PR (utilisateur, 2026-11-07).** Le job PIT d'une PR applique le même cliquet que le run
-hebdomadaire : `pit.mutationThreshold` du `pom` (76 %), sur les seules classes mutées. Le forçage
+hebdomadaire : `pit.mutationThreshold` du `pom` (85 % depuis le 2026-12-04), sur les seules classes mutées. Le forçage
 `-Dpit.mutationThreshold=0` est retiré. Une PR qui ne touche que des classes déjà sous ce score échoue, même
 sans baisse du score global. Le run local ciblé peut toujours passer `-Dpit.mutationThreshold=0`.
 
 **Seuil Stryker sur les PR (utilisateur, 2026-11-07).** Même règle : le job d'une PR applique `thresholds.break`
-(53 %) aux fichiers mutés. `STRYKER_NO_BREAK` n'est plus posé en CI ; `--ignoreStatic` reste. Un run local
+(85 % depuis le 2026-12-04) aux fichiers mutés. `STRYKER_NO_BREAK` n'est plus posé en CI ; `--ignoreStatic` reste. Un run local
 peut encore passer `STRYKER_NO_BREAK=1`.
+
+**Seuils à 85 % (utilisateur, 2026-12-04).** Les deux seuils passent à 85 %. Frontend : le score mesuré était de
+62,8 % (1 930 mutants, mode `--ignoreStatic`) ; des tests de contrat d'API, de stores et de composables l'amènent à
+91,77 % (1 945 mutants, run complet comme en CI), `thresholds.break` passe de 53 à 85. Backend : la mesure complète
+n'a pas pu aboutir dans le conteneur cloud (les minions se bloquent en fin de run) ; mesure partielle de 85,3 % sur
+6 270 mutants, à confirmer par un run complet avant de se fier au seuil. Des packages restent sous 85 %
+(`domain.reporting` 68 %, `domain.signature.usecase` 72 %, `domain.promotion.usecase` 75 %) : une PR qui ne touche que
+ces classes échouera tant que leurs tests ne sont pas renforcés.
 
 **Frontend (issue #245, utilisateur, 2026-10-28).** StrykerJS 10.1.1 et son lanceur Vitest (Apache-2.0, dépendances
 de développement, hors jar), configuration [`frontend/stryker.config.mjs`](../../frontend/stryker.config.mjs) :
@@ -87,11 +95,11 @@ STRYKER_NO_BREAK=1 npx stryker run --ignoreStatic --mutate src/stores/auth.ts  #
   `dossier`, `templateEditor` et `workflow` (1 555 mutants, environ 1 h 10 estimée) et les `.ts` de `components`
   (logique BPMN, 1 989 mutants, plus de 9 h estimées). Le coût vient du surcoût de chaque relance de spec (jsdom,
   graphe de modules) : les tests eux-mêmes prennent 16 s en tout.
-- **Seuil** (`thresholds.break`) : cliquet à 53 %. Premier run complet : 1 686 mutants, score 55,16 %, force des
+- **Seuil** (`thresholds.break`) : cliquet à 85 % depuis le 2026-12-04 (53 % à l’origine). Premier run complet : 1 686 mutants, score 55,16 %, force des
   tests 68 %, 28 min sur 4 cœurs ; le seuil est ce score moins 2 points, arrondi par défaut.
 - **PR** : seuls les fichiers du périmètre modifiés, ou dont la spec l'est (`scripts/mutation-targets-frontend.sh` :
   la source homonyme, sinon les fichiers du périmètre que la spec importe, comme pour `src/api/apiCoverage.spec.ts`),
-  avec le même seuil bloquant (`thresholds.break`, 53 %) et `--ignoreStatic`. Le forçage `STRYKER_NO_BREAK=1`
+  avec le même seuil bloquant (`thresholds.break`, 85 %) et `--ignoreStatic`. Le forçage `STRYKER_NO_BREAK=1`
   reste disponible pour un run local. Une PR qui ne touche que des fichiers déjà sous ce score échoue, même
   sans baisse du score global. Une PR qui ne change que l'outillage (configuration
   Stryker ou Vite, dépendances, script) lance le run initial seul (`--dryRunOnly`). Un mutant statique (constante exécutée au chargement du

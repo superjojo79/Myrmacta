@@ -1,0 +1,16 @@
+{
+  "name": "IAM",
+  "connectorType": "http-rest",
+  "enabled": true,
+  "config": {
+    "webhookEnabled": false,
+    "baseUrl": "{{IAM_BASE_URL}}",
+    "authMode": "OAUTH2_CLIENT_CREDENTIALS",
+    "oauthTokenUrl": "{{IAM_TOKEN_URL}}",
+    "oauthClientId": "{{IAM_CLIENT_ID}}",
+    "oauthAllowedHosts": "{{IAM_ALLOWED_HOSTS}}"
+  },
+  "secretFields": [
+    "oauthClientSecret"
+  ]
+}

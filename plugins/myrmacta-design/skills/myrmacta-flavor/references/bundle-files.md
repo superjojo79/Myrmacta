@@ -35,7 +35,9 @@ Un fichier par artefact, dans le répertoire de son type. **La clé de l'artefac
 }
 ```
 
-Propriétés d'un champ : `name`, `label`, `type` (`STRING NUMBER DATE BOOLEAN SELECT FILE MONEY REPEATABLE_GROUP`), `required`, `defaultValue`, `options`
+**Obligatoires, toujours écrites explicitement** : pour un champ `name`, `label`, `type` et `required` (`true` ou `false`) ; pour un type `code`, `label`,
+`workflowKey`, `active`, `allowUnknownFields`, `retentionNever` ; pour un connecteur `name`, `connectorType`, `enabled` ; pour un statut `code`, `label`,
+`initial`, `outcome`. Un booléen ou un nombre absent est refusé (« Cannot map null into type boolean »), pas pris pour faux. Propriétés d'un champ : `name`, `label`, `type` (`STRING NUMBER DATE BOOLEAN SELECT FILE MONEY REPEATABLE_GROUP`), `required`, `defaultValue`, `options`
 (liste de textes, pour `SELECT`), `group`, `sensitive`, `fields` + `minRows` + `maxRows` (groupe répétable), `formula`, `visibleWhen`, `requiredWhen`,
 `searchable`, `helpText` (500 caractères), `width` (`HALF`…), `unique`, `managedByWorkflow`. Un libellé est un **texte** ; les traductions vont dans `i18n/`.
 

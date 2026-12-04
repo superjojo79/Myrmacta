@@ -1,22 +1,128 @@
 {
   "code": "ARRIVEE",
-  "label": {"fr": "Arrivée d'un collaborateur", "en": "Employee onboarding"},
+  "label": "Arrivée d'un collaborateur",
+  "workflowKey": "onboardingCollaborateur",
+  "active": true,
+  "allowUnknownFields": false,
   "fieldDefinitions": [
-    {"key": "nom", "type": "STRING", "label": {"fr": "Nom", "en": "Last name"}, "required": true, "searchable": true},
-    {"key": "prenom", "type": "STRING", "label": {"fr": "Prénom", "en": "First name"}, "required": true, "searchable": true},
-    {"key": "emailPersonnel", "type": "STRING", "label": {"fr": "E-mail personnel", "en": "Personal e-mail"}, "required": true, "sensitive": true},
-    {"key": "dateEntree", "type": "DATE", "label": {"fr": "Date d'entrée", "en": "Start date"}, "required": true, "searchable": true},
-    {"key": "fonction", "type": "STRING", "label": {"fr": "Fonction", "en": "Job title"}, "required": true},
-    {"key": "profil", "type": "SELECT", "label": {"fr": "Profil", "en": "Profile"}, "required": true, "searchable": true,
-     "options": [{"value": "STANDARD", "label": {"fr": "Standard", "en": "Standard"}}, {"value": "DEVELOPPEUR", "label": {"fr": "Développeur", "en": "Developer"}}, {"value": "DIRECTION", "label": {"fr": "Direction", "en": "Executive"}}]},
-    {"key": "managerNom", "type": "STRING", "label": {"fr": "Nom du manager", "en": "Manager name"}, "required": true},
-    {"key": "managerEmail", "type": "STRING", "label": {"fr": "E-mail du manager", "en": "Manager e-mail"}, "required": true},
-    {"key": "service", "type": "STRING", "label": {"fr": "Service", "en": "Department"}, "required": true, "searchable": true},
-    {"key": "matricule", "type": "STRING", "label": {"fr": "Matricule (SIRH)", "en": "Employee number (SIRH)"}, "managedByWorkflow": true, "searchable": true},
-    {"key": "identifiantCompte", "type": "STRING", "label": {"fr": "Identifiant de compte (IAM)", "en": "Account id (IAM)"}, "managedByWorkflow": true},
-    {"key": "ticketPoste", "type": "STRING", "label": {"fr": "Ticket poste de travail (ITSM)", "en": "Workstation ticket (ITSM)"}, "managedByWorkflow": true},
-    {"key": "groupeAcces", "type": "STRING", "label": {"fr": "Groupe d'accès accordé", "en": "Granted access group"}, "managedByWorkflow": true}
+    {
+      "name": "nom",
+      "label": "Nom",
+      "type": "STRING",
+      "required": true,
+      "group": "Collaborateur",
+      "width": "HALF",
+      "searchable": true
+    },
+    {
+      "name": "prenom",
+      "label": "Prénom",
+      "type": "STRING",
+      "required": true,
+      "group": "Collaborateur",
+      "width": "HALF"
+    },
+    {
+      "name": "emailPersonnel",
+      "label": "E-mail personnel",
+      "type": "STRING",
+      "required": true,
+      "sensitive": true,
+      "group": "Collaborateur"
+    },
+    {
+      "name": "dateEntree",
+      "label": "Date d'entrée",
+      "type": "DATE",
+      "required": true,
+      "group": "Poste",
+      "width": "HALF"
+    },
+    {
+      "name": "fonction",
+      "label": "Fonction",
+      "type": "STRING",
+      "required": true,
+      "group": "Poste",
+      "width": "HALF"
+    },
+    {
+      "name": "profil",
+      "label": "Profil",
+      "type": "SELECT",
+      "required": true,
+      "options": [
+        "STANDARD",
+        "DEVELOPPEUR",
+        "DIRECTION"
+      ],
+      "defaultValue": "STANDARD",
+      "group": "Poste",
+      "width": "HALF"
+    },
+    {
+      "name": "service",
+      "label": "Service",
+      "type": "STRING",
+      "required": true,
+      "group": "Poste",
+      "width": "HALF",
+      "searchable": true
+    },
+    {
+      "name": "managerNom",
+      "label": "Nom du manager",
+      "type": "STRING",
+      "required": true,
+      "group": "Manager",
+      "width": "HALF"
+    },
+    {
+      "name": "managerEmail",
+      "label": "E-mail du manager",
+      "type": "STRING",
+      "required": true,
+      "group": "Manager",
+      "width": "HALF"
+    },
+    {
+      "name": "matricule",
+      "label": "Matricule SIRH",
+      "type": "STRING",
+      "managedByWorkflow": true,
+      "searchable": true,
+      "group": "Rendu par les applications",
+      "required": false
+    },
+    {
+      "name": "idCompte",
+      "label": "Identifiant de compte IAM",
+      "type": "STRING",
+      "managedByWorkflow": true,
+      "group": "Rendu par les applications",
+      "required": false
+    },
+    {
+      "name": "ticketPosteTravail",
+      "label": "Ticket poste de travail ITSM",
+      "type": "STRING",
+      "managedByWorkflow": true,
+      "searchable": true,
+      "group": "Rendu par les applications",
+      "required": false
+    },
+    {
+      "name": "incident",
+      "label": "Dernier incident technique",
+      "type": "STRING",
+      "managedByWorkflow": true,
+      "group": "Rendu par les applications",
+      "required": false
+    }
   ],
+  "retentionDays": null,
+  "retentionNever": false,
+  "slaTargetHours": null,
   "documentTemplateKeys": [],
   "pieceTypes": []
 }

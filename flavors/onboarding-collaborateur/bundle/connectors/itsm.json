@@ -1,3 +1,0 @@
-{"key": "itsm", "type": "http-rest", "label": {"fr": "ITSM", "en": "ITSM"}, "enabled": true,
- "config": {"baseUrl": "{{ITSM_BASE_URL}}", "authentication": {"type": "STATIC_HEADER", "headerName": "X-Api-Key"}},
- "secretFields": ["authentication.headerValue"]}

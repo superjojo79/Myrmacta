@@ -14,6 +14,7 @@ Référence complète et à jour : resource `myrmacta://reference/expressions`. 
 - **JSONata borné** : dans `flowable:formula`, champs calculés, règles de champ, `flowable:connectorRequest`, mappings de réponse.
 - **UEL restreint** : seulement la condition d'une passerelle, avec un opérateur : `${fortEnjeu == true}`.
 
+Une condition de passerelle ne contient ni point ni parenthèse : `${decision == 'OK'}` (variable nue), jamais `${variables.decision == 'OK'}`.
 Schéma habituel : une brique « Évaluer une expression » écrit le résultat dans une variable, la passerelle la compare.
 
 ## Méthode

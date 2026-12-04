@@ -26,7 +26,13 @@ Cible : Myrmacta 0.1.x, serveur MCP `myrmacta` 0.1.x (tools, resources et prompt
 
 ## Pièges
 
+- `STATIC_HEADER` : `authHeaderValue` est la valeur **complète de l'en-tête `Authorization`** (`Bearer …`), secret. Un autre nom d'en-tête (clé d'API) se pose par
+  `customHeaders` (objet JSON `{"X-Api-Key":"…"}`, secret aussi, `baseUrl` obligatoire).
+- Chemin avec marqueurs : `'path': '/users/{id}'` et `'pathParams': {'id': dossier.fields.identifiantIam}` (une valeur par marqueur, encodée comme un segment).
 - `Content-Type` n'est jamais posé tout seul : l'ajouter dans `headers`.
 - Un `Authorization` fourni par l'appelant est supprimé quand l'instance porte une authentification.
 - Les URL sortantes sont filtrées (pas d'adresse interne) ; `localhost` n'est accepté qu'en environnement local.
-- Chaque environnement a ses propres URL : les déclarer comme paramètres d'environnement `{{nom}}` dans la flavor.
+- Chaque environnement a ses propres URL : les déclarer comme paramètres d'environnement `{{NOM}}` dans le fichier du connecteur.
+- Un contrat d'opération n'est **pas** dans le bundle : le noter dans `manual-steps` de la flavor (ou fournir le document OpenAPI dans `demo/`).
+- OAuth2 : `authMode=OAUTH2_CLIENT_CREDENTIALS`, `oauthTokenUrl`, `oauthClientId`, `oauthClientSecret` (secret), `oauthAllowedHosts`. Forme du fichier :
+  `myrmacta-flavor/references/bundle-files.md`.

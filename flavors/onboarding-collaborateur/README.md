@@ -1,5 +1,8 @@
-# Onboarding collaborateur
+# onboarding-collaborateur
 
-Flavor Myrmacta : arrivée d'un collaborateur, de la saisie RH à la création de la fiche SIRH, du compte IAM et de la demande de poste ITSM, avec validation du manager, validation IT des profils sensibles et compensation en cas d'abandon.
-Spec : [SPEC.md](SPEC.md). Traçabilité : [TRACABILITE.md](TRACABILITE.md). Recette : [demo/recipe.md](demo/recipe.md).
-Les trois applications sont fictives : confirmer chemins et contrats à l'installation. Voir `manual-steps` de `flavor.yaml`.
+Flavor Myrmacta (MVP) : arrivée d'un collaborateur. RH encodent, le manager valide, le SIRH crée la fiche, l'IAM le compte, l'IT valide les accès
+sensibles, l'ITSM reçoit la demande de poste. Erreur technique : réessayer ou abandonner avec compensation.
+
+Contenu : `SPEC.md` (spec), `TRACABILITE.md`, `bundle/` (un fichier par artefact), `i18n/en/`, `demo/` (recette et données), `flavor.yaml`.
+Installation : fournir les paramètres de `prerequisites.environment-parameters`, importer `bundle/` (deux fois si BPMN BLOCKED), puis dérouler `manual-steps`.
+Les trois applications sont fictives : chemins et corps de requête du BPMN à confirmer.

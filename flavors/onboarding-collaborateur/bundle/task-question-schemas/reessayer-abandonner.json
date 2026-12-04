@@ -1,7 +1,0 @@
-{"key": "reessayer-abandonner", "title": {"fr": "Erreur technique", "en": "Technical error"},
- "question": {"fr": "Une application a répondu en erreur. Réessayer ou abandonner ?", "en": "An application returned an error. Retry or abort?"},
- "type": "SINGLE_CHOICE",
- "choices": [
-  {"value": "REESSAYER", "label": {"fr": "Réessayer", "en": "Retry"}},
-  {"value": "ABANDONNER", "label": {"fr": "Abandonner", "en": "Abort"}}],
- "outputVariable": "choixErreur"}

@@ -22,6 +22,12 @@ une spécification claire des étapes manuelles.
 5. **Calendrier** : jours ouvrables et fériés du tenant (artefact `calendar`).
 6. **Rétention et SLA** : réglages du tenant et du type, hors `define_dossier_type`.
 
+## Checklist manuelle (livrable du skill)
+
+Produire, pour la flavor, la liste `manual-steps` : une ligne par geste humain, avec **le chemin d'écran** (par exemple « Admin → Groupes : créer
+COMPTA et y ajouter ses membres », « Admin → Connecteurs : saisir le secret de SIRH », « Admin → Brouillons à publier : publier le process »). Ne jamais écrire
+qu'un groupe, une ACL ou un réglage du tenant est « configuré » : il est **à faire**.
+
 ## Ce qu'une flavor porte, et ce qu'elle ne porte pas
 
 Porte : groupes (sans membres), échéances, calendrier, workflows « réponse », parcours.

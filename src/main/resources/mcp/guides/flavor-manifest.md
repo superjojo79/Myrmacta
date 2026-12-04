@@ -6,18 +6,19 @@ usable MVP in its domain.
 
 ## Layout of `flavors/<id>/`
 - `flavor.yaml`: the manifest below.
-- `SPEC.md`: the business spec every artifact derives from, with traceability rule -> artifact.
+- `SPEC.md`: the business spec every artifact derives from (input, not edited when producing the flavor).
 - `bundle/`: configuration in the promotion bundle format (same directories as `export_configuration`: `dossier-types/`,
   `bpmn/`, `dmn/`, `connectors/`, `document-templates/`, `notification-templates/`, `user-groups/`, `deadlines/`,
   `calendar/`, `parcours/`, `workflow-configs/`, `task-question-schemas/`, `reply-workflows/`). Never contains a secret.
 - `demo/`: sample dossiers and a reproducible recipe scenario.
-- `i18n/`: translations. `README.md`: for humans.
+- `i18n/<language>/`: copy of `bundle/` with translated labels, same keys. `TRACABILITE.md`: rule -> artifact. `README.md`, `CHANGELOG.md`: for humans.
 
 ## Manifest fields
 ```yaml
 id: digital-mail-room            # kebab-case, unique
 name: Digital Mail Room
 version: 0.1.0                   # semantic version of the flavor
+bundle-format: 3                 # formatVersion of the bundle files (what export_configuration writes)
 maturity: mvp                    # mvp | example (an mvp passes its recipe end to end)
 sector: public-administration
 languages: [fr, en]
@@ -42,6 +43,11 @@ recipe: demo/recipe.md
 ```
 
 ## Rules
+- Environment-specific values are `{{NAME}}` placeholders (connectors, groups, BPMN, DMN, templates; bundle format 3). A BPMN names a
+  connector as `flowable:connectorInstanceId="{{connector:NAME}}"`; the import substitutes the instance of that name. List each
+  parameter under `prerequisites.environment-parameters`.
+- `manual-steps` is mandatory: one line per human gesture with its screen path. Never claim groups, ACLs, tenant settings or secrets are configured.
+- A BPMN that references a connector or a template that the same import creates is BLOCKED on the first run: run the import twice.
 - Dependencies between flavors are declared, never copied. A key present in two flavors is a conflict.
 - Bump `version` on any change to `bundle/`.
 - Validate the bundle with `import_configuration` in dry-run mode before releasing.

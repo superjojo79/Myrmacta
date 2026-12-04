@@ -1,0 +1,13 @@
+{
+  "name": "SIRH",
+  "connectorType": "http-rest",
+  "enabled": true,
+  "config": {
+    "webhookEnabled": false,
+    "baseUrl": "{{SIRH_BASE_URL}}",
+    "authMode": "STATIC_HEADER"
+  },
+  "secretFields": [
+    "authHeaderValue"
+  ]
+}

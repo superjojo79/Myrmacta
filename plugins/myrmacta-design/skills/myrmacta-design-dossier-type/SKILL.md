@@ -25,6 +25,8 @@ peuvent référencer que des champs qu'il déclare. Le concevoir en premier.
 7. **Recherche** : déclarer comme recherchables les champs que le métier filtre.
 8. **Langues** : les libellés suivent la convention FR/EN de la flavor (`i18n/`).
 
+Forme du fichier JSON, propriétés d'un champ et fichier `workflow-configs/` des statuts : `myrmacta-flavor/references/bundle-files.md`.
+
 ## Production
 
 `list_dossier_types` (éviter un doublon), `define_dossier_type` avec `dryRun=true`, corriger, puis l'appel réel. `documentTemplateKeys`

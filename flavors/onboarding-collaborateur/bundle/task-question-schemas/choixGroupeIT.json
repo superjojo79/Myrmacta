@@ -1,0 +1,17 @@
+{
+  "schemaKey": "choixGroupeIT",
+  "label": "Validation IT des accès",
+  "fields": [
+    {
+      "name": "groupeAcces",
+      "label": "Groupe d'accès à accorder",
+      "type": "SELECT",
+      "required": true,
+      "options": [
+        "AUCUN",
+        "DEVELOPPEURS",
+        "DIRECTION"
+      ]
+    }
+  ]
+}

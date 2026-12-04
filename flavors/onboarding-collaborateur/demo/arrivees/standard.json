@@ -1,0 +1,14 @@
+{
+  "dossierTypeCode": "ARRIVEE",
+  "fields": {
+    "nom": "Martin",
+    "prenom": "Alice",
+    "emailPersonnel": "alice.martin@example.invalid",
+    "dateEntree": "2027-01-11",
+    "fonction": "Comptable",
+    "profil": "STANDARD",
+    "service": "Finance",
+    "managerNom": "Paul Durand",
+    "managerEmail": "paul.durand@example.invalid"
+  }
+}

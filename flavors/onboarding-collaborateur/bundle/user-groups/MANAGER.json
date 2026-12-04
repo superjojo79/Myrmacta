@@ -1,0 +1,5 @@
+{
+  "code": "MANAGER",
+  "label": "Managers",
+  "idpGroup": "{{IDP_GROUPE_MANAGER}}"
+}

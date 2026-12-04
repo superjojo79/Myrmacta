@@ -1,3 +1,0 @@
-{"key": "sirh", "type": "http-rest", "label": {"fr": "SIRH", "en": "HRIS"}, "enabled": true,
- "config": {"baseUrl": "{{SIRH_BASE_URL}}", "authentication": {"type": "STATIC_HEADER", "headerName": "X-Api-Key"}},
- "secretFields": ["authentication.headerValue"]}

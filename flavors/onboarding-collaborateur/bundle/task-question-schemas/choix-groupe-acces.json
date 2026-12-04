@@ -1,8 +1,0 @@
-{"key": "choix-groupe-acces", "title": {"fr": "Validation des accès sensibles", "en": "Sensitive access validation"},
- "question": {"fr": "Quel groupe d'accès accorder ?", "en": "Which access group should be granted?"},
- "type": "SINGLE_CHOICE",
- "choices": [
-  {"value": "STANDARD", "label": {"fr": "Accès standard uniquement", "en": "Standard access only"}},
-  {"value": "DEVELOPPEURS", "label": {"fr": "Groupe développeurs", "en": "Developers group"}},
-  {"value": "DIRECTION", "label": {"fr": "Groupe direction", "en": "Executive group"}}],
- "outputVariable": "groupeAccesChoisi"}

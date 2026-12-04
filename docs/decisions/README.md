@@ -176,6 +176,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 156 | [Signature eID visible, placée par ancre](156-signature-eid-visible-par-ancre.md) | clos | — |
 | 157 | [http-rest : authentification Basic et en-têtes d'instance](157-http-rest-authentification-basic-et-en-tetes-d-instance.md) | clos | — |
 | 158 | [Contrats de requête et de réponse pour http-rest (JSON Schema, OpenAPI)](158-contrats-de-requete-et-de-reponse-http-rest.md) | clos | — |
+| 159 | [Flavors, plugin de skills de conception et resources MCP](159-flavors-skills-de-conception-et-ressources-mcp.md) | clos | — |
 
 ## Sections de l'ancien registre
 

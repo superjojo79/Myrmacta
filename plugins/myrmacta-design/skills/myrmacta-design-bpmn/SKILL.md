@@ -7,8 +7,8 @@ Cible : Myrmacta 0.1.x, serveur MCP `myrmacta` 0.1.x (tools, resources et prompt
 
 # Concevoir un process BPMN
 
-Référence : `docs/guides/GUIDE-CONCEPTION-BPMN.md` du dépôt Myrmacta, et la resource MCP
-`myrmacta://catalog/bpmn-building-blocks` (catalogue de la palette, identique à celui de l'éditeur).
+Référence : la resource MCP `myrmacta://catalog/bpmn-building-blocks` (catalogue de la palette, identique à celui de l'éditeur) et
+`references/bpmn-patterns.md` (briques usuelles avec leur XML exact, structure d'erreur, pièges). Lire ce dernier avant d'écrire un BPMN.
 
 ## Méthode
 
@@ -24,8 +24,9 @@ Référence : `docs/guides/GUIDE-CONCEPTION-BPMN.md` du dépôt Myrmacta, et la 
 4. **Décisions** : 2 ou 3 branches simples → passerelle exclusive (condition UEL avec opérateur) ; plusieurs critères, ou règle qui change
    plus souvent que le process → table DMN (`serviceTask flowable:type="dmn"`, skill `myrmacta-design-dmn`) ; calcul → brique
    « Évaluer une expression » (skill `myrmacta-design-expressions`).
-5. **Appels externes** : `serviceTask` avec `flowable:delegateExpression="${connectorServiceTask}"` et l'**UUID** de l'instance ;
-   jamais le type ni une configuration en dur (skill `myrmacta-design-connectors`).
+5. **Appels externes** : `serviceTask` avec `flowable:delegateExpression="${connectorServiceTask}"` et `flowable:connectorInstanceId` ; dans une flavor,
+   écrire `{{connector:NOM}}` (nom de l'instance), jamais un UUID ni le type ni une configuration en dur (skill `myrmacta-design-connectors`).
+   Directement sur une instance, utiliser l'UUID de l'instance.
 6. **Toujours une sortie** pour chaque erreur plausible : choix « réessayer ou abandonner », compensation, minuteur « traité ou échu ».
 7. **Alternative** : un parcours (`define_parcours`, `compile_parcours`) quand le concepteur est un non-développeur ; il compile vers un BPMN.
 

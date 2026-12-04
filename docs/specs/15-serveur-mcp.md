@@ -1,5 +1,8 @@
 # Serveur MCP (Model Context Protocol)
 
+> **Mise à jour §159 (2026-12-04).** Le serveur déclare aussi les capacités `resources` (guide de conception, langage d'expression, manifeste de flavor,
+> catalogue de briques) et `prompts` (`design_flavor`, `design_dossier_type`, `design_process`) : [50-flavors-et-skills-de-conception.md](50-flavors-et-skills-de-conception.md) §3.
+
 > **Mise à jour TODO §82 (D6, 2026-10-01).** `deploy_workflow`, `deploy_decision_table` et `redeploy_decision_table` n'agissent plus
 > directement sur l'instance : ils déposent un **brouillon** (BPMN, DMN) qu'un humain publie ([37-socle-mcp-low-code.md](37-socle-mcp-low-code.md),
 > `docs/guides/DEPLOIEMENT.md` §13). Nouveaux outils : `list_pending_drafts`, `publish_draft`. Chaque outil est classé *conception* / *opération*

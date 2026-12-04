@@ -1,8 +1,0 @@
-{"key": "decision-manager", "title": {"fr": "Décision du manager", "en": "Manager decision"},
- "question": {"fr": "Validez-vous l'arrivée de ce collaborateur ?", "en": "Do you approve this arrival?"},
- "type": "SINGLE_CHOICE",
- "choices": [
-  {"value": "VALIDER", "label": {"fr": "Valider", "en": "Approve"}},
-  {"value": "CORRIGER", "label": {"fr": "Demander une correction", "en": "Request a correction"}},
-  {"value": "REFUSER", "label": {"fr": "Refuser", "en": "Reject"}}],
- "outputVariable": "decisionManager"}

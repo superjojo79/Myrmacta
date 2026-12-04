@@ -238,3 +238,22 @@ Tests de référence : `HttpRestConnectorTest.execute_methodPatch_sendsPatchWith
 
 Tests de référence : `HttpRestConnectorTest` (section TODO §112), `OutboundUrlGuardTest.resolveSafe_keepsPercentEncodingOnPinnedUrl`,
 `WebhookControllerTest.receive_serviceOnlyInstanceReturns404EvenWithAValidSecret`, `OnboardingOrchestrationExampleIT`.
+
+## Implémentation — contrats d'opérations (TODO §158, issue #170)
+
+Une instance `http-rest` peut porter un **contrat** : un catalogue d'opérations en JSON Schema. Domaine :
+`be.myrmacta.domain.connector.contract` (`ConnectorOperation`, `ContractRules`, `SchemaSkeleton`) ; stockage JPA
+`connector_contract` (révisions immuables, une active) ; validateur `networknt` sans chargeur de ressources.
+
+- **Administration** : `GET/PUT /api/connectors/{id}/contract` (`dryRun`), `GET …/revisions[/{n}]`,
+  `POST …/contract/import` (corps OpenAPI 3.0/3.1 brut, JSON ou YAML ; aperçu par défaut, `dryRun=false` pour figer ;
+  filtres `tag`, `operationId`). Rapport : opérations reprises, écartées avec raison, avertissements, `servers`/`securitySchemes` ignorés.
+- **Exécution** : `flowable:connectorOperation="<operationId>"` sur « Appeler un connecteur ». Méthode, chemin et type de contenu
+  viennent du contrat ; `connectorRequest` produit `{pathParams, query, headers, body}`. Requête validée avant l'envoi
+  (`contractRequestMode`, défaut `ENFORCE`), réponse validée après (`contractResponseMode`, défaut `WARN`). Le résultat garde
+  `{status, body}` et ajoute `contract: {operation, valid, violations[{side, path, rule}]}` (chemin et mot-clé, jamais la valeur).
+- **Déploiement** : l'opération doit exister dans le contrat actif de l'instance (référence composite `connectorOperations`).
+- **Conception** : outils MCP `list_connector_operations`, `describe_connector_operation`.
+
+Tests de référence : `ConnectorContractProcessIT` (vrai moteur), `ConnectorContractApiTest`, `OpenApiContractConverterTest` (documents hostiles).
+

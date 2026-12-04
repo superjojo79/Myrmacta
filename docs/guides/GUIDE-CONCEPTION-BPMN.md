@@ -1013,6 +1013,23 @@ non l'appel, et un `POST` n'est jamais rejoué sans décision humaine.
 Une étape « connecteur » d'un **parcours** ne porte pas de `connectorRequest` : ne la pointez pas vers une instance à
 `baseUrl`, qui refuserait l'appel à l'exécution.
 
+#### Appeler une opération décrite par un contrat : `flowable:connectorOperation` (TODO §158)
+
+Si l'administrateur a figé un contrat sur l'instance (saisi en JSON Schema ou importé d'un document OpenAPI), choisissez
+l'opération au lieu d'écrire la méthode et le chemin :
+
+```xml
+<serviceTask id="creer" flowable:delegateExpression="${connectorServiceTask}" flowable:async="true"
+    flowable:connectorInstanceId="…uuid…" flowable:connectorOperation="createUser"
+    flowable:connectorRequest="{'body': {'name': dossier.nom}}"/>
+```
+
+- `connectorOperation` est un **littéral** et exige `connectorInstanceId` littéral ; le déploiement refuse une opération inconnue.
+- `connectorRequest` ne produit que `pathParams`, `query`, `headers` et `body` ; `method`, `path` et `url` sont refusés.
+- La requête invalide **ne part pas** (échec explicite, sans valeur dans le message) ; une réponse hors contrat est signalée dans
+  `connectorResult.contract` (`valid`, `violations` avec chemin et mot-clé) sans faire échouer l'activité.
+- Pour écrire `connectorRequest`, l'assistant MCP lit `list_connector_operations` puis `describe_connector_operation` (gabarit des champs obligatoires).
+
 ### Orchestration technique : plusieurs applications et des validations humaines
 
 Schéma type, livré et rejoué par un test dans [exemples/onboarding-collaborateur](../../exemples/onboarding-collaborateur/README.md)

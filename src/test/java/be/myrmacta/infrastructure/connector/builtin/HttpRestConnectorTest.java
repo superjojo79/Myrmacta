@@ -409,16 +409,35 @@ class HttpRestConnectorTest {
     }
 
     @Test
-    void execute_explicitAuthorizationHeader_overridesConfigValue() throws Exception {
+    void execute_callerAuthorizationHeader_doesNotOverrideConfigValue() throws Exception {
         httpSender.stub(200, "ok");
         var instance = new ConnectorInstanceData(
                 UUID.randomUUID(), "tenant_dev", "http-rest-service", "http-rest", true,
                 Map.of("authHeaderValue", "Bearer config-token"));
 
-        connector.execute(instance, Map.of(
-                "url", "https://example.com/hook", "headers", Map.of("Authorization", "Bearer call-token")));
+        for (String name : List.of("Authorization", "authorization", "AUTHORIZATION", " aUtHoRiZaTiOn ")) {
+            connector.execute(instance, Map.of(
+                    "url", "https://example.com/hook", "headers", Map.of(name, "Bearer call-token", "X-A", "1")));
 
-        assertThat(httpSender.last.headers()).containsEntry("Authorization", "Bearer call-token");
+            assertThat(httpSender.last.headers()).containsEntry("Authorization", "Bearer config-token")
+                    .containsEntry("X-A", "1");
+            assertThat(httpSender.last.headers().keySet())
+                    .filteredOn(k -> k.trim().equalsIgnoreCase("authorization")).containsExactly("Authorization");
+        }
+    }
+
+    @Test
+    void execute_callerAuthorizationHeader_forwardedWhenNoInstanceAuth() throws Exception {
+        for (Map<String, Object> config : List.of(Map.<String, Object>of(), Map.<String, Object>of("authHeaderValue", "  "))) {
+            httpSender.stub(200, "ok");
+            var instance = new ConnectorInstanceData(
+                    UUID.randomUUID(), "tenant_dev", "http-rest-service", "http-rest", true, config);
+
+            connector.execute(instance, Map.of(
+                    "url", "https://example.com/hook", "headers", Map.of("Authorization", "Bearer call-token")));
+
+            assertThat(httpSender.last.headers()).containsEntry("Authorization", "Bearer call-token");
+        }
     }
 
     @Test

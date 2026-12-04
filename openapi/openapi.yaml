@@ -570,6 +570,56 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/DmnDraftResponse"
+  /api/connectors/{id}/contract:
+    get:
+      tags:
+      - connector-contract-controller
+      operationId: get_6
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ContractResponse"
+    put:
+      tags:
+      - connector-contract-controller
+      operationId: replace_1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: dryRun
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: string
+              format: byte
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
   /api/workflow-type-configs:
     get:
       tags:
@@ -2665,7 +2715,7 @@ paths:
     get:
       tags:
       - workflow-type-config-controller
-      operationId: get_6
+      operationId: get_7
       parameters:
       - name: workflowKey
         in: path
@@ -2721,7 +2771,7 @@ paths:
     get:
       tags:
       - notification-webhook-admin-controller
-      operationId: get_7
+      operationId: get_8
       parameters:
       - name: id
         in: path
@@ -2869,7 +2919,7 @@ paths:
     get:
       tags:
       - document-template-controller
-      operationId: get_8
+      operationId: get_9
       parameters:
       - name: id
         in: path
@@ -2912,7 +2962,7 @@ paths:
     get:
       tags:
       - connector-admin-controller
-      operationId: get_9
+      operationId: get_10
       parameters:
       - name: id
         in: path
@@ -3310,7 +3360,7 @@ paths:
     get:
       tags:
       - sla-report-controller
-      operationId: get_10
+      operationId: get_11
       parameters:
       - name: from
         in: query
@@ -3494,7 +3544,7 @@ paths:
     get:
       tags:
       - portal-controller
-      operationId: get_11
+      operationId: get_12
       parameters:
       - name: X-Portal-Token
         in: header
@@ -3568,7 +3618,7 @@ paths:
     get:
       tags:
       - observability-controller
-      operationId: get_12
+      operationId: get_13
       responses:
         "200":
           description: OK
@@ -3873,6 +3923,52 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/DecisionTableDeploymentInfoResponse"
+  /api/connectors/{id}/contract/revisions:
+    get:
+      tags:
+      - connector-contract-controller
+      operationId: revisions
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RevisionSummary"
+  /api/connectors/{id}/contract/revisions/{revision}:
+    get:
+      tags:
+      - connector-contract-controller
+      operationId: revision
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: revision
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ContractResponse"
   /api/connector-definitions:
     get:
       tags:
@@ -3977,7 +4073,7 @@ paths:
     get:
       tags:
       - assistant-controller
-      operationId: get_13
+      operationId: get_14
       parameters:
       - name: id
         in: path
@@ -7361,6 +7457,85 @@ components:
           type: integer
           format: int64
         totalPages:
+          type: integer
+          format: int32
+    BodySpec:
+      type: object
+      properties:
+        contentType:
+          type: string
+        schema:
+          type: object
+          additionalProperties: {}
+    ConnectorOperation:
+      type: object
+      properties:
+        operationId:
+          type: string
+        method:
+          type: string
+        pathTemplate:
+          type: string
+        summary:
+          type: string
+        pathParams:
+          type: object
+          additionalProperties: {}
+        query:
+          type: object
+          additionalProperties: {}
+        headers:
+          type: object
+          additionalProperties: {}
+        requestBody:
+          $ref: "#/components/schemas/BodySpec"
+        responses:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/BodySpec"
+    ContractResponse:
+      type: object
+      properties:
+        instanceId:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          format: int32
+        active:
+          type: boolean
+        sha256:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+        schemas:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: {}
+        operations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConnectorOperation"
+    RevisionSummary:
+      type: object
+      properties:
+        revision:
+          type: integer
+          format: int32
+        active:
+          type: boolean
+        sha256:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+        operations:
           type: integer
           format: int32
     ConfigField:

@@ -1,5 +1,6 @@
 package be.myrmacta.infrastructure.web.connector;
 
+import be.myrmacta.domain.connector.contract.ConnectorContractNotFoundException;
 import be.myrmacta.domain.connector.model.CallbackAmbiguousCorrelationException;
 import be.myrmacta.domain.connector.model.CallbackNoMatchingInstanceException;
 import be.myrmacta.domain.connector.model.CallbackRetryLaterException;
@@ -37,6 +38,11 @@ public class ConnectorExceptionHandler {
     @ExceptionHandler(ConnectorInstanceNotFoundException.class)
     ProblemDetail handleConnectorNotFound(ConnectorInstanceNotFoundException ex) {
         return problem(HttpStatus.NOT_FOUND, "Connector instance not found", ex.getMessage());
+    }
+
+    @ExceptionHandler(ConnectorContractNotFoundException.class)
+    ProblemDetail handleContractNotFound(ConnectorContractNotFoundException ex) {
+        return problem(HttpStatus.NOT_FOUND, "Connector contract not found", ex.getMessage());
     }
 
     @ExceptionHandler(ConnectorInstanceQuotaExceededException.class)

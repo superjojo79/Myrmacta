@@ -163,19 +163,20 @@ identifiants d'instance.
 | Lot | Contenu | Statut | PR |
 |---|---|---|---|
 | 0 | Cadrage : ce document, §158 (ouvert) | en cours | — |
-| 1 | Modèle et stockage du contrat : domaine, validateur du sous-ensemble JSON Schema, changeSet + entités JPA, API d'admin (CRUD, révisions, audit), validation à l'enregistrement (bornes, `$ref` local seulement, `pathTemplate` §112). Dépendance à trancher (Q4) | à faire | — |
+| 1 | Modèle et stockage du contrat : domaine, validateur du sous-ensemble JSON Schema, changeSet + entités JPA, API d'admin (CRUD, révisions, audit), validation à l'enregistrement (bornes, `$ref` local seulement, `pathTemplate` §112). Dépendance : networknt 3.0.1, déjà transitif via Spring AI (Jackson 3, compatible) | livré (PR 168) | #168 |
 | 2 | Exécution : `flowable:connectorOperation`, validation au déploiement, construction de la requête depuis le contrat, `Content-Type`, validation requête/réponse, `contractMode`, clé `contract` du résultat, catalogue des briques | à faire | — |
 | 3 | Import OpenAPI (fichier ou texte, JSON/YAML, 3.0 et 3.1, `$ref` locaux, bornes, aperçu avant activation, rejet nommé de ce qui est ignoré) + écran d'admin | à faire | — |
 | 4 | Aide à la conception : outils MCP de lecture, sélecteur d'opération dans l'éditeur, squelettes `connectorRequest` et `fieldMapping`, avertissement de chemins de réponse au déploiement, guides | à faire | — |
 | 5 | Optionnel : import par URL (garde SSRF), resynchronisation avec comparaison de révisions, schéma de payload du webhook entrant | à faire | — |
 
-Prochaine action : lot 1 (vérifier version et compatibilité Jackson 3 du validateur JSON Schema).
+Prochaine action : lot 2 (exécution par opération).
 
 ## Preuves
 
 | Date | Commande | Résultat |
 |---|---|---|
 | 2026-12-04 | `scripts/check-docs.sh` | tous les contrôles ok |
+| 2026-12-04 | `./mvnw test -Dtest=ContractRulesTest,JsonSchemaCompilerTest,ManageConnectorContractUseCaseImplTest,ConnectorContractApiTest,ArchitectureRulesTest,OpenApiContractIT` | 20 + 4 + 6 + 7 + 11 + 1 tests, 0 échec (JDK 21, `-Dmaven.compiler.release=21`) |
 
 ## Revue de clôture
 

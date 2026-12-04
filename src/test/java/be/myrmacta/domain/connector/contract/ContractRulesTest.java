@@ -275,4 +275,175 @@ public class ContractRulesTest {
         assertThat(ContractDigest.of(one)).isEqualTo(ContractDigest.of(same)).hasSize(64);
         assertThat(ContractDigest.of(other)).isNotEqualTo(ContractDigest.of(one));
     }
+
+    // ---- bornes et refus supplémentaires (D-CONTRACT-LIMITS) -----------------------------------------------------------
+
+    private static ConnectorOperation operation(String id, String path, Map<String, Object> query, String summary,
+            Map<String, ConnectorOperation.BodySpec> responses) {
+        return new ConnectorOperation(id, "GET", path, summary, null, query, null, null, responses);
+    }
+
+    private static Map<String, ConnectorOperation.BodySpec> nullBody(String status) {
+        Map<String, ConnectorOperation.BodySpec> map = new java.util.HashMap<>();
+        map.put(status, null);
+        return map;
+    }
+
+    private static void refused(ContractDraft draft, String fragment) {
+        assertThatThrownBy(() -> ContractRules.validate(draft))
+                .isInstanceOf(be.myrmacta.domain.connector.model.ConnectorValidationException.class)
+                .hasMessageContaining(fragment);
+    }
+
+    private static ContractDraft single(ConnectorOperation op) {
+        return new ContractDraft(Map.of(), java.util.List.of(op));
+    }
+
+    @Test
+    void limitsOnOperationsSchemasAndResponses() {
+        java.util.List<ConnectorOperation> many = new java.util.ArrayList<>();
+        for (int i = 0; i <= ContractRules.MAX_OPERATIONS; i++) {
+            many.add(operation("op" + i, "/p" + i, null, null, Map.of()));
+        }
+        refused(new ContractDraft(Map.of(), many), "at most " + ContractRules.MAX_OPERATIONS);
+        assertThatCode(() -> ContractRules.validate(new ContractDraft(Map.of(), many.subList(0, ContractRules.MAX_OPERATIONS))))
+                .doesNotThrowAnyException();
+
+        Map<String, Map<String, Object>> schemas = new java.util.LinkedHashMap<>();
+        for (int i = 0; i <= ContractRules.MAX_SCHEMAS; i++) {
+            schemas.put("S" + i, Map.of("type", "string"));
+        }
+        refused(new ContractDraft(schemas, many.subList(0, 1)), "named schemas");
+        schemas.remove("S0");
+        assertThatCode(() -> ContractRules.validate(new ContractDraft(schemas, many.subList(0, 1)))).doesNotThrowAnyException();
+
+        Map<String, ConnectorOperation.BodySpec> responses = new java.util.LinkedHashMap<>();
+        for (int i = 0; i <= ContractRules.MAX_RESPONSES; i++) {
+            responses.put(String.valueOf(200 + i), null);
+        }
+        refused(single(operation("a", "/a", null, null, responses)), "at most " + ContractRules.MAX_RESPONSES + " responses");
+        responses.remove("200");
+        assertThatCode(() -> ContractRules.validate(single(operation("a", "/a", null, null, responses)))).doesNotThrowAnyException();
+    }
+
+    @Test
+    void refusesBadNamesPathsSummariesAndStatuses() {
+        refused(single(operation("a", "/a", null, "x".repeat(201), Map.of())), "summary");
+        refused(single(operation("a", "/a", null, "bad\u0001", Map.of())), "summary");
+        assertThatCode(() -> ContractRules.validate(single(operation("a", "/a", null, "x".repeat(200), Map.of())))).doesNotThrowAnyException();
+        refused(single(operation("a", "/" + "a".repeat(512), null, null, Map.of())), "512 characters");
+        assertThatCode(() -> ContractRules.validate(single(operation("a", "/" + "a".repeat(511), null, null, Map.of()))))
+                .doesNotThrowAnyException();
+        refused(single(operation("a", "/a//b", null, null, Map.of())), "//");
+        refused(single(operation("a", "/a/../b", null, null, Map.of())), "dots");
+        refused(single(operation("a", "/a/{x", null, null, Map.of())), "marker");
+        refused(single(operation("a", "/a?x=1", null, null, Map.of())), "must start with /");
+        refused(single(operation("a", "/a", null, null, nullBody("99"))), "status");
+        refused(single(operation("a", "/a", null, null, nullBody("600"))), "status");
+        refused(single(operation("1a", "/a", null, null, Map.of())), "operationId");
+        refused(single(new ConnectorOperation("a", "TRACE", "/a", null, null, null, null, null, Map.of())), "method");
+        refused(single(new ConnectorOperation("a", "GET", "/a", null, null, null, null,
+                new ConnectorOperation.BodySpec("application/json", Map.of("type", "object")), Map.of())), "does not accept a body");
+        refused(single(new ConnectorOperation("a", "POST", "/a", null, null, null, null,
+                new ConnectorOperation.BodySpec("text/plain", Map.of("type", "object")), Map.of())), "application/json");
+        refused(single(new ConnectorOperation("a", "POST", "/a", null, null, null, null,
+                new ConnectorOperation.BodySpec("application/json", null), Map.of())), "required");
+        refused(single(operation("a", "/a", null, null, Map.of("200",
+                new ConnectorOperation.BodySpec("text/plain", null)))), "application/json");
+        assertThatCode(() -> ContractRules.validate(single(operation("a", "/a", null, null, Map.of("200",
+                new ConnectorOperation.BodySpec("application/json", null)))))).doesNotThrowAnyException();
+        refused(new ContractDraft(Map.of(), java.util.List.of(operation("a", "/a", null, null, Map.of()),
+                operation("a", "/b", null, null, Map.of()))), "duplicate operationId");
+        refused(new ContractDraft(Map.of(), java.util.List.of()), "at least one");
+        refused(new ContractDraft(Map.of("bad name", Map.of("type", "string")),
+                java.util.List.of(operation("a", "/a", null, null, Map.of()))), "schema name");
+    }
+
+    @Test
+    void refusesInvalidParameterSchemas() {
+        refused(single(operation("a", "/a", Map.of("type", "string"), null, Map.of())), "type object");
+        refused(single(operation("a", "/a", Map.of("type", "object", "properties", Map.of("bad name", Map.of("type", "string"))),
+                null, Map.of())), "query parameter name");
+        refused(single(new ConnectorOperation("a", "GET", "/a", null, null, null,
+                Map.of("type", "object", "properties", Map.of("Authorization", Map.of("type", "string"))), null, Map.of())),
+                "managed by the platform");
+        refused(single(new ConnectorOperation("a", "GET", "/a", null, null, null,
+                Map.of("type", "object", "properties", Map.of("Proxy-X", Map.of("type", "string"))), null, Map.of())),
+                "managed by the platform");
+        refused(single(new ConnectorOperation("a", "GET", "/a", null, null, null,
+                Map.of("type", "object", "properties", Map.of("bad header", Map.of("type", "string"))), null, Map.of())),
+                "header name");
+        refused(single(new ConnectorOperation("a", "GET", "/a/{id}", null, null, null, null, null, Map.of())), "required");
+        refused(single(new ConnectorOperation("a", "GET", "/a/{id}", null,
+                Map.of("type", "object", "properties", Map.of("id", Map.of("type", "string"))), null, null, null, Map.of())),
+                "every {name} marker is required");
+        refused(single(new ConnectorOperation("a", "GET", "/a/{id}", null,
+                Map.of("type", "object", "properties", Map.of("other", Map.of("type", "string")), "required", java.util.List.of("other")),
+                null, null, null, Map.of())), "no {other} marker");
+        refused(single(new ConnectorOperation("a", "GET", "/a/{id}/{id}", null, null, null, null, null, Map.of())), "twice");
+    }
+
+    @Test
+    void refusesInvalidSchemaKeywordValues() {
+        for (Map<String, Object> bad : java.util.List.<Map<String, Object>>of(
+                Map.of("type", "string", "pattern", ""),
+                Map.of("type", "string", "pattern", "a".repeat(257)),
+                Map.of("type", "string", "pattern", "[unclosed"),
+                Map.of("type", "string", "pattern", "(a|aa)+"),
+                Map.of("type", "string", "format", "weird"),
+                Map.of("type", "string", "minLength", -1),
+                Map.of("type", "string", "minLength", 1.5),
+                Map.of("type", "number", "minimum", "x"),
+                Map.of("type", "string", "uniqueItems", "x"),
+                Map.of("enum", java.util.List.of()),
+                Map.of("enum", java.util.List.of(Map.of("a", 1))),
+                Map.of("const", "x".repeat(257)),
+                Map.of("required", "a"),
+                Map.of("oneOf", java.util.List.of()),
+                Map.of("type", "bogus"),
+                Map.of("title", "x".repeat(501)),
+                Map.of("not", Map.of("type", "string")),
+                Map.of("$ref", "http://x/y"),
+                Map.of("$ref", "#/schemas/Missing"),
+                Map.of("properties", "x"),
+                Map.of("items", "x"))) {
+            refused(single(new ConnectorOperation("a", "POST", "/a", null, null, null, null,
+                    new ConnectorOperation.BodySpec("application/json", bad), Map.of())), "contract.");
+        }
+        assertThat(ContractRules.acceptablePattern("^[A-Z]{3}-\\d+$")).isTrue();
+        assertThat(ContractRules.acceptablePattern("")).isFalse();
+        assertThat(ContractRules.acceptablePattern("a".repeat(256))).isTrue();
+        assertThat(ContractRules.acceptablePattern("a".repeat(257))).isFalse();
+        assertThat(ContractRules.acceptablePattern("[x")).isFalse();
+        assertThat(ContractRules.knownFormat("email")).isTrue();
+        assertThat(ContractRules.knownFormat("weird")).isFalse();
+        assertThat(ContractRules.platformHeader("authorization")).isTrue();
+        assertThat(ContractRules.platformHeader("Proxy-Foo")).isTrue();
+        assertThat(ContractRules.platformHeader("X-Tenant")).isFalse();
+    }
+
+    @Test
+    void refusesStructuralBombs() {
+        Map<String, Object> deep = Map.of("type", "string");
+        for (int i = 0; i < 18; i++) {
+            deep = Map.of("type", "object", "properties", Map.of("p", deep));
+        }
+        refused(single(new ConnectorOperation("a", "POST", "/a", null, null, null, null,
+                new ConnectorOperation.BodySpec("application/json", deep), Map.of())), "nested more than");
+
+        Map<String, Map<String, Object>> chain = new java.util.LinkedHashMap<>();
+        chain.put("S0", Map.of("type", "string"));
+        for (int i = 1; i <= 8; i++) {
+            Map<String, Object> props = new java.util.LinkedHashMap<>();
+            for (int j = 0; j < 12; j++) {
+                props.put("p" + j, Map.of("$ref", "#/schemas/S" + (i - 1)));
+            }
+            chain.put("S" + i, Map.of("type", "object", "properties", props));
+        }
+        refused(new ContractDraft(chain, java.util.List.of(operation("a", "/a", null, null, Map.of()))), "too large");
+
+        refused(new ContractDraft(Map.of("A", Map.of("$ref", "#/schemas/A")),
+                java.util.List.of(operation("a", "/a", null, null, Map.of()))), "cyclic");
+    }
 }
+

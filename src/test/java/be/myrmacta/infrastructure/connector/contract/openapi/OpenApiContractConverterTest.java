@@ -304,4 +304,273 @@ class OpenApiContractConverterTest {
         assertThat(ContractRules.acceptablePattern("((a+))+$")).isFalse();
         assertThat(ContractRules.acceptablePattern("^[a-z]{2,8}$")).isTrue();
     }
+
+    private static String doc(String schemaYaml) {
+        return "openapi: 3.0.3\npaths:\n  /a:\n    get:\n      operationId: a\n      responses:\n        '200':\n"
+                + "          content:\n            application/json:\n              schema:\n"
+                + schemaYaml.lines().map(l -> "                " + l).collect(java.util.stream.Collectors.joining("\n")) + "\n";
+    }
+
+    private java.util.Map<String, Object> schemaOf(String schemaYaml) {
+        return read(doc(schemaYaml)).draft().operations().get(0).responses().get("200").schema();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void keepsEverySupportedKeywordWithItsExactValue() {
+        var schema = schemaOf("""
+                type: object
+                title: T
+                description: D
+                required: [a]
+                additionalProperties: false
+                properties:
+                  a: {type: string, format: email, pattern: "^[a-z]+$", minLength: 1, maxLength: 5, enum: [x, y]}
+                  n: {type: integer, minimum: 1, maximum: 9, multipleOf: 2, exclusiveMaximum: true}
+                  k: {const: 7}
+                  arr: {type: array, items: {type: string}, uniqueItems: true, minItems: 1, maxItems: 3}
+                  m: {type: object, additionalProperties: {type: integer}, minProperties: 1, maxProperties: 2}
+                  c: {oneOf: [{type: string}, {type: integer}]}
+                  d: {anyOf: [{type: string}]}
+                  e: {allOf: [{type: boolean}]}
+                """);
+
+        var props = (java.util.Map<String, java.util.Map<String, Object>>) schema.get("properties");
+        assertThat(schema).containsEntry("type", "object").containsEntry("title", "T").containsEntry("description", "D")
+                .containsEntry("required", java.util.List.of("a")).containsEntry("additionalProperties", false);
+        assertThat(props.get("a")).isEqualTo(java.util.Map.of("type", "string", "format", "email", "pattern", "^[a-z]+$",
+                "minLength", 1, "maxLength", 5, "enum", java.util.List.of("x", "y")));
+        assertThat(props.get("n")).isEqualTo(java.util.Map.of("type", "integer", "minimum", 1, "exclusiveMaximum", 9, "multipleOf", 2));
+        assertThat(props.get("k")).isEqualTo(java.util.Map.of("const", 7));
+        assertThat(props.get("arr")).isEqualTo(java.util.Map.of("type", "array", "items", java.util.Map.of("type", "string"),
+                "uniqueItems", true, "minItems", 1, "maxItems", 3));
+        assertThat(props.get("m")).isEqualTo(java.util.Map.of("type", "object", "additionalProperties", java.util.Map.of("type", "integer"),
+                "minProperties", 1, "maxProperties", 2));
+        assertThat(props.get("c")).isEqualTo(java.util.Map.of("oneOf", java.util.List.of(java.util.Map.of("type", "string"), java.util.Map.of("type", "integer"))));
+        assertThat(props.get("d")).containsKey("anyOf");
+        assertThat(props.get("e")).containsKey("allOf");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void dropsValuesOutsideTheSubsetInsteadOfHardeningTheContract() {
+        var schema = schemaOf("""
+                type: object
+                properties:
+                  t: {type: 5}
+                  l: {type: [string, bogus]}
+                  e: {type: string, enum: []}
+                  r: {type: string, pattern: 5}
+                  mn: {type: string, minLength: -1}
+                  mf: {type: string, minLength: 1.5}
+                  it: {type: array, items: [{type: string}]}
+                  ap: {type: object, additionalProperties: "x"}
+                  oo: {oneOf: []}
+                  co: {const: {a: 1}}
+                  req: {type: object, required: "x"}
+                  num: {type: number, minimum: "x"}
+                  un: {type: boolean, uniqueItems: "yes"}
+                  ti: {type: string, title: 5}
+                  nt: {not: {type: string}}
+                  fa: false
+                """);
+
+        var props = (java.util.Map<String, java.util.Map<String, Object>>) schema.get("properties");
+        assertThat(props.get("t")).isEmpty();
+        assertThat(props.get("l")).isEmpty();
+        assertThat(props.get("e")).containsOnlyKeys("type");
+        assertThat(props.get("r")).containsOnlyKeys("type");
+        assertThat(props.get("mn")).containsOnlyKeys("type");
+        assertThat(props.get("mf")).containsOnlyKeys("type");
+        assertThat(props.get("it")).containsOnlyKeys("type");
+        assertThat(props.get("ap")).containsOnlyKeys("type");
+        assertThat(props.get("oo")).isEmpty();
+        assertThat(props.get("co")).isEmpty();
+        assertThat(props.get("req")).containsOnlyKeys("type");
+        assertThat(props.get("num")).containsOnlyKeys("type");
+        assertThat(props.get("un")).containsOnlyKeys("type");
+        assertThat(props.get("ti")).containsOnlyKeys("type");
+        assertThat(props.get("nt")).isEmpty();
+        assertThat(props.get("fa")).isEmpty();
+        assertThat(read(doc("type: object\nproperties:\n  nt: {not: {type: string}}\n")).warnings())
+                .anyMatch(w -> w.contains("keyword not"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void nullableAndExclusiveBounds() {
+        var schema = schemaOf("""
+                type: object
+                properties:
+                  a: {type: string, nullable: true, enum: [x]}
+                  b: {type: [string], nullable: true}
+                  c: {type: integer, minimum: 3, exclusiveMinimum: true, maximum: 5, exclusiveMaximum: false}
+                  d: {type: integer, exclusiveMinimum: true}
+                  e: {nullable: true}
+                """);
+        var props = (java.util.Map<String, java.util.Map<String, Object>>) schema.get("properties");
+
+        assertThat(props.get("a").get("type")).isEqualTo(java.util.List.of("string", "null"));
+        assertThat((java.util.List<Object>) props.get("a").get("enum")).containsExactly("x", null);
+        assertThat(props.get("b").get("type")).isEqualTo(java.util.List.of("string", "null"));
+        assertThat(props.get("c")).isEqualTo(java.util.Map.of("type", "integer", "exclusiveMinimum", 3, "maximum", 5));
+        assertThat(props.get("d")).containsOnlyKeys("type");
+        assertThat(props.get("e")).isEmpty();
+    }
+
+    @Test
+    void doesNotAcceptNullableInOpenApi31() {
+        String yaml = "openapi: 3.1.0\npaths:\n  /a:\n    get:\n      operationId: a\n      responses:\n        '200':\n"
+                + "          content:\n            application/json:\n              schema: {type: string, nullable: true, exclusiveMinimum: 2}\n";
+
+        assertThat(read(yaml).draft().operations().get(0).responses().get("200").schema())
+                .isEqualTo(java.util.Map.of("type", "string", "exclusiveMinimum", 2));
+    }
+
+    @Test
+    void cleansAndBoundsTexts() {
+        var schema = schemaOf("type: string\ndescription: \"" + "x".repeat(600) + "\\u0001y\"\n");
+
+        assertThat((String) schema.get("description")).hasSize(500);
+        var ctrl = schemaOf("type: string\ndescription: \"a\\u0001b\"\n");
+        assertThat(ctrl).containsEntry("description", "ab");
+    }
+
+    @Test
+    void resolvesParametersBodiesAndResponsesFromComponents() {
+        String yaml = """
+                openapi: 3.0.0
+                paths:
+                  /items/{id}:
+                    parameters:
+                      - {name: id, in: path, required: true, schema: {type: string}}
+                      - {name: limit, in: query, schema: {type: integer}}
+                      - $ref: '#/components/parameters/Trace'
+                    put:
+                      operationId: put-item
+                      description: "Première ligne\\nseconde"
+                      parameters:
+                        - {name: limit, in: query, required: true, schema: {type: integer, maximum: 10}}
+                        - {name: X-Req, in: header, required: true, schema: {type: string}}
+                        - {name: nolimit, in: query}
+                      requestBody: {$ref: '#/components/requestBodies/Body'}
+                      responses:
+                        "200": {$ref: '#/components/responses/Ok'}
+                        "404": {description: none}
+                components:
+                  parameters:
+                    Trace: {name: X-Trace, in: header, schema: {type: string}}
+                  requestBodies:
+                    Body:
+                      required: true
+                      content:
+                        application/json; charset=utf-8:
+                          schema: {type: object}
+                  responses:
+                    Ok:
+                      content:
+                        application/json: {schema: {type: string}}
+                """;
+
+        OpenApiImportResult result = read(yaml);
+        ConnectorOperation op = result.draft().operations().get(0);
+
+        assertThat(op.operationId()).isEqualTo("put_item");
+        assertThat(op.method()).isEqualTo("PUT");
+        assertThat(op.summary()).isEqualTo("Première ligne");
+        assertThat(op.pathParams()).isEqualTo(java.util.Map.of("type", "object",
+                "properties", java.util.Map.of("id", java.util.Map.of("type", "string")), "required", java.util.List.of("id")));
+        assertThat(op.query().get("required")).isEqualTo(java.util.List.of("limit"));
+        @SuppressWarnings("unchecked")
+        var queryProps = (java.util.Map<String, Object>) op.query().get("properties");
+        assertThat(queryProps).containsOnlyKeys("limit", "nolimit");
+        assertThat(queryProps.get("limit")).isEqualTo(java.util.Map.of("type", "integer", "maximum", 10));
+        assertThat(op.headers().get("required")).isEqualTo(java.util.List.of("X-Req"));
+        assertThat(op.requestBody().required()).isTrue();
+        assertThat(op.requestBody().schema()).isEqualTo(java.util.Map.of("type", "object"));
+        assertThat(op.responses().get("200").schema()).isEqualTo(java.util.Map.of("type", "string"));
+        assertThat(op.responses().get("404")).isNull();
+        assertThat(result.warnings()).anyMatch(w -> w.contains("without a schema")).anyMatch(w -> w.contains("renamed put_item"));
+    }
+
+    @Test
+    void ignoresNonJsonResponsesAndUnsupportedMethods() {
+        String yaml = """
+                openapi: 3.0.0
+                paths:
+                  /a:
+                    head: {operationId: h, responses: {"200": {description: x}}}
+                    options: {operationId: o, responses: {"200": {description: x}}}
+                    get:
+                      operationId: a
+                      responses:
+                        "200": {content: {text/plain: {schema: {type: string}}}}
+                        "abc": {description: bad}
+                        default: {description: other}
+                """;
+
+        OpenApiImportResult result = read(yaml);
+
+        assertThat(result.draft().operations()).hasSize(1);
+        assertThat(result.draft().operations().get(0).responses()).containsOnlyKeys("200", "default");
+        assertThat(result.draft().operations().get(0).responses().get("200")).isNull();
+        assertThat(result.warnings()).anyMatch(w -> w.contains("HEAD")).anyMatch(w -> w.contains("OPTIONS"))
+                .anyMatch(w -> w.contains("abc"));
+    }
+
+    @Test
+    void refusesPathItemRefsAndUnknownLocalReferences() {
+        assertThatThrownBy(() -> read("openapi: 3.0.0\npaths:\n  /a: {$ref: '#/x'}\n")).hasMessageContaining("path item");
+        assertThatThrownBy(() -> read(doc("$ref: '#/components/schemas/Missing'")))
+                .hasMessageContaining("does not define");
+        assertThatThrownBy(() -> read("openapi: 3.0.0\npaths:\n  /a:\n    get:\n      parameters: [{$ref: '#/components/parameters/Nope'}]\n"
+                + "      responses: {'200': {description: x}}\n")).hasMessageContaining("does not define");
+        assertThatThrownBy(() -> read("openapi: 3.0.0\npaths:\n  /a:\n    get:\n      parameters: [{$ref: 'http://x/y'}]\n"
+                + "      responses: {'200': {description: x}}\n")).hasMessageContaining("only local");
+        assertThatThrownBy(() -> read("openapi: 3.0.0\npaths:\n  /a:\n    get:\n      requestBody: {$ref: '#/components/requestBodies/A/B'}\n"
+                + "      responses: {'200': {description: x}}\n")).hasMessageContaining("only local");
+    }
+
+    @Test
+    void namesAreSanitizedAndCollisionsDoNotMixSchemas() {
+        String yaml = """
+                openapi: 3.0.0
+                paths:
+                  /a:
+                    get:
+                      operationId: a
+                      responses:
+                        "200":
+                          content:
+                            application/json:
+                              schema:
+                                type: object
+                                properties:
+                                  p: {$ref: '#/components/schemas/My Pet'}
+                                  q: {$ref: '#/components/schemas/My_Pet'}
+                                  r: {$ref: '#/components/schemas/1st'}
+                components:
+                  schemas:
+                    "My Pet": {type: string}
+                    My_Pet: {type: integer}
+                    1st: {type: boolean}
+                """;
+
+        OpenApiImportResult result = read(yaml);
+
+        assertThat(result.draft().schemas()).containsOnlyKeys("My_Pet", "S1st");
+        assertThat(result.draft().schemas().get("My_Pet")).isEqualTo(java.util.Map.of("type", "string"));
+        assertThat(result.warnings()).anyMatch(w -> w.contains("two schemas map to the name"));
+    }
+
+    @Test
+    void doesNotAcceptEmptyOrNonObjectDocuments() {
+        assertThatThrownBy(() -> read("- a\n- b\n")).hasMessageContaining("object");
+        assertThatThrownBy(() -> read("{\"openapi\": \"3.0.0\", \"paths\": {\"/a\": 1}")).isInstanceOf(ConnectorValidationException.class);
+        assertThat(read("openapi: 3.0.0\n").draft().operations()).isEmpty();
+        assertThat(read("{\"openapi\":\"3.0.0\",\"paths\":{}}").skipped()).isEmpty();
+        assertThat(read("\uFEFF{\"openapi\":\"3.0.0\"}").ignoredServers()).isZero();
+        assertThat(read("{\"openapi\":\"3.0.0\",\"servers\":[{},{}]}").ignoredServers()).isEqualTo(2);
+    }
 }
+

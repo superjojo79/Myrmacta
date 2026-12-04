@@ -33,4 +33,43 @@ class SchemaSkeletonTest {
 
         assertThat(SchemaSkeleton.of(Map.of("$ref", "#/schemas/Loop"), named)).isNull();
     }
+
+    @Test
+    void coversEveryTypeConstEnumAndCombinator() {
+        Map<String, Map<String, Object>> none = Map.of();
+
+        assertThat(SchemaSkeleton.of(Map.of("const", "x"), none)).isEqualTo("x");
+        assertThat(SchemaSkeleton.of(Map.of("enum", List.of(3, 4)), none)).isEqualTo(3);
+        assertThat(SchemaSkeleton.of(Map.of("oneOf", List.of(Map.of("type", "boolean"))), none)).isEqualTo(false);
+        assertThat(SchemaSkeleton.of(Map.of("anyOf", List.of(Map.of("type", "string"))), none)).isEqualTo("");
+        assertThat(SchemaSkeleton.of(Map.of("allOf", List.of(Map.of("type", "number"))), none)).isEqualTo(0);
+        assertThat(SchemaSkeleton.of(Map.of("type", List.of("null", "string")), none)).isEqualTo("");
+        assertThat(SchemaSkeleton.of(Map.of("type", List.of("null")), none)).isNull();
+        assertThat(SchemaSkeleton.of(Map.of("type", "null"), none)).isNull();
+        assertThat(SchemaSkeleton.of(Map.of("type", "array"), none)).isEqualTo(List.of());
+        assertThat(SchemaSkeleton.of(Map.of("type", "integer"), none)).isEqualTo(0);
+        assertThat(SchemaSkeleton.of(Map.of("properties", Map.of()), none)).isEqualTo(Map.of());
+        assertThat(SchemaSkeleton.of(Map.of(), none)).isNull();
+        assertThat(SchemaSkeleton.of(null, none)).isNull();
+        assertThat(SchemaSkeleton.of(Map.of("type", "object", "required", List.of("a")), none)).isEqualTo(Map.of());
+    }
+
+    @Test
+    void nestingIsBoundedButShallowNestingIsKept() {
+        Map<String, Object> schema = Map.of("type", "string");
+        for (int i = 0; i < 12; i++) {
+            schema = Map.of("type", "object", "required", List.of("p"), "properties", Map.of("p", schema));
+        }
+        Object value = SchemaSkeleton.of(schema, Map.of());
+        int depth = 0;
+        while (value instanceof Map<?, ?> map && !map.isEmpty()) {
+            value = map.get("p");
+            depth++;
+        }
+
+        assertThat(depth).isBetween(6, 8);
+        assertThat(SchemaSkeleton.of(Map.of("type", "object", "required", List.of("p"),
+                "properties", Map.of("p", Map.of("type", "string"))), Map.of())).isEqualTo(Map.of("p", ""));
+    }
 }
+

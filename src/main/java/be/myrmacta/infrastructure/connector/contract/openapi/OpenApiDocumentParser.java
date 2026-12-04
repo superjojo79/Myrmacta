@@ -28,7 +28,8 @@ final class OpenApiDocumentParser {
 
     @SuppressWarnings("unchecked")
     static Map<String, Object> parse(byte[] document, int maxBytes) {
-        String text = decode(document);
+        String decoded = decode(document);
+        String text = decoded.startsWith("\uFEFF") ? decoded.substring(1) : decoded;
         Object root;
         try {
             root = firstNonSpace(text) == '{' ? JSON.readValue(text, Object.class) : yaml(maxBytes).load(text);

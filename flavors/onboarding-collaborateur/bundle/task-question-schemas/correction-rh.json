@@ -1,0 +1,5 @@
+{"key": "correction-rh", "title": {"fr": "Correction RH", "en": "HR correction"},
+ "question": {"fr": "Corrigez le dossier puis renvoyez-le au manager.", "en": "Fix the dossier, then send it back to the manager."},
+ "type": "SINGLE_CHOICE",
+ "choices": [{"value": "RENVOYER", "label": {"fr": "Renvoyer au manager", "en": "Send back to manager"}}],
+ "outputVariable": "reponseRh"}

@@ -1,0 +1,1 @@
+{"dossierType": "ARRIVEE", "fields": {"nom": "Exemple", "prenom": "Alice", "emailPersonnel": "alice.exemple@example.invalid", "dateEntree": "2027-01-11", "fonction": "Comptable", "profil": "STANDARD", "managerNom": "Bob Manager", "managerEmail": "bob.manager@example.invalid", "service": "Finance"}}

@@ -1,0 +1,31 @@
+id: onboarding-collaborateur
+name: Arrivée d'un collaborateur
+version: 0.1.0
+maturity: mvp
+sector: human-resources
+languages: [fr, en]
+bundle-format: 1            # hypothèse : valeur réelle fournie par export_configuration de l'instance
+requires:
+  myrmacta: ">=0.1.0"
+  flavors: []
+provides:
+  dossier-types: [ARRIVEE]
+  task-question-schemas: [decision-manager, correction-rh, choix-groupe-acces, reessayer-abandonner]
+  connectors: [sirh, iam, itsm]
+  bpmn: [onboarding-collaborateur]
+  workflow-configs: [onboarding-collaborateur]
+  user-groups: [rh, it, managers]
+prerequisites:
+  identity-groups: [RH, IT, MANAGERS]
+  connectors:
+    - {key: sirh, type: http-rest, secrets: [authentication.headerValue]}
+    - {key: iam, type: http-rest, secrets: [authentication.clientSecret]}
+    - {key: itsm, type: http-rest, secrets: [authentication.headerValue]}
+  environment-parameters: [SIRH_BASE_URL, IAM_BASE_URL, IAM_TOKEN_URL, IAM_CLIENT_ID, ITSM_BASE_URL, IDP_GROUP_RH, IDP_GROUP_IT, IDP_GROUP_MANAGERS]
+manual-steps:
+  - "[ ] Créer les groupes RH, IT, MANAGERS dans l'identité et y ajouter les membres (Admin > Groupes)"
+  - "[ ] Saisir les secrets : clé d'API SIRH, clé d'API ITSM, client secret IAM (Admin > Connecteurs)"
+  - "[ ] Confirmer les chemins des API SIRH/IAM/ITSM (/employees, /accounts, /tickets sont fictifs) et définir leurs contrats"
+  - "[ ] Régler les ACL du type ARRIVEE (RH édite ; IT et managers voient) et la rétention (Admin > Types de dossier)"
+  - "[ ] Publier les brouillons (BPMN) depuis « Brouillons à publier »"
+recipe: demo/recipe.md

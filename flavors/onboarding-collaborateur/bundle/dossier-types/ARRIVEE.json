@@ -1,0 +1,22 @@
+{
+  "code": "ARRIVEE",
+  "label": {"fr": "Arrivée d'un collaborateur", "en": "Employee onboarding"},
+  "fieldDefinitions": [
+    {"key": "nom", "type": "STRING", "label": {"fr": "Nom", "en": "Last name"}, "required": true, "searchable": true},
+    {"key": "prenom", "type": "STRING", "label": {"fr": "Prénom", "en": "First name"}, "required": true, "searchable": true},
+    {"key": "emailPersonnel", "type": "STRING", "label": {"fr": "E-mail personnel", "en": "Personal e-mail"}, "required": true, "sensitive": true},
+    {"key": "dateEntree", "type": "DATE", "label": {"fr": "Date d'entrée", "en": "Start date"}, "required": true, "searchable": true},
+    {"key": "fonction", "type": "STRING", "label": {"fr": "Fonction", "en": "Job title"}, "required": true},
+    {"key": "profil", "type": "SELECT", "label": {"fr": "Profil", "en": "Profile"}, "required": true, "searchable": true,
+     "options": [{"value": "STANDARD", "label": {"fr": "Standard", "en": "Standard"}}, {"value": "DEVELOPPEUR", "label": {"fr": "Développeur", "en": "Developer"}}, {"value": "DIRECTION", "label": {"fr": "Direction", "en": "Executive"}}]},
+    {"key": "managerNom", "type": "STRING", "label": {"fr": "Nom du manager", "en": "Manager name"}, "required": true},
+    {"key": "managerEmail", "type": "STRING", "label": {"fr": "E-mail du manager", "en": "Manager e-mail"}, "required": true},
+    {"key": "service", "type": "STRING", "label": {"fr": "Service", "en": "Department"}, "required": true, "searchable": true},
+    {"key": "matricule", "type": "STRING", "label": {"fr": "Matricule (SIRH)", "en": "Employee number (SIRH)"}, "managedByWorkflow": true, "searchable": true},
+    {"key": "identifiantCompte", "type": "STRING", "label": {"fr": "Identifiant de compte (IAM)", "en": "Account id (IAM)"}, "managedByWorkflow": true},
+    {"key": "ticketPoste", "type": "STRING", "label": {"fr": "Ticket poste de travail (ITSM)", "en": "Workstation ticket (ITSM)"}, "managedByWorkflow": true},
+    {"key": "groupeAcces", "type": "STRING", "label": {"fr": "Groupe d'accès accordé", "en": "Granted access group"}, "managedByWorkflow": true}
+  ],
+  "documentTemplateKeys": [],
+  "pieceTypes": []
+}

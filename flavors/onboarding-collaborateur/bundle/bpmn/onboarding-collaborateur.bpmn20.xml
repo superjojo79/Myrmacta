@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:flowable="http://flowable.org/bpmn" targetNamespace="be.myrmacta.flavor.onboarding">
+<process id="onboarding-collaborateur" name="Arrivée d'un collaborateur" isExecutable="true">
+<startEvent id="start" flowable:formKey="dossier:ARRIVEE"/>
+<serviceTask id="st_enc" name="Statut ENCODEE" flowable:type="setDossierStatus"><extensionElements><flowable:field name="status"><flowable:string>ENCODEE</flowable:string></flowable:field></extensionElements></serviceTask>
+<serviceTask id="st_mgr" name="Statut VALIDATION_MANAGER" flowable:type="setDossierStatus"><extensionElements><flowable:field name="status"><flowable:string>VALIDATION_MANAGER</flowable:string></flowable:field></extensionElements></serviceTask>
+<userTask id="t_mgr" name="Décision du manager" flowable:formKey="user-question:decision-manager" flowable:candidateGroups="MANAGERS"/>
+<exclusiveGateway id="gw_mgr" default="f12" name="Décision manager ?"/>
+<serviceTask id="st_corr" name="Statut CORRECTION_RH" flowable:type="setDossierStatus"><extensionElements><flowable:field name="status"><flowable:string>CORRECTION_RH</flowable:string></flowable:field></extensionElements></serviceTask>
+<userTask id="t_corr" name="Correction RH" flowable:formKey="user-question:correction-rh" flowable:candidateGroups="RH"/>
+<serviceTask id="st_ref" name="Statut REFUSEE" flowable:type="setDossierStatus"><extensionElements><flowable:field name="status"><flowable:string>REFUSEE</flowable:string></flowable:field></extensionElements></serviceTask>
+<serviceTask id="st_prov" name="Statut PROVISIONNEMENT" flowable:type="setDossierStatus"><extensionElements><flowable:field name="status"><flowable:string>PROVISIONNEMENT</flowable:string></flowable:field></extensionElements></serviceTask>
+<serviceTask id="c_sirh" name="Créer la fiche SIRH" flowable:delegateExpression="${connectorServiceTask}"><extensionElements><flowable:field name="connectorInstance"><flowable:string>{{connector:sirh}}</flowable:string></flowable:field><flowable:field name="connectorRequest"><flowable:string>{&quot;method&quot;:&quot;POST&quot;,&quot;path&quot;:&quot;/employees&quot;,&quot;headers&quot;:{&quot;Content-Type&quot;:&quot;application/json&quot;},&quot;body&quot;:{&quot;lastName&quot;:dossier.fields.nom,&quot;firstName&quot;:dossier.fields.prenom,&quot;startDate&quot;:dossier.fields.dateEntree,&quot;jobTitle&quot;:dossier.fields.fonction,&quot;department&quot;:dossier.fields.service}}</flowable:string></flowable:field><flowable:field name="saveFields"><flowable:string>{&quot;matricule&quot;:&quot;connectorResult.json.employeeNumber&quot;}</flowable:string></flowable:field><flowable:executionListener event="start" expression="${execution.setVariable('etape','sirh')}"/></extensionElements></serviceTask>
+<boundaryEvent id="err_c_sirh" attachedToRef="c_sirh"><errorEventDefinition/></boundaryEvent>
+<serviceTask id="e_sirh" name="Marquer fiche créée" flowable:type="evaluateExpression"><extensionElements><flowable:field name="formula"><flowable:string>true</flowable:string></flowable:field><flowable:field name="formulaResult"><flowable:string>ficheCreee</flowable:string></flowable:field></extensionElements></serviceTask>
+<serviceTask id="c_iam" name="Créer le compte IAM" flowable:delegateExpression="${connectorServiceTask}"><extensionElements><flowable:field name="connectorInstance"><flowable:string>{{connector:iam}}</flowable:string></flowable:field><flowable:field name="connectorRequest"><flowable:string>{&quot;method&quot;:&quot;POST&quot;,&quot;path&quot;:&quot;/accounts&quot;,&quot;headers&quot;:{&quot;Content-Type&quot;:&quot;application/json&quot;},&quot;body&quot;:{&quot;employeeNumber&quot;:dossier.fields.matricule}}</flowable:string></flowable:field><flowable:field name="saveFields"><flowable:string>{&quot;identifiantCompte&quot;:&quot;connectorResult.json.accountId&quot;}</flowable:string></flowable:field><flowable:executionListener event="start" expression="${execution.setVariable('etape','iam')}"/></extensionElements></serviceTask>
+<boundaryEvent id="err_c_iam" attachedToRef="c_iam"><errorEventDefinition/></boundaryEvent>
+<serviceTask id="e_iam" name="Marquer compte créé" flowable:type="evaluateExpression"><extensionElements><flowable:field name="formula"><flowable:string>true</flowable:string></flowable:field><flowable:field name="formulaResult"><flowable:string>compteCree</flowable:string></flowable:field></extensionElements></serviceTask>
+<serviceTask id="e_sens" name="Profil sensible ?" flowable:type="evaluateExpression"><extensionElements><flowable:field name="formula"><flowable:string>dossier.fields.profil = &quot;DEVELOPPEUR&quot; or dossier.fields.profil = &quot;DIRECTION&quot;</flowable:string></flowable:field><flowable:field name="formulaResult"><flowable:string>profilSensible</flowable:string></flowable:field></extensionElements></serviceTask>
+<exclusiveGateway id="gw_sens" default="f23" name="Profil sensible ?"/>
+<serviceTask id="st_it" name="Statut VALIDATION_IT" flowable:type="setDossierStatus"><extensionElements><flowable:field name="status"><flowable:string>VALIDATION_IT</flowable:string></flowable:field></extensionElements></serviceTask>
+<userTask id="t_it" name="Valider les accès sensibles" flowable:formKey="user-question:choix-groupe-acces" flowable:candidateGroups="IT"/>
+<exclusiveGateway id="gw_grp" default="f27" name="Groupe choisi ?"/>
+<serviceTask id="c_grp" name="Accorder le groupe d'accès" flowable:delegateExpression="${connectorServiceTask}"><extensionElements><flowable:field name="connectorInstance"><flowable:string>{{connector:iam}}</flowable:string></flowable:field><flowable:field name="connectorRequest"><flowable:string>{&quot;method&quot;:&quot;POST&quot;,&quot;path&quot;:&quot;/accounts/{id}/groups&quot;,&quot;pathParams&quot;:{&quot;id&quot;:dossier.fields.identifiantCompte},&quot;headers&quot;:{&quot;Content-Type&quot;:&quot;application/json&quot;},&quot;body&quot;:{&quot;group&quot;:variables.groupeAccesChoisi}}</flowable:string></flowable:field><flowable:field name="saveFields"><flowable:string>{&quot;groupeAcces&quot;:&quot;variables.groupeAccesChoisi&quot;}</flowable:string></flowable:field><flowable:executionListener event="start" expression="${execution.setVariable('etape','grp')}"/></extensionElements></serviceTask>
+<boundaryEvent id="err_c_grp" attachedToRef="c_grp"><errorEventDefinition/></boundaryEvent>
+<serviceTask id="c_itsm" name="Demander le poste de travail" flowable:delegateExpression="${connectorServiceTask}"><extensionElements><flowable:field name="connectorInstance"><flowable:string>{{connector:itsm}}</flowable:string></flowable:field><flowable:field name="connectorRequest"><flowable:string>{&quot;method&quot;:&quot;POST&quot;,&quot;path&quot;:&quot;/tickets&quot;,&quot;headers&quot;:{&quot;Content-Type&quot;:&quot;application/json&quot;},&quot;body&quot;:{&quot;type&quot;:&quot;WORKSTATION&quot;,&quot;requestedFor&quot;:dossier.fields.matricule,&quot;profile&quot;:dossier.fields.profil}}</flowable:string></flowable:field><flowable:field name="saveFields"><flowable:string>{&quot;ticketPoste&quot;:&quot;connectorResult.json.ticketNumber&quot;}</flowable:string></flowable:field><flowable:executionListener event="start" expression="${execution.setVariable('etape','itsm')}"/></extensionElements></serviceTask>
+<boundaryEvent id="err_c_itsm" attachedToRef="c_itsm"><errorEventDefinition/></boundaryEvent>
+<serviceTask id="st_ok" name="Statut TERMINEE" flowable:type="setDossierStatus"><extensionElements><flowable:field name="status"><flowable:string>TERMINEE</flowable:string></flowable:field></extensionElements></serviceTask>
+<serviceTask id="st_err" name="Statut ERREUR_TECHNIQUE" flowable:type="setDossierStatus"><extensionElements><flowable:field name="status"><flowable:string>ERREUR_TECHNIQUE</flowable:string></flowable:field></extensionElements></serviceTask>
+<userTask id="choixErreurTask" name="Réessayer ou abandonner" flowable:formKey="user-question:reessayer-abandonner" flowable:candidateGroups="IT"/>
+<exclusiveGateway id="gw_err" default="f33" name="Choix erreur ?"/>
+<exclusiveGateway id="gw_retry" default="f38" name="Étape à rejouer ?"/>
+<exclusiveGateway id="gw_c1" default="f40" name="Compte à défaire ?"/>
+<serviceTask id="c_del_iam" name="Supprimer le compte IAM" flowable:delegateExpression="${connectorServiceTask}"><extensionElements><flowable:field name="connectorInstance"><flowable:string>{{connector:iam}}</flowable:string></flowable:field><flowable:field name="connectorRequest"><flowable:string>{&quot;method&quot;:&quot;DELETE&quot;,&quot;path&quot;:&quot;/accounts/{id}&quot;,&quot;pathParams&quot;:{&quot;id&quot;:dossier.fields.identifiantCompte}}</flowable:string></flowable:field><flowable:executionListener event="start" expression="${execution.setVariable('etape','del_iam')}"/></extensionElements></serviceTask>
+<boundaryEvent id="err_c_del_iam" attachedToRef="c_del_iam"><errorEventDefinition/></boundaryEvent>
+<exclusiveGateway id="gw_c2" default="f43" name="Fiche à défaire ?"/>
+<serviceTask id="c_del_sirh" name="Supprimer la fiche SIRH" flowable:delegateExpression="${connectorServiceTask}"><extensionElements><flowable:field name="connectorInstance"><flowable:string>{{connector:sirh}}</flowable:string></flowable:field><flowable:field name="connectorRequest"><flowable:string>{&quot;method&quot;:&quot;DELETE&quot;,&quot;path&quot;:&quot;/employees/{id}&quot;,&quot;pathParams&quot;:{&quot;id&quot;:dossier.fields.matricule}}</flowable:string></flowable:field><flowable:executionListener event="start" expression="${execution.setVariable('etape','del_sirh')}"/></extensionElements></serviceTask>
+<boundaryEvent id="err_c_del_sirh" attachedToRef="c_del_sirh"><errorEventDefinition/></boundaryEvent>
+<serviceTask id="st_abort" name="Statut ABANDONNEE" flowable:type="setDossierStatus"><extensionElements><flowable:field name="status"><flowable:string>ABANDONNEE</flowable:string></flowable:field></extensionElements></serviceTask>
+<endEvent id="end_ok"/><endEvent id="end_ref"/><endEvent id="end_abort"/>
+<sequenceFlow id="f0" sourceRef="err_c_sirh" targetRef="st_err"/>
+<sequenceFlow id="f1" sourceRef="err_c_iam" targetRef="st_err"/>
+<sequenceFlow id="f2" sourceRef="err_c_grp" targetRef="st_err"/>
+<sequenceFlow id="f3" sourceRef="err_c_itsm" targetRef="st_err"/>
+<sequenceFlow id="f4" sourceRef="err_c_del_iam" targetRef="st_err"/>
+<sequenceFlow id="f5" sourceRef="err_c_del_sirh" targetRef="st_err"/>
+<sequenceFlow id="f6" sourceRef="start" targetRef="st_enc"></sequenceFlow>
+<sequenceFlow id="f7" sourceRef="st_enc" targetRef="st_mgr"></sequenceFlow>
+<sequenceFlow id="f8" sourceRef="st_mgr" targetRef="t_mgr"></sequenceFlow>
+<sequenceFlow id="f9" sourceRef="t_mgr" targetRef="gw_mgr"></sequenceFlow>
+<sequenceFlow id="f10" sourceRef="gw_mgr" targetRef="st_prov"><conditionExpression xsi:type="tFormalExpression">${decisionManager == 'VALIDER'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f11" sourceRef="gw_mgr" targetRef="st_corr"><conditionExpression xsi:type="tFormalExpression">${decisionManager == 'CORRIGER'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f12" sourceRef="gw_mgr" targetRef="st_ref"></sequenceFlow>
+<sequenceFlow id="f13" sourceRef="st_corr" targetRef="t_corr"></sequenceFlow>
+<sequenceFlow id="f14" sourceRef="t_corr" targetRef="st_mgr"></sequenceFlow>
+<sequenceFlow id="f15" sourceRef="st_ref" targetRef="end_ref"></sequenceFlow>
+<sequenceFlow id="f16" sourceRef="st_prov" targetRef="c_sirh"></sequenceFlow>
+<sequenceFlow id="f17" sourceRef="c_sirh" targetRef="e_sirh"></sequenceFlow>
+<sequenceFlow id="f18" sourceRef="e_sirh" targetRef="c_iam"></sequenceFlow>
+<sequenceFlow id="f19" sourceRef="c_iam" targetRef="e_iam"></sequenceFlow>
+<sequenceFlow id="f20" sourceRef="e_iam" targetRef="e_sens"></sequenceFlow>
+<sequenceFlow id="f21" sourceRef="e_sens" targetRef="gw_sens"></sequenceFlow>
+<sequenceFlow id="f22" sourceRef="gw_sens" targetRef="st_it"><conditionExpression xsi:type="tFormalExpression">${profilSensible == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f23" sourceRef="gw_sens" targetRef="c_itsm"></sequenceFlow>
+<sequenceFlow id="f24" sourceRef="st_it" targetRef="t_it"></sequenceFlow>
+<sequenceFlow id="f25" sourceRef="t_it" targetRef="gw_grp"></sequenceFlow>
+<sequenceFlow id="f26" sourceRef="gw_grp" targetRef="c_itsm"><conditionExpression xsi:type="tFormalExpression">${groupeAccesChoisi == 'STANDARD'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f27" sourceRef="gw_grp" targetRef="c_grp"></sequenceFlow>
+<sequenceFlow id="f28" sourceRef="c_grp" targetRef="c_itsm"></sequenceFlow>
+<sequenceFlow id="f29" sourceRef="c_itsm" targetRef="st_ok"></sequenceFlow>
+<sequenceFlow id="f30" sourceRef="st_ok" targetRef="end_ok"></sequenceFlow>
+<sequenceFlow id="f31" sourceRef="choixErreurTask" targetRef="gw_err"></sequenceFlow>
+<sequenceFlow id="f32" sourceRef="gw_err" targetRef="gw_retry"><conditionExpression xsi:type="tFormalExpression">${choixErreur == 'REESSAYER'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f33" sourceRef="gw_err" targetRef="gw_c1"></sequenceFlow>
+<sequenceFlow id="f34" sourceRef="gw_retry" targetRef="c_sirh"><conditionExpression xsi:type="tFormalExpression">${etape == 'sirh'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f35" sourceRef="gw_retry" targetRef="c_iam"><conditionExpression xsi:type="tFormalExpression">${etape == 'iam'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f36" sourceRef="gw_retry" targetRef="c_grp"><conditionExpression xsi:type="tFormalExpression">${etape == 'grp'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f37" sourceRef="gw_retry" targetRef="c_itsm"><conditionExpression xsi:type="tFormalExpression">${etape == 'itsm'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f38" sourceRef="gw_retry" targetRef="gw_c1"></sequenceFlow>
+<sequenceFlow id="f39" sourceRef="gw_c1" targetRef="c_del_iam"><conditionExpression xsi:type="tFormalExpression">${compteCree == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f40" sourceRef="gw_c1" targetRef="gw_c2"></sequenceFlow>
+<sequenceFlow id="f41" sourceRef="c_del_iam" targetRef="gw_c2"></sequenceFlow>
+<sequenceFlow id="f42" sourceRef="gw_c2" targetRef="c_del_sirh"><conditionExpression xsi:type="tFormalExpression">${ficheCreee == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f43" sourceRef="gw_c2" targetRef="st_abort"></sequenceFlow>
+<sequenceFlow id="f44" sourceRef="c_del_sirh" targetRef="st_abort"></sequenceFlow>
+<sequenceFlow id="f45" sourceRef="st_abort" targetRef="end_abort"></sequenceFlow>
+<sequenceFlow id="f_err" sourceRef="st_err" targetRef="choixErreurTask"/>
+</process></definitions>

@@ -875,7 +875,7 @@ class MailRoomExampleIT {
         var bundle = bundleCodec.read(mockMvc.perform(get("/api/admin/configuration/export").with(admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
 
-        assertThat(bundle.formatVersion()).isEqualTo(2);
+        assertThat(bundle.formatVersion()).isEqualTo(3);
         for (JsonNode group : JSON.readTree(EXAMPLE.resolve("config/groupes.json").toFile())) {
             var entry = bundle.find(be.myrmacta.domain.promotion.model.ArtifactType.USER_GROUP, group.get("code").asString());
             assertThat(entry).as(group.get("code").asString()).isPresent();

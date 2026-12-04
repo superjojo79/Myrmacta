@@ -1,0 +1,3 @@
+{"key": "iam", "type": "http-rest", "label": {"fr": "IAM", "en": "IAM"}, "enabled": true,
+ "config": {"baseUrl": "{{IAM_BASE_URL}}", "authentication": {"type": "OAUTH2_CLIENT_CREDENTIALS", "tokenUrl": "{{IAM_TOKEN_URL}}", "clientId": "{{IAM_CLIENT_ID}}", "scope": "iam.write"}},
+ "secretFields": ["authentication.clientSecret"]}

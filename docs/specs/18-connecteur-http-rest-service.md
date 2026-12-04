@@ -215,6 +215,9 @@ Livré en complément du rôle SERVICE (§48) :
   tous deux requis. Le serveur envoie `Authorization: Basic base64(utilisateur:mot de passe)` (UTF-8). `authHeaderValue` n'est
   jamais envoyé dans ce mode, et un `Authorization` fourni par l'appelant (`headers`) est supprimé, comme en OAuth2. Pas de
   rejeu sur `401`. **Exige `baseUrl`** (refus à l'enregistrement sinon).
+- **Précédence de l'authentification (D-HTTP-AUTH-PRECEDENCE, issue #162)** : en `STATIC_HEADER`, un `authHeaderValue` non vide est
+  envoyé tel quel et un `Authorization` de l'appelant (toute casse) est supprimé, comme en `BASIC` et OAuth2. `authHeaderValue` vide
+  ou absent : pas d'authentification d'instance, l'`Authorization` de l'appelant est transmis.
 - **`customHeaders`** (`SECRET_TEXTAREA`, chiffré) : objet JSON `{"Nom":"valeur"}` de 20 entrées au plus, ajouté à chaque appel
   SERVICE. Refusés à l'enregistrement : JSON non objet, nom hors RFC 7230, caractère de contrôle, `Host`, `Authorization`,
   en-têtes de cadrage et `Proxy-*` (contrôles partagés avec les `headers` de l'appelant : `checkHeader`). **L'instance prime** :

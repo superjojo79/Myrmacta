@@ -26,8 +26,12 @@ le reste, d'où « header X must be ASCII »), à 4096 caractères chacune et 16
 ne sont pas soumis à ces bornes. Point ouvert résolu pour `BASIC` et `customHeaders` ; `authHeaderValue` reste inchangé : sans `baseUrl`,
 il part vers l'URL donnée à chaque appel, comme en [§112](112-orchestration-technique-requete-construite-par-le-bpmn.md).
 
-**Point ouvert.** En `STATIC_HEADER`, l'appelant peut écraser `authHeaderValue` avec un en-tête `authorization` d'une autre casse
-(comportement préexistant, non traité ici).
+**D-HTTP-AUTH-PRECEDENCE** (point ouvert résolu, issue #162) — en `STATIC_HEADER`, quand `authHeaderValue` est renseigné
+(non vide), un `Authorization` fourni par l'appelant (toute casse, espaces autour du nom ignorés) est supprimé, comme en `BASIC` et
+OAuth2 : l'instance prime dans tous les modes. Avant, l'appelant pouvait écraser le secret d'instance avec `authorization`.
+**Changement de comportement :** un process qui s'appuyait sur cet écrasement perd la main sur `Authorization` ; aucun BPMN du
+dépôt n'en dépend. Si `authHeaderValue` est vide ou absent, il n'y a pas d'authentification d'instance et l'`Authorization`
+de l'appelant est transmis tel quel.
 
 **Impacte :** `docs/specs/06-connecteurs.md`, `docs/specs/18-connecteur-http-rest-service.md`,
 `docs/guides/GUIDE-UTILISATEUR.md`.

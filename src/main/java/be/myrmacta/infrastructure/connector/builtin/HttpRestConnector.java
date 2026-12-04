@@ -210,7 +210,8 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
                         null,
                         List.of(),
                         "Sent verbatim as the Authorization header on SERVICE calls, "
-                                + "e.g. 'Bearer xxx' or 'Basic yyy'. Leave empty for no auth header. "
+                                + "e.g. 'Bearer xxx' or 'Basic yyy'. It always wins over a caller-supplied Authorization header. "
+                                + "Leave empty for no auth header (a caller-supplied Authorization is then forwarded). "
                                 + "Ignored (never sent) when authMode is BASIC or OAUTH2_CLIENT_CREDENTIALS."),
                 new ConfigField(
                         "authMode",
@@ -878,14 +879,17 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
             boolean oauth) {
         Map<String, String> headers = new LinkedHashMap<>();
         boolean basic = BASIC.equals(stringOr(instance.config().get("authMode"), STATIC_HEADER));
-        Object authHeaderValue = instance.config().get("authHeaderValue");
-        if (!oauth && !basic && authHeaderValue instanceof String authValue && !authValue.isBlank()) {
-            headers.put("Authorization", authValue);
-        }
+        String staticAuth = !oauth && !basic
+                && instance.config().get("authHeaderValue") instanceof String authValue && !authValue.isBlank()
+                ? authValue : null;
         applyHeaders(headers, inputParams.get("headers"));
-        if (oauth || basic) {
-            // Le jeton ou l'identifiant du connecteur prévaut toujours : un Authorization de l'appelant est ignoré.
+        if (oauth || basic || staticAuth != null) {
+            // D-HTTP-AUTH-PRECEDENCE : l'authentification de l'instance prévaut toujours, quel que soit le mode ;
+            // un Authorization de l'appelant (toute casse) est ignoré. Sans authentification d'instance, il passe.
             headers.keySet().removeIf(name -> "authorization".equalsIgnoreCase(name.trim()));
+        }
+        if (staticAuth != null) {
+            headers.put("Authorization", staticAuth);
         }
         if (oauth) {
             headers.put("Authorization", "Bearer " + tokenProvider.accessToken(instance));

@@ -261,7 +261,7 @@ class ConnectorContractProcessIT {
 
     private Map<String, Object> run(String key, Map<String, Object> variables) {
         Dossier dossier = dossiers.save(new Dossier(UUID.randomUUID(), TENANT, "REF-" + System.nanoTime(), "DEMANDE",
-                "Contrat", DossierStatus.OUVERT, Map.of(), null, 0L, "test", Instant.now(), null, null, null, null, null));
+                "Contrat", DossierStatus.OUVERT, Map.of(), null, 0L, "test", Instant.now(), "test", Instant.now(), null, null, null));
         Map<String, Object> start = new LinkedHashMap<>(variables);
         start.put("dossierId", dossier.id().toString());
         start.put("tenantId", TENANT);

@@ -1,0 +1,16 @@
+{
+  "schemaKey": "erreurTechnique",
+  "label": "Erreur d'une application",
+  "fields": [
+    {
+      "name": "decisionIncident",
+      "label": "Que faire ?",
+      "type": "SELECT",
+      "required": true,
+      "options": [
+        "REESSAYER",
+        "ABANDONNER"
+      ]
+    }
+  ]
+}

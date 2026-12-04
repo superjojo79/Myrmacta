@@ -1,0 +1,11 @@
+{
+  "name": "myrmacta",
+  "owner": { "name": "Myrmacta" },
+  "plugins": [
+    {
+      "name": "myrmacta-design",
+      "source": "./plugins/myrmacta-design",
+      "description": "Skills pour concevoir une configuration Myrmacta (types de dossier, BPMN, DMN, connecteurs, documents), bien utiliser son serveur MCP et produire une flavor complète à partir d'une spec métier."
+    }
+  ]
+}

@@ -137,7 +137,7 @@ vendor_env() {
   # Project-local skills (not managed by ai-devkit registries), then skills installed via
   # `npx skills add` (universal .agents/skills tree).
   local source_dir skill_dir
-  for source_dir in "$PROJECT_SKILLS_DIR" "$AGENTS_SKILLS_DIR"; do
+  for source_dir in "$PROJECT_SKILLS_DIR" "$AGENTS_SKILLS_DIR" "$ROOT"/plugins/*/skills; do
     [[ -d "$source_dir" ]] || continue
     for skill_dir in "$source_dir"/*/; do
       [[ -d "$skill_dir" ]] || continue

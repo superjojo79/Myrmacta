@@ -8,6 +8,7 @@ import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.DossierType;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
 import be.myrmacta.domain.promotion.artifact.AdditionalArtifacts;
+import be.myrmacta.domain.promotion.artifact.BundleParameters;
 import be.myrmacta.domain.promotion.model.ArtifactType;
 import be.myrmacta.domain.promotion.model.BundleEntry;
 import be.myrmacta.domain.promotion.model.ConfigurationBundle;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -116,9 +118,14 @@ public final class ExportConfigurationUseCaseImpl implements ExportConfiguration
         List<WorkflowTypeConfig> configs = workflowConfigs.findAll(tenantId).stream()
                 .sorted(Comparator.comparing(WorkflowTypeConfig::workflowKey))
                 .toList();
+        // §159 (D-PROMO-PARAMS2) : un BPMN désigne ses connecteurs par NOM, pas par l'UUID de cette instance (il n'existe pas ailleurs)
+        Map<String, String> connectorNames = new java.util.HashMap<>();
+        connectors.listByTenantId(tenantId).forEach(c -> connectorNames.putIfAbsent(c.id().toString().toLowerCase(Locale.ROOT), c.name()));
         for (WorkflowTypeConfig config : configs) {
             workflowDeployment.findDeployedXml(tenantId, config.workflowKey()).ifPresent(xml ->
-                    entries.add(new BundleEntry(ArtifactType.BPMN, config.workflowKey(), xml)));
+                    entries.add(new BundleEntry(ArtifactType.BPMN, config.workflowKey(),
+                            BundleParameters.exportConnectorReferences(new String(xml, java.nio.charset.StandardCharsets.UTF_8),
+                                    id -> Optional.ofNullable(connectorNames.get(id))).getBytes(java.nio.charset.StandardCharsets.UTF_8))));
         }
         for (WorkflowTypeConfig config : configs) {
             entries.add(new BundleEntry(ArtifactType.WORKFLOW_CONFIG, config.workflowKey(), codec.encode(workflowDoc(config))));

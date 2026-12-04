@@ -344,7 +344,7 @@ class ConfigurationPromotionApiTest {
         byte[] zip = mockMvc.perform(get("/api/admin/configuration/export").with(user("alice", "TENANT_ADMIN")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         ConfigurationBundle exported = bundleCodec.read(zip);
-        assertThat(exported.formatVersion()).isEqualTo(2);
+        assertThat(exported.formatVersion()).isEqualTo(3);
         BundleEntry entry = exported.find(ArtifactType.USER_GROUP, code).orElseThrow();
         assertThat(entry.text()).contains("Groupe " + s).contains("sg-recette-" + s).doesNotContain("member-" + s);
 

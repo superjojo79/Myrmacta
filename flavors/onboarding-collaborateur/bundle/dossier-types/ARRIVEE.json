@@ -1,0 +1,128 @@
+{
+  "code": "ARRIVEE",
+  "label": "Arrivée d'un collaborateur",
+  "workflowKey": "onboardingCollaborateur",
+  "active": true,
+  "allowUnknownFields": false,
+  "fieldDefinitions": [
+    {
+      "name": "nom",
+      "label": "Nom",
+      "type": "STRING",
+      "required": true,
+      "group": "Collaborateur",
+      "width": "HALF",
+      "searchable": true
+    },
+    {
+      "name": "prenom",
+      "label": "Prénom",
+      "type": "STRING",
+      "required": true,
+      "group": "Collaborateur",
+      "width": "HALF"
+    },
+    {
+      "name": "emailPersonnel",
+      "label": "E-mail personnel",
+      "type": "STRING",
+      "required": true,
+      "sensitive": true,
+      "group": "Collaborateur"
+    },
+    {
+      "name": "dateEntree",
+      "label": "Date d'entrée",
+      "type": "DATE",
+      "required": true,
+      "group": "Poste",
+      "width": "HALF"
+    },
+    {
+      "name": "fonction",
+      "label": "Fonction",
+      "type": "STRING",
+      "required": true,
+      "group": "Poste",
+      "width": "HALF"
+    },
+    {
+      "name": "profil",
+      "label": "Profil",
+      "type": "SELECT",
+      "required": true,
+      "options": [
+        "STANDARD",
+        "DEVELOPPEUR",
+        "DIRECTION"
+      ],
+      "defaultValue": "STANDARD",
+      "group": "Poste",
+      "width": "HALF"
+    },
+    {
+      "name": "service",
+      "label": "Service",
+      "type": "STRING",
+      "required": true,
+      "group": "Poste",
+      "width": "HALF",
+      "searchable": true
+    },
+    {
+      "name": "managerNom",
+      "label": "Nom du manager",
+      "type": "STRING",
+      "required": true,
+      "group": "Manager",
+      "width": "HALF"
+    },
+    {
+      "name": "managerEmail",
+      "label": "E-mail du manager",
+      "type": "STRING",
+      "required": true,
+      "group": "Manager",
+      "width": "HALF"
+    },
+    {
+      "name": "matricule",
+      "label": "Matricule SIRH",
+      "type": "STRING",
+      "managedByWorkflow": true,
+      "searchable": true,
+      "group": "Rendu par les applications",
+      "required": false
+    },
+    {
+      "name": "idCompte",
+      "label": "Identifiant de compte IAM",
+      "type": "STRING",
+      "managedByWorkflow": true,
+      "group": "Rendu par les applications",
+      "required": false
+    },
+    {
+      "name": "ticketPosteTravail",
+      "label": "Ticket poste de travail ITSM",
+      "type": "STRING",
+      "managedByWorkflow": true,
+      "searchable": true,
+      "group": "Rendu par les applications",
+      "required": false
+    },
+    {
+      "name": "incident",
+      "label": "Dernier incident technique",
+      "type": "STRING",
+      "managedByWorkflow": true,
+      "group": "Rendu par les applications",
+      "required": false
+    }
+  ],
+  "retentionDays": null,
+  "retentionNever": false,
+  "slaTargetHours": null,
+  "documentTemplateKeys": [],
+  "pieceTypes": []
+}

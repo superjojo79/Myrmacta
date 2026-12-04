@@ -1,0 +1,5 @@
+{
+  "code": "RH",
+  "label": "Ressources humaines",
+  "idpGroup": "{{IDP_GROUPE_RH}}"
+}

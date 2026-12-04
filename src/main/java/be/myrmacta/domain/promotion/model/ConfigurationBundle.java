@@ -10,11 +10,13 @@ import java.util.Set;
  * TODO §83 (D4) — bundle de configuration versionné. Sans secret (D-PROMO-SECRETS). {@code formatVersion} : seuls les formats
  * connus de l'instance sont acceptés (D-PROMO-FORMAT). TODO §117 (D-PROMO-FORMAT2) — l'export écrit le format 2, l'import lit 1 et 2 ;
  * un bundle de format 1 ne porte que les artefacts de la première tranche.
+ * §159 (D-PROMO-PARAMS2) — l'export écrit le format 3 : les BPMN, DMN et templates y portent des {@code {{paramètres}}} et des
+ * références {@code {{connector:NOM}}} ; une instance qui ne lit que le format 2 refuse un tel bundle plutôt que de les prendre pour du texte.
  */
 public record ConfigurationBundle(
         int formatVersion, Instant generatedAt, String sourceLabel, String appVersion, List<BundleEntry> entries) {
 
-    public static final int FORMAT_VERSION = 2;
+    public static final int FORMAT_VERSION = 3;
     public static final int MIN_FORMAT_VERSION = 1;
     public static final int MAX_ENTRIES = 2000;
     /**

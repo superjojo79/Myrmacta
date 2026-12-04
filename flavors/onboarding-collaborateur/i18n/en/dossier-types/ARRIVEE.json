@@ -1,0 +1,124 @@
+{
+  "code": "ARRIVEE",
+  "label": "Employee arrival",
+  "workflowKey": "onboardingCollaborateur",
+  "active": true,
+  "allowUnknownFields": false,
+  "fieldDefinitions": [
+    {
+      "name": "nom",
+      "label": "Last name",
+      "type": "STRING",
+      "required": true,
+      "group": "Employee",
+      "width": "HALF",
+      "searchable": true
+    },
+    {
+      "name": "prenom",
+      "label": "First name",
+      "type": "STRING",
+      "required": true,
+      "group": "Employee",
+      "width": "HALF"
+    },
+    {
+      "name": "emailPersonnel",
+      "label": "Personal e-mail",
+      "type": "STRING",
+      "required": true,
+      "sensitive": true,
+      "group": "Employee"
+    },
+    {
+      "name": "dateEntree",
+      "label": "Start date",
+      "type": "DATE",
+      "required": true,
+      "group": "Position",
+      "width": "HALF"
+    },
+    {
+      "name": "fonction",
+      "label": "Job title",
+      "type": "STRING",
+      "required": true,
+      "group": "Position",
+      "width": "HALF"
+    },
+    {
+      "name": "profil",
+      "label": "Profile",
+      "type": "SELECT",
+      "required": true,
+      "options": [
+        "STANDARD",
+        "DEVELOPPEUR",
+        "DIRECTION"
+      ],
+      "defaultValue": "STANDARD",
+      "group": "Position",
+      "width": "HALF"
+    },
+    {
+      "name": "service",
+      "label": "Department",
+      "type": "STRING",
+      "required": true,
+      "group": "Position",
+      "width": "HALF",
+      "searchable": true
+    },
+    {
+      "name": "managerNom",
+      "label": "Manager name",
+      "type": "STRING",
+      "required": true,
+      "group": "Manager",
+      "width": "HALF"
+    },
+    {
+      "name": "managerEmail",
+      "label": "Manager e-mail",
+      "type": "STRING",
+      "required": true,
+      "group": "Manager",
+      "width": "HALF"
+    },
+    {
+      "name": "matricule",
+      "label": "HRIS employee number",
+      "type": "STRING",
+      "managedByWorkflow": true,
+      "searchable": true,
+      "group": "Returned by applications"
+    },
+    {
+      "name": "idCompte",
+      "label": "IAM account id",
+      "type": "STRING",
+      "managedByWorkflow": true,
+      "group": "Returned by applications"
+    },
+    {
+      "name": "ticketPosteTravail",
+      "label": "ITSM workstation ticket",
+      "type": "STRING",
+      "managedByWorkflow": true,
+      "searchable": true,
+      "group": "Returned by applications"
+    },
+    {
+      "name": "incident",
+      "label": "Last technical incident",
+      "type": "STRING",
+      "managedByWorkflow": true,
+      "group": "Returned by applications"
+    }
+  ],
+  "retentionDays": null,
+  "retentionNever": false,
+  "slaTargetHours": null,
+  "documentTemplateKeys": [],
+  "pieceTypes": []
+}

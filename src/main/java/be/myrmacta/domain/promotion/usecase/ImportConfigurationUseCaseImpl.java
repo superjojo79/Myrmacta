@@ -12,6 +12,7 @@ import be.myrmacta.domain.dossier.port.in.CreateDossierTypeUseCase;
 import be.myrmacta.domain.dossier.port.in.UpdateDossierTypeUseCase;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
 import be.myrmacta.domain.promotion.artifact.AdditionalArtifacts;
+import be.myrmacta.domain.promotion.artifact.BundleParameters;
 import be.myrmacta.domain.promotion.artifact.EnvironmentParameters;
 import be.myrmacta.domain.promotion.artifact.PromotionSupport;
 import be.myrmacta.domain.promotion.model.ArtifactType;
@@ -26,7 +27,9 @@ import be.myrmacta.domain.promotion.model.PlanAction;
 import be.myrmacta.domain.promotion.model.PlanEntry;
 import be.myrmacta.domain.promotion.model.ReportEntry;
 import be.myrmacta.domain.promotion.model.doc.ConfigDocs.ConnectorDoc;
+import be.myrmacta.domain.promotion.model.doc.ConfigDocs.DocumentTemplateDoc;
 import be.myrmacta.domain.promotion.model.doc.ConfigDocs.DossierTypeDoc;
+import be.myrmacta.domain.promotion.model.doc.ConfigDocs.NotificationTemplateDoc;
 import be.myrmacta.domain.promotion.model.doc.ConfigDocs.TaskQuestionSchemaDoc;
 import be.myrmacta.domain.promotion.model.doc.ConfigDocs.WorkflowConfigDoc;
 import be.myrmacta.domain.promotion.port.in.ImportConfigurationUseCase;
@@ -178,7 +181,19 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
         // Revue de clôture #279 (M1) : les clés de template du bundle sont lues une fois par plan, pas une fois par type
         Set<String> bundleTemplateKeys = additional.templates().templateKeysIn(bundle);
         Set<String> stagedTemplateKeys = new HashSet<>();
-        for (BundleEntry entry : ordered) {
+        if (bundle.formatVersion() >= BundleParameters.SINCE_FORMAT) {
+            BundleParameters.requireSafeValues(parameters);
+        }
+        for (BundleEntry rawEntry : ordered) {
+            BundleEntry entry;
+            try {
+                entry = prepared(rawEntry, bundle, parameters, names);
+            } catch (EnvironmentParameters.MissingParameterException | BundleParameters.UnresolvedConnectorException e) {
+                PlanEntry blocked = new PlanEntry(rawEntry.type(), rawEntry.key(), PlanAction.BLOCKED, blockedReason(e, names));
+                byKey.put(rawEntry.type() + "/" + rawEntry.key(), blocked);
+                entries.add(blocked);
+                continue;
+            }
             PlanEntry planned = switch (entry.type()) {
                 case USER_GROUP -> additional.groups().plan(entry, parameters, tenantId);
                 case DOSSIER_TYPE -> warnOrphanTemplateKeys(planDossierType(entry), entry, bundleTemplateKeys);
@@ -599,13 +614,15 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
     private ReportEntry applyOne(
             AccessContext.User actor,
             PlanEntry planned,
-            BundleEntry entry,
+            BundleEntry rawEntry,
             ConfigurationBundle bundle,
             ImportPlan plan,
             Map<String, String> params,
             Map<String, Map<String, String>> secrets,
             Map<String, ImportOutcome> outcomes) {
+        BundleEntry entry = rawEntry;
         try {
+            entry = prepared(rawEntry, bundle, params, connectorNames(bundle));
             String message = switch (entry.type()) {
                 case USER_GROUP -> additional.groups().apply(entry, planned.action(), params);
                 case DOSSIER_TYPE -> applyDossierType(actor, entry, planned.action());
@@ -626,6 +643,64 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
             // Un refus à l'écriture n'arrête pas les autres artefacts : rapporté, et rejouer converge.
             return new ReportEntry(entry.type(), entry.key(), ImportOutcome.FAILED, cap(String.valueOf(e.getMessage())));
         }
+    }
+
+    /**
+     * §159 (D-PROMO-PARAMS2) — l'artefact tel que la cible le recevra : paramètres {@code {{NOM}}} remplacés et, dans un BPMN,
+     * {@code {{connector:NOM}}} résolu en identifiant d'instance. Seulement pour un bundle de format 3 ; un autre bundle passe tel quel.
+     */
+    private BundleEntry prepared(BundleEntry entry, ConfigurationBundle bundle, Map<String, String> parameters, Set<String> bundleConnectors) {
+        if (!BundleParameters.applies(entry.type(), bundle.formatVersion())) {
+            return entry;
+        }
+        String owner = entry.type() + " '" + entry.key() + "'";
+        return switch (entry.type()) {
+            case BPMN -> {
+                String xml = BundleParameters.resolveConnectors(entry.text(), this::connectorIdByName, owner);
+                yield replaced(entry, BundleParameters.substitute(xml, parameters, BundleParameters.Escape.XML, owner));
+            }
+            case DMN -> replaced(entry, BundleParameters.substitute(entry.text(), parameters, BundleParameters.Escape.XML, owner));
+            case DOCUMENT_TEMPLATE -> {
+                DocumentTemplateDoc d = decode(entry, DocumentTemplateDoc.class);
+                yield new BundleEntry(entry.type(), entry.key(), codec.encode(new DocumentTemplateDoc(d.templateKey(), d.variantKey(),
+                        d.locale(), d.label(),
+                        BundleParameters.substitute(d.htmlContent(), parameters, BundleParameters.Escape.HTML, owner))));
+            }
+            case NOTIFICATION_TEMPLATE -> {
+                NotificationTemplateDoc d = decode(entry, NotificationTemplateDoc.class);
+                yield new BundleEntry(entry.type(), entry.key(), codec.encode(new NotificationTemplateDoc(d.templateKey(), d.variantKey(),
+                        d.locale(), d.label(),
+                        BundleParameters.substitute(d.subject(), parameters, BundleParameters.Escape.TEXT, owner),
+                        BundleParameters.substitute(d.textBody(), parameters, BundleParameters.Escape.TEXT, owner),
+                        BundleParameters.substitute(d.htmlBody(), parameters, BundleParameters.Escape.HTML, owner))));
+            }
+            default -> entry;
+        };
+    }
+
+    private static BundleEntry replaced(BundleEntry entry, String text) {
+        return new BundleEntry(entry.type(), entry.key(), text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Identifiant de l'instance de connecteur de ce nom sur la cible ; ambigu (deux du même nom) : jamais deviné. */
+    private Optional<String> connectorIdByName(String name) {
+        List<ConnectorInstanceData> sameName = connectors.listByTenantId(tenantId).stream()
+                .filter(c -> c.name().equals(name))
+                .toList();
+        if (sameName.size() > 1) {
+            throw new BundleParameters.UnresolvedConnectorException(name, sameName.size() + " connectors are named '" + name
+                    + "' on this instance: rename or delete the extra ones");
+        }
+        return sameName.stream().findFirst().map(c -> c.id().toString());
+    }
+
+    private static String blockedReason(RuntimeException e, Set<String> bundleConnectors) {
+        if (e instanceof BundleParameters.UnresolvedConnectorException unresolved
+                && bundleConnectors.contains(unresolved.connectorName())) {
+            return cap("depends on the connector '" + unresolved.connectorName() + "', which this import creates: once it is saved, "
+                    + "run the import again");
+        }
+        return cap(String.valueOf(e.getMessage()));
     }
 
     private String applyDossierType(AccessContext.User actor, BundleEntry entry, PlanAction action) {

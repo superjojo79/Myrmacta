@@ -1,0 +1,42 @@
+id: onboarding-collaborateur
+name: Arrivée d'un collaborateur
+version: 0.1.0
+bundle-format: 3
+maturity: example   # devient mvp quand demo/recipe.md a été jouée de bout en bout sur des simulateurs SIRH, IAM et ITSM
+sector: ressources-humaines
+languages: [fr, en]
+requires:
+  myrmacta: ">=0.1.0"
+  flavors: []
+provides:
+  dossier-types: [ARRIVEE]
+  bpmn: [onboardingCollaborateur]
+  workflow-configs: [onboardingCollaborateur]
+  task-question-schemas: [decisionManager, choixGroupeIT, erreurTechnique]
+  connectors: [SIRH, IAM, ITSM]
+  user-groups: [RH, MANAGER, IT]
+prerequisites:
+  identity-groups: [RH, MANAGER, IT]
+  connectors:
+    - {key: SIRH, type: http-rest, secrets: [authHeaderValue]}
+    - {key: ITSM, type: http-rest, secrets: [authHeaderValue]}
+    - {key: IAM, type: http-rest, secrets: [oauthClientSecret]}
+  environment-parameters:
+    - SIRH_BASE_URL
+    - IAM_BASE_URL
+    - IAM_TOKEN_URL
+    - IAM_CLIENT_ID
+    - IAM_ALLOWED_HOSTS
+    - ITSM_BASE_URL
+    - IDP_GROUPE_RH
+    - IDP_GROUPE_MANAGER
+    - IDP_GROUPE_IT
+manual-steps:
+  - "Admin → Groupes : vérifier les groupes RH, MANAGER, IT (idpGroup issus de IDP_GROUPE_*) et y ajouter leurs membres"
+  - "Admin → Connecteurs : saisir authHeaderValue de SIRH et de ITSM, oauthClientSecret de IAM (et, si l'écran l'exige, le nom de l'en-tête d'API de SIRH et ITSM)"
+  - "Admin → Connecteurs → SIRH / IAM / ITSM → Opérations : créer les contrats (define_connector_contract ou import_openapi_contract) pour POST /employees, DELETE /employees/{matricule}, POST /accounts, DELETE /accounts/{id}, POST /accounts/{id}/groups, POST /tickets ; chemins et corps à confirmer"
+  - "Admin → Types de dossier → ARRIVEE : régler les ACL (RH crée et corrige, MANAGER et IT voient), la rétention et le SLA du tenant"
+  - "Admin → Brouillons à publier : publier le process onboardingCollaborateur"
+  - "Admin → Import : relancer l'import une seconde fois si le BPMN est BLOCKED au premier passage (connecteurs créés par le même import)"
+  - "Vérifier que la tâche du manager, assignée au groupe MANAGER, est réaffectée à la personne nommée dans managerNom (routage ou réaffectation)"
+recipe: demo/recipe.md

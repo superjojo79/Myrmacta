@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="http://myrmacta.be/flavors/onboarding-collaborateur">
+<process id="onboardingCollaborateur" name="Arrivée d'un collaborateur" isExecutable="true">
+<startEvent id="debut" name="Arrivée encodée"/>
+<endEvent id="finTerminee" name="Terminée"/><endEvent id="finRefusee" name="Refusée"/><endEvent id="finAbandonnee" name="Abandonnée"/>
+<serviceTask id="stValidation" name="Statut : en validation" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="EN_VALIDATION"/>
+<userTask id="utManager" name="Manager : valider, corriger ou refuser" flowable:formKey="user-question:decisionManager" flowable:candidateGroups="MANAGER"/>
+<exclusiveGateway id="gwManager" name="Décision du manager" default="fRefus"/>
+<serviceTask id="stCorriger" name="Statut : à corriger" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="A_CORRIGER"/>
+<userTask id="utCorrection" name="RH : corriger la fiche" flowable:formKey="dossier-fields" flowable:candidateGroups="RH"/>
+<serviceTask id="stRefuse" name="Statut : refusé" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="REFUSE"/>
+<serviceTask id="clRefuse" name="Clore le dossier" flowable:delegateExpression="${updateDossierStatusTask}" flowable:targetDossierStatus="CLOTURE"/>
+<serviceTask id="exProfil" name="Profil sensible ?" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="dossier.fields.profil != 'STANDARD'" flowable:formulaResult="profilSensible"/>
+<serviceTask id="cSirh" name="SIRH : créer la fiche" flowable:async="true" flowable:delegateExpression="${connectorServiceTask}" flowable:connectorInstanceId="{{connector:SIRH}}" flowable:connectorRequest="{'method':'POST','path':'/employees','headers':{'Content-Type':'application/json'},'body':{'nom':dossier.fields.nom,'prenom':dossier.fields.prenom,'dateEntree':dossier.fields.dateEntree,'fonction':dossier.fields.fonction,'service':dossier.fields.service,'profil':dossier.fields.profil}}"/>
+<serviceTask id="kSirh" name="Contrôler la réponse" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="connectorResult.status &gt;= 200 and connectorResult.status &lt; 300" flowable:formulaResult="appelOk"/>
+<exclusiveGateway id="gSirh" name="SIRH ok ?" default="fSirhKo"/>
+<serviceTask id="mSirh" name="Conserver le matricule" flowable:delegateExpression="${fieldMappingTask}" flowable:fieldMapping="matricule = connectorResult.json.id"/>
+<serviceTask id="cIam" name="IAM : créer le compte" flowable:async="true" flowable:delegateExpression="${connectorServiceTask}" flowable:connectorInstanceId="{{connector:IAM}}" flowable:connectorRequest="{'method':'POST','path':'/accounts','headers':{'Content-Type':'application/json'},'body':{'matricule':dossier.fields.matricule}}"/>
+<serviceTask id="kIam" name="Contrôler la réponse" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="connectorResult.status &gt;= 200 and connectorResult.status &lt; 300" flowable:formulaResult="appelOk"/>
+<exclusiveGateway id="gIam" name="IAM ok ?" default="fIamKo"/>
+<serviceTask id="mIam" name="Conserver l'identifiant de compte" flowable:delegateExpression="${fieldMappingTask}" flowable:fieldMapping="idCompte = connectorResult.json.id"/>
+<exclusiveGateway id="gProfil" name="Profil sensible ?" default="fStd"/>
+<serviceTask id="stIt" name="Statut : validation IT" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="VALIDATION_IT"/>
+<userTask id="utIt" name="IT : valider les accès et choisir le groupe" flowable:formKey="user-question:choixGroupeIT" flowable:candidateGroups="IT"/>
+<exclusiveGateway id="gGroupe" name="Groupe à accorder ?" default="fAucun"/>
+<serviceTask id="cGrp" name="IAM : accorder le groupe" flowable:async="true" flowable:delegateExpression="${connectorServiceTask}" flowable:connectorInstanceId="{{connector:IAM}}" flowable:connectorRequest="{'method':'POST','path':'/accounts/' &amp; dossier.fields.idCompte &amp; '/groups','headers':{'Content-Type':'application/json'},'body':{'group':variables.groupeAcces}}"/>
+<serviceTask id="kGrp" name="Contrôler la réponse" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="connectorResult.status &gt;= 200 and connectorResult.status &lt; 300" flowable:formulaResult="appelOk"/>
+<exclusiveGateway id="gGrp" name="Groupe ok ?" default="fGrpKo"/>
+<exclusiveGateway id="jIt" name="Reprise du parcours"/>
+<serviceTask id="cItsm" name="ITSM : demander le poste de travail" flowable:async="true" flowable:delegateExpression="${connectorServiceTask}" flowable:connectorInstanceId="{{connector:ITSM}}" flowable:connectorRequest="{'method':'POST','path':'/tickets','headers':{'Content-Type':'application/json'},'body':{'matricule':dossier.fields.matricule,'type':'POSTE_DE_TRAVAIL','profil':dossier.fields.profil,'service':dossier.fields.service,'dateEntree':dossier.fields.dateEntree}}"/>
+<serviceTask id="kItsm" name="Contrôler la réponse" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="connectorResult.status &gt;= 200 and connectorResult.status &lt; 300" flowable:formulaResult="appelOk"/>
+<exclusiveGateway id="gItsm" name="ITSM ok ?" default="fItsmKo"/>
+<serviceTask id="mItsm" name="Conserver le ticket" flowable:delegateExpression="${fieldMappingTask}" flowable:fieldMapping="ticketPosteTravail = connectorResult.json.id"/>
+<serviceTask id="stTermine" name="Statut : terminé" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="TERMINE"/>
+<serviceTask id="clTermine" name="Clore le dossier" flowable:delegateExpression="${updateDossierStatusTask}" flowable:targetDossierStatus="CLOTURE"/>
+<serviceTask id="koSirh" name="Noter l'échec SIRH" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="'SIRH'" flowable:formulaResult="etapeEchec"/>
+<serviceTask id="koIam" name="Noter l'échec IAM" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="'IAM'" flowable:formulaResult="etapeEchec"/>
+<serviceTask id="koGrp" name="Noter l'échec IAM_GROUPE" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="'IAM_GROUPE'" flowable:formulaResult="etapeEchec"/>
+<serviceTask id="koItsm" name="Noter l'échec ITSM" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="'ITSM'" flowable:formulaResult="etapeEchec"/>
+<exclusiveGateway id="jKo" name="Incident technique"/>
+<serviceTask id="stInc" name="Statut : en incident" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="EN_INCIDENT"/>
+<serviceTask id="mInc" name="Enregistrer l'incident" flowable:delegateExpression="${fieldMappingTask}" flowable:fieldMapping="incident = 'Échec : ' &amp; variables.etapeEchec"/>
+<userTask id="utInc" name="IT : réessayer ou abandonner" flowable:formKey="user-question:erreurTechnique" flowable:candidateGroups="IT"/>
+<exclusiveGateway id="gInc" name="Réessayer ?" default="fAband"/>
+<exclusiveGateway id="gReprise" name="Reprendre où ?" default="fRepItsm"/>
+<serviceTask id="stAband" name="Statut : abandon en cours" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="EN_INCIDENT"/>
+<serviceTask id="exCompte" name="Un compte IAM existe ?" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="$exists(dossier.fields.idCompte)" flowable:formulaResult="aCompte"/>
+<exclusiveGateway id="gCompte" name="Compte à supprimer ?" default="fNoCompte"/>
+<serviceTask id="cDelIam" name="IAM : supprimer le compte" flowable:async="true" flowable:delegateExpression="${connectorServiceTask}" flowable:connectorInstanceId="{{connector:IAM}}" flowable:connectorRequest="{'method':'DELETE','path':'/accounts/' &amp; dossier.fields.idCompte}"/>
+<exclusiveGateway id="jCompte" name="Suite défaire"/>
+<serviceTask id="exFiche" name="Une fiche SIRH existe ?" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="$exists(dossier.fields.matricule)" flowable:formulaResult="aFiche"/>
+<exclusiveGateway id="gFiche" name="Fiche à supprimer ?" default="fNoFiche"/>
+<serviceTask id="cDelSirh" name="SIRH : supprimer la fiche" flowable:async="true" flowable:delegateExpression="${connectorServiceTask}" flowable:connectorInstanceId="{{connector:SIRH}}" flowable:connectorRequest="{'method':'DELETE','path':'/employees/' &amp; dossier.fields.matricule}"/>
+<exclusiveGateway id="jFiche" name="Suite défaire 2"/>
+<serviceTask id="stAbandonne" name="Statut : abandonné" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="ABANDONNE"/>
+<serviceTask id="clAband" name="Clore le dossier" flowable:delegateExpression="${updateDossierStatusTask}" flowable:targetDossierStatus="CLOTURE"/>
+<sequenceFlow id="f1" sourceRef="debut" targetRef="stValidation"/>
+<sequenceFlow id="f2" sourceRef="stValidation" targetRef="utManager"/>
+<sequenceFlow id="f3" sourceRef="utManager" targetRef="gwManager"/>
+<sequenceFlow id="f4" sourceRef="gwManager" targetRef="exProfil"><conditionExpression xsi:type="tFormalExpression">${decisionManager == 'VALIDER'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f5" sourceRef="gwManager" targetRef="stCorriger"><conditionExpression xsi:type="tFormalExpression">${decisionManager == 'CORRIGER'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fRefus" sourceRef="gwManager" targetRef="stRefuse"/>
+<sequenceFlow id="f7" sourceRef="stCorriger" targetRef="utCorrection"/>
+<sequenceFlow id="f8" sourceRef="utCorrection" targetRef="stValidation"/>
+<sequenceFlow id="f9" sourceRef="stRefuse" targetRef="clRefuse"/>
+<sequenceFlow id="f10" sourceRef="clRefuse" targetRef="finRefusee"/>
+<sequenceFlow id="f11" sourceRef="exProfil" targetRef="cSirh"/>
+<sequenceFlow id="f12" sourceRef="cSirh" targetRef="kSirh"/>
+<sequenceFlow id="f13" sourceRef="kSirh" targetRef="gSirh"/>
+<sequenceFlow id="f14" sourceRef="gSirh" targetRef="mSirh"><conditionExpression xsi:type="tFormalExpression">${appelOk == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fSirhKo" sourceRef="gSirh" targetRef="koSirh"/>
+<sequenceFlow id="f16" sourceRef="mSirh" targetRef="cIam"/>
+<sequenceFlow id="f17" sourceRef="cIam" targetRef="kIam"/>
+<sequenceFlow id="f18" sourceRef="kIam" targetRef="gIam"/>
+<sequenceFlow id="f19" sourceRef="gIam" targetRef="mIam"><conditionExpression xsi:type="tFormalExpression">${appelOk == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fIamKo" sourceRef="gIam" targetRef="koIam"/>
+<sequenceFlow id="f21" sourceRef="mIam" targetRef="gProfil"/>
+<sequenceFlow id="f22" sourceRef="gProfil" targetRef="stIt"><conditionExpression xsi:type="tFormalExpression">${profilSensible == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fStd" sourceRef="gProfil" targetRef="jIt"/>
+<sequenceFlow id="f24" sourceRef="stIt" targetRef="utIt"/>
+<sequenceFlow id="f25" sourceRef="utIt" targetRef="gGroupe"/>
+<sequenceFlow id="f26" sourceRef="gGroupe" targetRef="cGrp"><conditionExpression xsi:type="tFormalExpression">${groupeAcces != 'AUCUN'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fAucun" sourceRef="gGroupe" targetRef="jIt"/>
+<sequenceFlow id="f28" sourceRef="cGrp" targetRef="kGrp"/>
+<sequenceFlow id="f29" sourceRef="kGrp" targetRef="gGrp"/>
+<sequenceFlow id="f30" sourceRef="gGrp" targetRef="jIt"><conditionExpression xsi:type="tFormalExpression">${appelOk == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fGrpKo" sourceRef="gGrp" targetRef="koGrp"/>
+<sequenceFlow id="f32" sourceRef="jIt" targetRef="cItsm"/>
+<sequenceFlow id="f33" sourceRef="cItsm" targetRef="kItsm"/>
+<sequenceFlow id="f34" sourceRef="kItsm" targetRef="gItsm"/>
+<sequenceFlow id="f35" sourceRef="gItsm" targetRef="mItsm"><conditionExpression xsi:type="tFormalExpression">${appelOk == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fItsmKo" sourceRef="gItsm" targetRef="koItsm"/>
+<sequenceFlow id="f37" sourceRef="mItsm" targetRef="stTermine"/>
+<sequenceFlow id="f38" sourceRef="stTermine" targetRef="clTermine"/>
+<sequenceFlow id="f39" sourceRef="clTermine" targetRef="finTerminee"/>
+<sequenceFlow id="f40" sourceRef="koSirh" targetRef="jKo"/>
+<sequenceFlow id="f41" sourceRef="koIam" targetRef="jKo"/>
+<sequenceFlow id="f42" sourceRef="koGrp" targetRef="jKo"/>
+<sequenceFlow id="f43" sourceRef="koItsm" targetRef="jKo"/>
+<sequenceFlow id="f44" sourceRef="jKo" targetRef="stInc"/>
+<sequenceFlow id="f45" sourceRef="stInc" targetRef="mInc"/>
+<sequenceFlow id="f46" sourceRef="mInc" targetRef="utInc"/>
+<sequenceFlow id="f47" sourceRef="utInc" targetRef="gInc"/>
+<sequenceFlow id="f48" sourceRef="gInc" targetRef="gReprise"><conditionExpression xsi:type="tFormalExpression">${decisionIncident == 'REESSAYER'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fAband" sourceRef="gInc" targetRef="stAband"/>
+<sequenceFlow id="f50" sourceRef="gReprise" targetRef="cSirh"><conditionExpression xsi:type="tFormalExpression">${etapeEchec == 'SIRH'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f51" sourceRef="gReprise" targetRef="cIam"><conditionExpression xsi:type="tFormalExpression">${etapeEchec == 'IAM'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f52" sourceRef="gReprise" targetRef="cGrp"><conditionExpression xsi:type="tFormalExpression">${etapeEchec == 'IAM_GROUPE'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fRepItsm" sourceRef="gReprise" targetRef="cItsm"/>
+<sequenceFlow id="f54" sourceRef="stAband" targetRef="exCompte"/>
+<sequenceFlow id="f55" sourceRef="exCompte" targetRef="gCompte"/>
+<sequenceFlow id="f56" sourceRef="gCompte" targetRef="cDelIam"><conditionExpression xsi:type="tFormalExpression">${aCompte == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fNoCompte" sourceRef="gCompte" targetRef="jCompte"/>
+<sequenceFlow id="f58" sourceRef="cDelIam" targetRef="jCompte"/>
+<sequenceFlow id="f59" sourceRef="jCompte" targetRef="exFiche"/>
+<sequenceFlow id="f60" sourceRef="exFiche" targetRef="gFiche"/>
+<sequenceFlow id="f61" sourceRef="gFiche" targetRef="cDelSirh"><conditionExpression xsi:type="tFormalExpression">${aFiche == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fNoFiche" sourceRef="gFiche" targetRef="jFiche"/>
+<sequenceFlow id="f63" sourceRef="cDelSirh" targetRef="jFiche"/>
+<sequenceFlow id="f64" sourceRef="jFiche" targetRef="stAbandonne"/>
+<sequenceFlow id="f65" sourceRef="stAbandonne" targetRef="clAband"/>
+<sequenceFlow id="f66" sourceRef="clAband" targetRef="finAbandonnee"/>
+</process>
+</definitions>

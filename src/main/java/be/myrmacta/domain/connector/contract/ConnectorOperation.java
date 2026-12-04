@@ -28,6 +28,16 @@ public record ConnectorOperation(
         responses = responses == null ? Map.of() : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(responses));
     }
 
-    /** Corps décrit par un type de contenu et un schéma ({@code null} : réponse sans corps). */
-    public record BodySpec(String contentType, Map<String, Object> schema) {}
+    /** Corps décrit par un type de contenu, un schéma ({@code null} : réponse sans corps) et son caractère obligatoire (requête). */
+    public record BodySpec(String contentType, Map<String, Object> schema, Boolean required) {
+
+        /** {@code required} absent : le corps est obligatoire (comportement d'un contrat saisi à la main). */
+        public BodySpec {
+            required = required == null ? Boolean.TRUE : required;
+        }
+
+        public BodySpec(String contentType, Map<String, Object> schema) {
+            this(contentType, schema, Boolean.TRUE);
+        }
+    }
 }

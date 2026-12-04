@@ -51,6 +51,17 @@ class JpaConnectorContractRepositoryAdapter implements ConnectorContractReposito
     @Transactional
     public ConnectorContract appendRevision(
             String tenantId, UUID instanceId, ContractDraft content, String sha256, Instant at, String createdBy) {
+        try {
+            return append(tenantId, instanceId, content, sha256, at, createdBy);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            // Deux écritures simultanées : les contraintes d'unicité départagent, la perdante recommence.
+            throw new be.myrmacta.domain.connector.model.ConnectorValidationException(
+                    "contract: concurrent update, retry");
+        }
+    }
+
+    private ConnectorContract append(
+            String tenantId, UUID instanceId, ContractDraft content, String sha256, Instant at, String createdBy) {
         List<ConnectorContractJpaEntity> existing =
                 repository.findByTenantIdAndInstanceIdOrderByRevisionDesc(tenantId, instanceId);
         int next = existing.isEmpty() ? 1 : existing.get(0).revision() + 1;

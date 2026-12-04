@@ -42,7 +42,7 @@ public final class ContractRules {
     private static final Pattern HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}");
     private static final Pattern STATUS = Pattern.compile("[1-5][0-9]{2}");
     /** Un groupe qui contient déjà un quantificateur, lui-même quantifié : l'amorce classique d'un ReDoS. */
-    private static final Pattern NESTED_QUANTIFIER = Pattern.compile("\\([^)]*[*+}][^)]*\\)\\s*[*+{]");
+    private static final Pattern NESTED_QUANTIFIER = Pattern.compile("\\([^)]*[*+}|(][^)]*\\)\\s*[*+{]|\\)\\)\\s*[*+{]");
 
     private static final Set<String> METHODS = Set.of("GET", "POST", "PUT", "PATCH", "DELETE");
     private static final Set<String> BODYLESS_METHODS = Set.of("GET", "DELETE");
@@ -404,7 +404,7 @@ public final class ContractRules {
             throw fail(path, "must be a regular expression of 1 to " + MAX_PATTERN + " characters");
         }
         if (NESTED_QUANTIFIER.matcher(pattern).find()) {
-            throw fail(path, "a quantified group containing a quantifier is refused (catastrophic backtracking)");
+            throw fail(path, "a quantified group containing a quantifier, an alternation or another group is refused (catastrophic backtracking)");
         }
         try {
             Pattern.compile(pattern);

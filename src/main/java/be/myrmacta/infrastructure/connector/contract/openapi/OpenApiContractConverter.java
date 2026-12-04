@@ -210,18 +210,24 @@ public class OpenApiContractConverter implements OpenApiContractReader {
                 if (json == null) {
                     throw new ConnectorValidationException("request body is not application/json");
                 }
-                requestBody = new BodySpec("application/json", json.get("schema") instanceof Map ? schema(json.get("schema"), 0) : new LinkedHashMap<>());
+                requestBody = new BodySpec("application/json", json.get("schema") instanceof Map ? schema(json.get("schema"), 0) : new LinkedHashMap<>(),
+                        Boolean.TRUE.equals(body.get("required")));
             }
             Map<String, BodySpec> responses = new LinkedHashMap<>();
+            boolean rangeSeen = false;
             for (Map.Entry<String, Object> entry : map(c.raw.get("responses")).entrySet()) {
                 String status = entry.getKey();
                 if (!"default".equals(status) && !status.matches("[1-5][0-9]{2}")) {
-                    warn("response range or key " + shorten(status) + " is not supported and was ignored");
+                    warn("response range or key " + shorten(status) + " is not supported: its body is not validated");
+                    rangeSeen = true;
                     continue;
                 }
                 Map<String, Object> json = jsonContent(resolve(entry.getValue(), "responses"));
                 responses.put(status, json == null ? null
                         : new BodySpec("application/json", json.get("schema") instanceof Map ? schema(json.get("schema"), 0) : null));
+            }
+            if (rangeSeen) {
+                responses.putIfAbsent("default", null);
             }
             return new ConnectorOperation(
                     operationId, c.method.toUpperCase(Locale.ROOT), c.path, summary(c.raw),
@@ -429,10 +435,26 @@ public class OpenApiContractConverter implements OpenApiContractReader {
                 out.remove("maximum");
                 out.put("exclusiveMaximum", max);
             }
+            dropReadWriteOnlyFromRequired(in, out);
             if (nullable) {
                 makeNullable(out);
             }
             return out;
+        }
+
+        /** Un champ en lecture seule ou en écriture seule n'est obligatoire que d'un seul côté : on ne l'impose d'aucun. */
+        private void dropReadWriteOnlyFromRequired(Map<String, Object> in, Map<String, Object> out) {
+            if (!(out.get("required") instanceof List<?> required)) {
+                return;
+            }
+            List<Object> kept = new ArrayList<>(required);
+            boolean changed = kept.removeIf(name -> name instanceof String n
+                    && map(map(in.get("properties")).get(n)) instanceof Map<String, Object> property
+                    && (Boolean.TRUE.equals(property.get("readOnly")) || Boolean.TRUE.equals(property.get("writeOnly"))));
+            if (changed) {
+                out.put("required", kept);
+                warn("readOnly/writeOnly properties are not required (they apply to one direction only)");
+            }
         }
 
         private Map<String, Object> properties(Object value, int depth) {

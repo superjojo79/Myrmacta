@@ -7562,6 +7562,8 @@ components:
         schema:
           type: object
           additionalProperties: {}
+        required:
+          type: boolean
     ConnectorOperation:
       type: object
       properties:

@@ -248,4 +248,60 @@ class OpenApiContractConverterTest {
         assertThat(result.draft().operations()).extracting(ConnectorOperation::operationId).containsExactly("b");
         assertThat(result.skipped()).singleElement().satisfies(s -> assertThat(s.reason()).contains("too large"));
     }
+
+    @Test
+    void optionalBodyReadOnlyRequiredAndStatusRangesAreNotStricterThanTheDocument() {
+        String yaml = """
+                openapi: 3.0.0
+                paths:
+                  /orders/{id}/cancel:
+                    post:
+                      operationId: cancel
+                      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+                      requestBody:
+                        content:
+                          application/json:
+                            schema: {$ref: '#/components/schemas/Order'}
+                      responses:
+                        "2XX": {description: ok}
+                components:
+                  schemas:
+                    Order:
+                      type: object
+                      required: [id, reason]
+                      properties:
+                        id: {type: string, readOnly: true}
+                        reason: {type: string}
+                """;
+
+        OpenApiImportResult result = read(yaml);
+        ConnectorOperation op = result.draft().operations().get(0);
+
+        assertThat(op.requestBody().required()).isFalse();
+        assertThat(op.responses()).containsOnlyKeys("default");
+        assertThat(result.draft().schemas().get("Order").get("required")).isEqualTo(java.util.List.of("reason"));
+    }
+
+    @Test
+    void refusesOverlappingAlternationPatternsButKeepsTheOperation() {
+        String yaml = """
+                openapi: 3.0.0
+                paths:
+                  /a:
+                    get:
+                      operationId: a
+                      responses:
+                        "200":
+                          content:
+                            application/json:
+                              schema: {type: string, pattern: "^(a|aa)+$"}
+                """;
+
+        OpenApiImportResult result = read(yaml);
+
+        assertThat(result.draft().operations()).hasSize(1);
+        assertThat(result.draft().operations().get(0).responses().get("200").schema()).doesNotContainKey("pattern");
+        assertThat(ContractRules.acceptablePattern("((a+))+$")).isFalse();
+        assertThat(ContractRules.acceptablePattern("^[a-z]{2,8}$")).isTrue();
+    }
 }

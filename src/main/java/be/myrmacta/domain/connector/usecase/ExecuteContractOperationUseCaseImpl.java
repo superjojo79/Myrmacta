@@ -165,7 +165,9 @@ public final class ExecuteContractOperationUseCaseImpl implements ExecuteContrac
         part(violations, "$.headers", base + "headers", contract, op.headers(), headers(op, args.get("headers")));
         if (op.requestBody() != null) {
             if (args.get("body") == null) {
-                violations.add(new SchemaViolation("$.body", "required"));
+                if (Boolean.TRUE.equals(op.requestBody().required())) {
+                    violations.add(new SchemaViolation("$.body", "required"));
+                }
             } else {
                 violations.addAll(prefix("$.body", validator.validate(
                         base + "body", contract.schemas(), op.requestBody().schema(), args.get("body"))));

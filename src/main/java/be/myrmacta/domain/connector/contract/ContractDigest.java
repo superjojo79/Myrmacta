@@ -50,6 +50,9 @@ public final class ContractDigest {
         Map<String, Object> map = new TreeMap<>();
         map.put("contentType", spec.contentType());
         map.put("schema", spec.schema());
+        if (!Boolean.TRUE.equals(spec.required())) {
+            map.put("required", false);
+        }
         return map;
     }
 

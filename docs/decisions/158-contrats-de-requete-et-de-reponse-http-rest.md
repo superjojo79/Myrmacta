@@ -29,15 +29,21 @@ contenu viennent du contrat ; `connectorRequest` ne donne que `{pathParams, quer
 écarté avec un avertissement, jamais durci ; une opération invalide est écartée avec sa raison.
 **D-CONTRACT-OPENAPI-SAFE-PARSE** — Analyseur sûr (2 Mio, 64 niveaux, 20 alias, clés dupliquées refusées, aucune classe instanciée) ; le
 document n'est pas conservé.
-**D-CONTRACT-DESIGN-AID** — Outils MCP `list_connector_operations` et `describe_connector_operation` (lecture seule, gabarit des champs
-obligatoires de `connectorRequest`).
+**D-CONTRACT-DESIGN-AID** — Tout ce que fait l'API d'administration est aussi exposé en MCP, mode conception, avec les mêmes règles et les
+mêmes cas d'usage : `list_connector_operations`, `describe_connector_operation` (gabarit des champs obligatoires de `connectorRequest`),
+`get_connector_contract` (révision active ou numéro donné), `list_connector_contract_revisions`, `define_connector_contract` (`dryRun`),
+`import_openapi_contract` (aperçu par défaut, `dryRun=false` pour figer). Le compte de service MCP écrit comme pour les instances
+(`API_SERVICE`) ; l'API REST reste `TENANT_ADMIN`.
+**D-CONTRACT-EDITOR-PICKER** — Dans l'éditeur BPMN, `connectorOperation` est une liste alimentée par le contrat actif de l'instance choisie
+dans le même bloc (source `connectorOperations`, catalogue version 12) ; sans connecteur littéral, sans contrat ou en cas d'échec, saisie
+libre, l'existence restant vérifiée au déploiement.
 
 **Non livré (suites possibles).** Import par URL (garde SSRF), resynchronisation avec comparaison de révisions, schéma des webhooks
-entrants, sélecteur d'opération dans l'éditeur BPMN, avertissement au déploiement quand un chemin `connectorResult.json.x` n'existe pas
-dans le schéma de réponse, mode « opérations seulement » d'une instance.
+entrants, avertissement au déploiement quand un chemin `connectorResult.json.x` n'existe pas dans le schéma de réponse, mode
+« opérations seulement » d'une instance.
 
-**Impacte :** `docs/specs/06-connecteurs.md`, `docs/specs/18-connecteur-http-rest-service.md`, `docs/specs/15-serveur-mcp.md`,
+**Impacte :** `docs/specs/06-connecteurs.md`, `docs/specs/18-connecteur-http-rest-service.md`, `docs/specs/15-serveur-mcp.md`, `frontend/src/components/workflow/bpmn-blocks`,
 `docs/guides/GUIDE-CONCEPTION-BPMN.md`, `openapi/openapi.yaml`.
 
 Tests de référence : `ContractRulesTest`, `NetworkntJsonSchemaValidatorTest`, `ExecuteContractOperationUseCaseImplTest`,
-`ConnectorContractApiTest`, `ConnectorContractProcessIT`, `OpenApiContractConverterTest`, `McpToolCallIntegrationTest`.
+`ConnectorContractApiTest`, `ConnectorContractProcessIT`, `OpenApiContractConverterTest`, `ConnectorContractToolTest`, `McpToolCallIntegrationTest`, `valueSourceResolver.spec.ts`.

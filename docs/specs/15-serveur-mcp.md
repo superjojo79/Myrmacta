@@ -30,8 +30,9 @@
 > placés en [backlog](#backlog--écritures-métier-lot-a3--mcp-ecritures-metier),
 > pas retenus pour le V1.
 >
-> **Contrat http-rest (2026-12-04, TODO §158) :** deux tools de lecture seule en mode conception, `list_connector_operations` et
-> `describe_connector_operation` (opérations du contrat actif d'une instance, gabarit de `connectorRequest`).
+> **Contrat http-rest (2026-12-04, TODO §158) :** six tools en mode conception : `list_connector_operations`,
+> `describe_connector_operation` (gabarit de `connectorRequest`), `get_connector_contract`, `list_connector_contract_revisions`,
+> `define_connector_contract` (`dryRun`) et `import_openapi_contract` (aperçu par défaut). Écriture par `API_SERVICE`, comme les instances.
 
 > **Extension (2026-09-06, feature `extension-mcp-flux-metier`, TODO §56) :** 7 nouveaux tools
 > livrés pour couvrir des mécanismes de configuration ajoutés après ce cadrage initial —

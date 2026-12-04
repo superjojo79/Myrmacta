@@ -253,7 +253,10 @@ Une instance `http-rest` peut porter un **contrat** : un catalogue d'opérations
   (`contractRequestMode`, défaut `ENFORCE`), réponse validée après (`contractResponseMode`, défaut `WARN`). Le résultat garde
   `{status, body}` et ajoute `contract: {operation, valid, violations[{side, path, rule}]}` (chemin et mot-clé, jamais la valeur).
 - **Déploiement** : l'opération doit exister dans le contrat actif de l'instance (référence composite `connectorOperations`).
-- **Conception** : outils MCP `list_connector_operations`, `describe_connector_operation`.
+- **Conception** : éditeur BPMN, `connectorOperation` est une liste tirée du contrat actif de l'instance choisie dans le bloc
+  (source `connectorOperations`, `GET /api/connectors/{id}/contract`), saisie libre en repli. MCP (mode conception) :
+  `list_connector_operations`, `describe_connector_operation`, `get_connector_contract`, `list_connector_contract_revisions`,
+  `define_connector_contract`, `import_openapi_contract` (aperçu par défaut) ; mêmes cas d'usage que l'API d'administration.
 
 Tests de référence : `ConnectorContractProcessIT` (vrai moteur), `ConnectorContractApiTest`, `OpenApiContractConverterTest` (documents hostiles).
 

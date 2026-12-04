@@ -336,6 +336,45 @@ class McpToolCallIntegrationTest {
     }
 
     @Test
+    void connectorContractTools_defineImportAndReadRevisions() throws Exception {
+        UUID instanceId = connectorInstanceRepository.save(new be.myrmacta.domain.connector.model.ConnectorInstanceData(
+                UUID.randomUUID(), TENANT, "MCP IT Contract RW " + UUID.randomUUID(), "http-rest", true,
+                java.util.Map.of())).id();
+        String contract = "{\"operations\":[{\"operationId\":\"ping\",\"method\":\"GET\",\"pathTemplate\":\"/ping\"}]}";
+
+        String dry = tool(10, "define_connector_contract", "{\"instanceId\":\"%s\",\"contract\":%s,\"dryRun\":true}".formatted(instanceId, contract));
+        assertThat(dry).as(dry).contains("\"isError\":false").contains("valid");
+        assertThat(tool(11, "get_connector_contract", "{\"instanceId\":\"%s\"}".formatted(instanceId))).contains("\"isError\":true");
+
+        String stored = tool(12, "define_connector_contract", "{\"instanceId\":\"%s\",\"contract\":%s}".formatted(instanceId, contract));
+        assertThat(stored).as(stored).contains("\"isError\":false").contains("sha256");
+        String typo = tool(13, "define_connector_contract", "{\"instanceId\":\"%s\",\"contract\":{\"operations\":[],\"oops\":1}}".formatted(instanceId));
+        assertThat(typo).contains("\"isError\":true");
+
+        String yaml = "openapi: 3.0.0\\npaths:\\n  /users:\\n    get:\\n      operationId: listUsers\\n      responses:\\n        '200': {description: ok}\\n";
+        String preview = tool(14, "import_openapi_contract", "{\"instanceId\":\"%s\",\"document\":\"%s\"}".formatted(instanceId, yaml));
+        assertThat(preview).as(preview).contains("\"isError\":false").contains("listUsers").contains("dryRun");
+        assertThat(tool(15, "list_connector_contract_revisions", "{\"instanceId\":\"%s\"}".formatted(instanceId)))
+                .doesNotContain("listUsers").contains("revisions");
+
+        String applied = tool(16, "import_openapi_contract", "{\"instanceId\":\"%s\",\"document\":\"%s\",\"dryRun\":false}".formatted(instanceId, yaml));
+        assertThat(applied).as(applied).contains("\"isError\":false").contains("sha256");
+        String hostile = yaml.replace("'200': {description: ok}", "'200': {content: {application/json: {schema: {$ref: 'http://169.254.169.254/x'}}}}");
+        String refused = tool(17, "import_openapi_contract", "{\"instanceId\":\"%s\",\"document\":\"%s\",\"dryRun\":false}".formatted(instanceId, hostile));
+        assertThat(refused).contains("\"isError\":true").doesNotContain("169.254");
+
+        String active = tool(18, "get_connector_contract", "{\"instanceId\":\"%s\"}".formatted(instanceId));
+        assertThat(active).contains("listUsers");
+        String first = tool(19, "get_connector_contract", "{\"instanceId\":\"%s\",\"revision\":1}".formatted(instanceId));
+        assertThat(first).contains("ping");
+    }
+
+    private String tool(int id, String name, String arguments) throws Exception {
+        return callMcp(sessionId, TENANT, "API_SERVICE", id, "tools/call",
+                "{\"name\": \"%s\", \"arguments\": %s}".formatted(name, arguments)).getResponse().getContentAsString();
+    }
+
+    @Test
     void listConnectorDefinitions_returns200() throws Exception {
         MvcResult call = callMcp(sessionId, TENANT, "API_SERVICE", 2, "tools/call", """
                 {"name": "list_connector_definitions", "arguments": {}}

@@ -16,7 +16,7 @@ import java.util.Set;
 public final class BuildingBlockCatalog {
 
     /** Incrémenté à chaque changement de contenu du catalogue (contrat MCP / client). */
-    public static final int VERSION = 11;
+    public static final int VERSION = 12;
 
     public static final Set<String> VALUE_SOURCES = Set.of(
             "documentTemplates", "notificationTemplates", "connectorInstances", "notificationWebhooks", "dossierTypes",
@@ -50,7 +50,7 @@ public final class BuildingBlockCatalog {
                                     + "connectorInput ; connecteur obligatoire. dossier.fields et variables sont modifiables "
                                     + "par les utilisateurs : ne pas en tirer la cible d'un PUT ou d'un DELETE (facultatif)."),
                     // TODO §158 (D-CONTRACT-EXECUTION) — opération déclarée au contrat de l'instance (méthode et chemin du contrat).
-                    text("connectorOperation", "Opération du contrat", 64,
+                    operation("connectorOperation", "Opération du contrat", 64,
                             "Identifiant d'une opération du contrat de l'instance (letters, digits, _). La méthode et le chemin "
                                     + "viennent du contrat ; « Requête » ne produit alors que {'pathParams', 'query', 'headers', "
                                     + "'body'}. La requête est validée avant l'envoi, la réponse après (connectorResult.contract). "
@@ -301,6 +301,12 @@ public final class BuildingBlockCatalog {
     private static BlockParameter text(String name, String label, int maxLength, String help, boolean required) {
         return new BlockParameter(name, label, ParameterType.TEXT, ParameterBinding.ATTRIBUTE, required, null,
                 List.of(), maxLength, null, null, help);
+    }
+
+    /** Texte (littéral) que l'éditeur propose en liste d'après le contrat de l'instance choisie (TODO §158, D-CONTRACT-EDITOR-PICKER). */
+    private static BlockParameter operation(String name, String label, int maxLength, String help) {
+        return new BlockParameter(name, label, ParameterType.TEXT, ParameterBinding.ATTRIBUTE, false,
+                BlockAttributeRules.CONNECTOR_OPERATIONS, List.of(), maxLength, null, null, help);
     }
 
     private static BlockParameter reference(

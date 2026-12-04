@@ -20,7 +20,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Contrat d'une instance {@code http-rest} (TODO §158, D-CONTRACT-OPERATIONS). Écriture : {@code TENANT_ADMIN} ; lecture :
+ * Contrat d'une instance {@code http-rest} (TODO §158, D-CONTRACT-OPERATIONS). Écriture : {@code TENANT_ADMIN} ou {@code API_SERVICE} (outils MCP, comme les instances) ; lecture :
  * {@code TENANT_ADMIN}, {@code WORKFLOW_ADMIN} ou {@code API_SERVICE} (outils MCP de conception). Une révision est validée par {@link ContractRules} puis par le
  * {@link JsonSchemaChecker} avant d'être ajoutée ; la précédente reste lisible.
  */
@@ -50,7 +50,7 @@ public final class ManageConnectorContractUseCaseImpl implements ManageConnector
 
     @Override
     public ConnectorContract replace(UUID instanceId, String tenantId, ContractDraft draft, AccessContext.User actor) {
-        guard.requireTenantAdmin(actor);
+        guard.requireTenantAdminOrApiService(actor);
         instance(instanceId, tenantId);
         check(draft);
         return contracts.appendRevision(
@@ -59,7 +59,7 @@ public final class ManageConnectorContractUseCaseImpl implements ManageConnector
 
     @Override
     public void validate(UUID instanceId, String tenantId, ContractDraft draft, AccessContext.User actor) {
-        guard.requireTenantAdmin(actor);
+        guard.requireTenantAdminOrApiService(actor);
         instance(instanceId, tenantId);
         check(draft);
     }

@@ -54,6 +54,10 @@ public final class McpToolModes {
             // TODO §158 : contrat http-rest en lecture
             Map.entry("list_connector_operations", Mode.DESIGN),
             Map.entry("describe_connector_operation", Mode.DESIGN),
+            Map.entry("get_connector_contract", Mode.DESIGN),
+            Map.entry("list_connector_contract_revisions", Mode.DESIGN),
+            Map.entry("define_connector_contract", Mode.DESIGN),
+            Map.entry("import_openapi_contract", Mode.DESIGN),
             // les deux : catalogues et configuration en lecture, sans donnée de dossier
             Map.entry("list_dossier_types", Mode.BOTH),
             Map.entry("get_dossier_type", Mode.BOTH),

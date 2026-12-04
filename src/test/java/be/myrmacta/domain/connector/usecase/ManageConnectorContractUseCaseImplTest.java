@@ -99,6 +99,17 @@ class ManageConnectorContractUseCaseImplTest {
     }
 
     @Test
+    void theMcpServiceAccountReadsAndWritesLikeForConnectorInstances() {
+        AccessContext.User service = new AccessContext.User("agent", Set.of("API_SERVICE"));
+        ContractDraft draft = ContractRulesTest.valid();
+        when(contracts.history(TENANT, instanceId)).thenReturn(java.util.List.of());
+
+        assertThat(useCase.history(instanceId, TENANT, service)).isEmpty();
+        org.assertj.core.api.Assertions.assertThatCode(() -> useCase.validate(instanceId, TENANT, draft, service))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void get_withoutContract_isNotFound() {
         when(contracts.findActive(TENANT, instanceId)).thenReturn(Optional.empty());
         when(contracts.findRevision(TENANT, instanceId, 3)).thenReturn(Optional.empty());

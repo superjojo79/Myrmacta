@@ -1028,7 +1028,11 @@ l'opération au lieu d'écrire la méthode et le chemin :
 - `connectorRequest` ne produit que `pathParams`, `query`, `headers` et `body` ; `method`, `path` et `url` sont refusés.
 - La requête invalide **ne part pas** (échec explicite, sans valeur dans le message) ; une réponse hors contrat est signalée dans
   `connectorResult.contract` (`valid`, `violations` avec chemin et mot-clé) sans faire échouer l'activité.
-- Pour écrire `connectorRequest`, l'assistant MCP lit `list_connector_operations` puis `describe_connector_operation` (gabarit des champs obligatoires).
+- Dans l'éditeur, choisissez d'abord le connecteur : le champ « Opération du contrat » devient une liste (identifiant, méthode, chemin).
+  Sans contrat, la saisie reste libre et l'opération est vérifiée au déploiement.
+- Pour écrire `connectorRequest`, l'assistant MCP lit `list_connector_operations` puis `describe_connector_operation` (gabarit des champs
+  obligatoires). Il peut aussi poser le contrat (`define_connector_contract`) ou l'importer d'un document OpenAPI
+  (`import_openapi_contract`, aperçu par défaut).
 
 ### Orchestration technique : plusieurs applications et des validations humaines
 

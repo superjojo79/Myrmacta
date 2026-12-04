@@ -67,6 +67,9 @@ class McpToolCallIntegrationTest {
     @Autowired
     private be.myrmacta.domain.workflow.port.in.ManageDraftsUseCase manageDraftsUseCase;
 
+    @Autowired
+    private be.myrmacta.domain.connector.port.out.ConnectorContractRepository contractRepository;
+
     private String sessionId;
 
     @BeforeEach
@@ -296,6 +299,40 @@ class McpToolCallIntegrationTest {
 
         String body = call.getResponse().getContentAsString();
         assertThat(body).as("body: %s", body).contains("\\\"size\\\":20");
+    }
+
+    @Test
+    void connectorOperationTools_listAndDescribeTheActiveContract() throws Exception {
+        UUID instanceId = connectorInstanceRepository.save(new be.myrmacta.domain.connector.model.ConnectorInstanceData(
+                UUID.randomUUID(), TENANT, "MCP IT Contract " + UUID.randomUUID(), "http-rest", true,
+                java.util.Map.of())).id();
+        var op = new be.myrmacta.domain.connector.contract.ConnectorOperation(
+                "createUser", "POST", "/users", "Create a user", null, null, null,
+                new be.myrmacta.domain.connector.contract.ConnectorOperation.BodySpec("application/json",
+                        java.util.Map.of("type", "object",
+                                "properties", java.util.Map.of("name", java.util.Map.of("type", "string"),
+                                        "note", java.util.Map.of("type", "string")),
+                                "required", java.util.List.of("name"))),
+                java.util.Map.of());
+        var draft = new be.myrmacta.domain.connector.contract.ContractDraft(java.util.Map.of(), java.util.List.of(op));
+        contractRepository.appendRevision(TENANT, instanceId, draft,
+                be.myrmacta.domain.connector.contract.ContractDigest.of(draft), java.time.Instant.now(), "test");
+
+        String list = callMcp(sessionId, TENANT, "API_SERVICE", 2, "tools/call", """
+                {"name": "list_connector_operations", "arguments": {"instanceId": "%s"}}
+                """.formatted(instanceId)).getResponse().getContentAsString();
+        assertThat(list).as(list).contains("\"isError\":false").contains("createUser").contains("/users");
+
+        String describe = callMcp(sessionId, TENANT, "API_SERVICE", 3, "tools/call", """
+                {"name": "describe_connector_operation", "arguments": {"instanceId": "%s", "operationId": "createUser"}}
+                """.formatted(instanceId)).getResponse().getContentAsString();
+        assertThat(describe).as(describe).contains("\"isError\":false").contains("connectorRequestSkeleton")
+                .contains("body").contains("name").doesNotContain("\\\"note\\\":\\\"\\\"");
+
+        String unknown = callMcp(sessionId, TENANT, "API_SERVICE", 4, "tools/call", """
+                {"name": "describe_connector_operation", "arguments": {"instanceId": "%s", "operationId": "nope"}}
+                """.formatted(instanceId)).getResponse().getContentAsString();
+        assertThat(unknown).contains("\"isError\":true");
     }
 
     @Test

@@ -21,7 +21,7 @@ import java.util.UUID;
 
 /**
  * Contrat d'une instance {@code http-rest} (TODO §158, D-CONTRACT-OPERATIONS). Écriture : {@code TENANT_ADMIN} ; lecture :
- * {@code TENANT_ADMIN} ou {@code WORKFLOW_ADMIN}. Une révision est validée par {@link ContractRules} puis par le
+ * {@code TENANT_ADMIN}, {@code WORKFLOW_ADMIN} ou {@code API_SERVICE} (outils MCP de conception). Une révision est validée par {@link ContractRules} puis par le
  * {@link JsonSchemaChecker} avant d'être ajoutée ; la précédente reste lisible.
  */
 public final class ManageConnectorContractUseCaseImpl implements ManageConnectorContractUseCase {
@@ -66,14 +66,14 @@ public final class ManageConnectorContractUseCaseImpl implements ManageConnector
 
     @Override
     public ConnectorContract get(UUID instanceId, String tenantId, AccessContext.User actor) {
-        guard.requireTenantOrWorkflowAdmin(actor);
+        guard.requireTenantOrWorkflowAdminOrApiService(actor);
         instance(instanceId, tenantId);
         return contracts.findActive(tenantId, instanceId).orElseThrow(() -> new ConnectorContractNotFoundException(instanceId));
     }
 
     @Override
     public ConnectorContract getRevision(UUID instanceId, String tenantId, int revision, AccessContext.User actor) {
-        guard.requireTenantOrWorkflowAdmin(actor);
+        guard.requireTenantOrWorkflowAdminOrApiService(actor);
         instance(instanceId, tenantId);
         return contracts.findRevision(tenantId, instanceId, revision)
                 .orElseThrow(() -> new ConnectorContractNotFoundException(instanceId, revision));
@@ -81,7 +81,7 @@ public final class ManageConnectorContractUseCaseImpl implements ManageConnector
 
     @Override
     public List<ConnectorContract> history(UUID instanceId, String tenantId, AccessContext.User actor) {
-        guard.requireTenantOrWorkflowAdmin(actor);
+        guard.requireTenantOrWorkflowAdminOrApiService(actor);
         instance(instanceId, tenantId);
         return contracts.history(tenantId, instanceId);
     }

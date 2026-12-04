@@ -44,6 +44,8 @@ class McpEndpointApiTest {
             "query_sla_summary",
             "search_dossiers",
             "list_connector_definitions",
+            "list_connector_operations",
+            "describe_connector_operation",
             "list_connector_instances",
             "get_connector_instance",
             "define_connector_instance",

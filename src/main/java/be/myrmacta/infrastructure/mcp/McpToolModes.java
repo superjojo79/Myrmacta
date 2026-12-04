@@ -51,6 +51,9 @@ public final class McpToolModes {
             Map.entry("evaluate_expression", Mode.DESIGN),
             Map.entry("list_bpmn_building_blocks", Mode.DESIGN),
             Map.entry("list_connector_definitions", Mode.DESIGN),
+            // TODO §158 : contrat http-rest en lecture
+            Map.entry("list_connector_operations", Mode.DESIGN),
+            Map.entry("describe_connector_operation", Mode.DESIGN),
             // les deux : catalogues et configuration en lecture, sans donnée de dossier
             Map.entry("list_dossier_types", Mode.BOTH),
             Map.entry("get_dossier_type", Mode.BOTH),

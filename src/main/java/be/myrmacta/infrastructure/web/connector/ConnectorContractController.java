@@ -3,9 +3,12 @@ package be.myrmacta.infrastructure.web.connector;
 import be.myrmacta.domain.connector.contract.ConnectorContract;
 import be.myrmacta.domain.connector.contract.ContractDraft;
 import be.myrmacta.domain.connector.model.ConnectorValidationException;
+import be.myrmacta.domain.connector.contract.OpenApiImportResult;
+import be.myrmacta.domain.connector.port.in.ImportOpenApiContractUseCase;
 import be.myrmacta.domain.connector.port.in.ManageConnectorContractUseCase;
 import be.myrmacta.infrastructure.config.TenantProperties;
 import be.myrmacta.infrastructure.web.dossier.AccessContextFactory;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -14,6 +17,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -40,16 +44,19 @@ public class ConnectorContractController {
 
     private final TenantProperties tenantProperties;
     private final ManageConnectorContractUseCase useCase;
+    private final ImportOpenApiContractUseCase importUseCase;
     private final AccessContextFactory accessContextFactory;
     private final ObjectReader strictReader;
 
     public ConnectorContractController(
             TenantProperties tenantProperties,
             ManageConnectorContractUseCase useCase,
+            ImportOpenApiContractUseCase importUseCase,
             AccessContextFactory accessContextFactory,
             ObjectMapper mapper) {
         this.tenantProperties = tenantProperties;
         this.useCase = useCase;
+        this.importUseCase = importUseCase;
         this.accessContextFactory = accessContextFactory;
         this.strictReader = mapper.readerFor(ContractDraft.class).with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
     }
@@ -79,6 +86,32 @@ public class ConnectorContractController {
             return Map.of("valid", true, "operations", draft.operations().size());
         }
         return ContractResponse.from(useCase.replace(id, tenantProperties.id(), draft, actor));
+    }
+
+    /**
+     * Importe un document OpenAPI 3.0/3.1 (JSON ou YAML, corps brut) : le contrat qui en est tiré est figé dans une nouvelle
+     * révision. Avec {@code dryRun=true} (défaut), aperçu et rapport seulement : rien n'est enregistré. Le document n'est
+     * jamais conservé, et aucune ressource externe n'est lue.
+     */
+    @PostMapping(path = "/import", consumes = MediaType.ALL_VALUE)
+    @PreAuthorize("hasRole('TENANT_ADMIN')")
+    public ImportResponse importOpenApi(
+            @PathVariable UUID id,
+            @RequestParam(defaultValue = "true") boolean dryRun,
+            @RequestParam(required = false) String tag,
+            @RequestParam(name = "operationId", required = false) List<String> operationIds,
+            @RequestBody byte[] body,
+            Authentication authentication) {
+        if (body.length > MAX_BODY_BYTES) {
+            throw new ConnectorValidationException("openapi: body exceeds " + MAX_BODY_BYTES + " bytes");
+        }
+        var actor = accessContextFactory.user(authentication);
+        var ids = operationIds == null ? java.util.Set.<String>of() : new LinkedHashSet<>(operationIds);
+        if (dryRun) {
+            return ImportResponse.of(importUseCase.preview(id, tenantProperties.id(), body, tag, ids, actor), null, true);
+        }
+        var applied = importUseCase.apply(id, tenantProperties.id(), body, tag, ids, actor);
+        return ImportResponse.of(applied.result(), applied.contract(), false);
     }
 
     @GetMapping("/revisions")
@@ -129,6 +162,36 @@ public class ConnectorContractController {
                     contract.operations());
         }
     }
+
+    /** Aperçu ou résultat d'un import : opérations reprises, écartées, avertissements. */
+    public record ImportResponse(
+            boolean dryRun,
+            Integer revision,
+            String sha256,
+            List<OperationSummary> operations,
+            List<OpenApiImportResult.SkippedOperation> skipped,
+            List<String> warnings,
+            int ignoredServers,
+            int ignoredSecuritySchemes,
+            int schemas) {
+
+        static ImportResponse of(OpenApiImportResult result, ConnectorContract stored, boolean dryRun) {
+            return new ImportResponse(
+                    dryRun,
+                    stored == null ? null : stored.revision(),
+                    stored == null ? null : stored.sha256(),
+                    result.draft().operations().stream()
+                            .map(op -> new OperationSummary(op.operationId(), op.method(), op.pathTemplate(), op.summary()))
+                            .toList(),
+                    result.skipped(),
+                    result.warnings(),
+                    result.ignoredServers(),
+                    result.ignoredSecuritySchemes(),
+                    result.draft().schemas().size());
+        }
+    }
+
+    public record OperationSummary(String operationId, String method, String pathTemplate, String summary) {}
 
     /** Ligne du journal des révisions. */
     public record RevisionSummary(

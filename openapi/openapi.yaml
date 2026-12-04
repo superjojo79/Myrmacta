@@ -2521,6 +2521,50 @@ paths:
               schema:
                 type: object
                 additionalProperties: {}
+  /api/connectors/{id}/contract/import:
+    post:
+      tags:
+      - connector-contract-controller
+      operationId: importOpenApi
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: dryRun
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: true
+      - name: tag
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: operationId
+        in: query
+        required: false
+        schema:
+          type: array
+          items:
+            type: string
+      requestBody:
+        content:
+          '*/*':
+            schema:
+              type: string
+              format: byte
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ImportResponse"
   /api/callbacks/{instanceId}:
     post:
       tags:
@@ -5935,6 +5979,57 @@ components:
           type: object
           additionalProperties:
             type: boolean
+    ImportResponse:
+      type: object
+      properties:
+        dryRun:
+          type: boolean
+        revision:
+          type: integer
+          format: int32
+        sha256:
+          type: string
+        operations:
+          type: array
+          items:
+            $ref: "#/components/schemas/OperationSummary"
+        skipped:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkippedOperation"
+        warnings:
+          type: array
+          items:
+            type: string
+        ignoredServers:
+          type: integer
+          format: int32
+        ignoredSecuritySchemes:
+          type: integer
+          format: int32
+        schemas:
+          type: integer
+          format: int32
+    OperationSummary:
+      type: object
+      properties:
+        operationId:
+          type: string
+        method:
+          type: string
+        pathTemplate:
+          type: string
+        summary:
+          type: string
+    SkippedOperation:
+      type: object
+      properties:
+        method:
+          type: string
+        path:
+          type: string
+        reason:
+          type: string
     MessageRequest:
       type: object
       properties:

@@ -204,6 +204,83 @@ class ConnectorContractApiTest {
                 .andExpect(content().string(not(containsString("plain-secret-0123456789"))));
     }
 
+    private static final String OPENAPI = """
+            openapi: 3.0.3
+            servers: [{url: "http://169.254.169.254"}]
+            paths:
+              /users/{id}:
+                get:
+                  operationId: getUser
+                  tags: [users]
+                  parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+                  responses:
+                    "200":
+                      content:
+                        application/json:
+                          schema: {$ref: '#/components/schemas/User'}
+              /legacy:
+                get:
+                  operationId: legacy
+                  responses:
+                    "200": {description: xml only}
+            components:
+              schemas:
+                User: {type: object, required: [id], properties: {id: {type: string}}}
+            """;
+
+    @Test
+    void openApiImport_previewStoresNothing_thenApplyFreezesARevision() throws Exception {
+        String id = createInstance("http-rest", "contract-h-" + UUID.randomUUID());
+
+        mockMvc.perform(post("/api/connectors/{id}/contract/import", id)
+                        .with(user("admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType("application/yaml")
+                        .content(OPENAPI))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dryRun").value(true))
+                .andExpect(jsonPath("$.operations", hasSize(2)))
+                .andExpect(jsonPath("$.ignoredServers").value(1))
+                .andExpect(jsonPath("$.schemas").value(1));
+        mockMvc.perform(get("/api/connectors/{id}/contract", id).with(user("admin", "TENANT_ADMIN")))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(post("/api/connectors/{id}/contract/import?dryRun=false&tag=users", id)
+                        .with(user("admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType("application/yaml")
+                        .content(OPENAPI))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dryRun").value(false))
+                .andExpect(jsonPath("$.revision").value(1))
+                .andExpect(jsonPath("$.operations", hasSize(1)))
+                .andExpect(content().string(not(containsString("169.254"))));
+        mockMvc.perform(get("/api/connectors/{id}/contract", id).with(user("flow", "WORKFLOW_ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.operations[0].operationId").value("getUser"))
+                .andExpect(jsonPath("$.operations[0].responses.200.schema.$ref").value("#/schemas/User"))
+                .andExpect(content().string(not(containsString("169.254"))));
+    }
+
+    @Test
+    void openApiImport_isRestrictedAndRefusesHostileDocuments() throws Exception {
+        String id = createInstance("http-rest", "contract-i-" + UUID.randomUUID());
+        String remote = OPENAPI.replace("#/components/schemas/User", "http://169.254.169.254/x.json#/User");
+
+        mockMvc.perform(post("/api/connectors/{id}/contract/import", id)
+                        .with(user("flow", "WORKFLOW_ADMIN")).with(csrf()).content(OPENAPI))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/connectors/{id}/contract/import", id)
+                        .with(user("admin", "TENANT_ADMIN")).content(OPENAPI))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/connectors/{id}/contract/import?dryRun=false", id)
+                        .with(user("admin", "TENANT_ADMIN")).with(csrf()).content(remote))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(not(containsString("169.254"))));
+        mockMvc.perform(get("/api/connectors/{id}/contract", id).with(user("admin", "TENANT_ADMIN")))
+                .andExpect(status().isNotFound());
+    }
+
     private void assertRefused(String id, String body, String message) throws Exception {
         mockMvc.perform(put("/api/connectors/{id}/contract", id)
                         .with(user("admin", "TENANT_ADMIN"))

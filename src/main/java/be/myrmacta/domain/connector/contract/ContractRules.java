@@ -60,6 +60,27 @@ public final class ContractRules {
 
     private ContractRules() {}
 
+    /** Vrai si le motif serait accepté dans un contrat (aide à l'import : on écarte plutôt que de tout refuser). */
+    public static boolean acceptablePattern(String pattern) {
+        try {
+            pattern(pattern, "pattern");
+            return true;
+        } catch (ConnectorValidationException e) {
+            return false;
+        }
+    }
+
+    /** Vrai si le format fait partie de ceux que le contrat connaît. */
+    public static boolean knownFormat(String format) {
+        return FORMATS.contains(format);
+    }
+
+    /** Vrai si l'en-tête est géré par la plateforme et ne peut pas figurer dans un contrat. */
+    public static boolean platformHeader(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return FORBIDDEN_HEADERS.contains(lower) || lower.startsWith("proxy-");
+    }
+
     public static void validate(ContractDraft draft) {
         if (draft.operations().isEmpty()) {
             throw fail("operations", "at least one operation is required");

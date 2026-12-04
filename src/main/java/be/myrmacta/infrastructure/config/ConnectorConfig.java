@@ -92,6 +92,13 @@ public class ConnectorConfig {
     }
 
     @Bean
+    be.myrmacta.domain.connector.port.in.ImportOpenApiContractUseCase importOpenApiContractUseCase(
+            be.myrmacta.domain.connector.port.out.OpenApiContractReader reader,
+            ManageConnectorContractUseCase manageUseCase) {
+        return new be.myrmacta.domain.connector.usecase.ImportOpenApiContractUseCaseImpl(reader, manageUseCase);
+    }
+
+    @Bean
     ExecuteContractOperationUseCase executeContractOperationUseCase(
             ConnectorInstanceRepository instances,
             ConnectorContractRepository contracts,

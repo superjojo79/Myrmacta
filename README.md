@@ -216,7 +216,7 @@ flowchart TB
 | Auth server       | Keycloak 26.7.x                 | Self-hosted, OIDC/OAuth2, LDAP                  |
 | Build             | Maven mono-module + ArchUnit    | Règle domaine vérifiée en CI                    |
 
-Versions figées dans [`pom.xml`](pom.xml) : Java 25, Spring Boot 4.2.0, Flowable 8.0.0, Flying Saucer 10.7.0, jsoup 1.24.1. Le fichier [`docker-compose.yml`](docker-compose.yml) de développement utilise PostgreSQL 17 et Keycloak 26.7.1. Le frontend déclare Vue 3.5 et Vite 8 ([`frontend/package.json`](frontend/package.json)).
+Versions figées dans [`pom.xml`](pom.xml) : Java 25, Spring Boot 4.2.0, Flowable 8.0.0, Flying Saucer 10.8.0, jsoup 1.24.1. Le fichier [`docker-compose.yml`](docker-compose.yml) de développement utilise PostgreSQL 17 et Keycloak 26.7.1. Le frontend déclare Vue 3.5 et Vite 8 ([`frontend/package.json`](frontend/package.json)).
 
 ### Dépôt
 

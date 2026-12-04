@@ -98,32 +98,82 @@ préférée quand elles existent, et un fichier `references/` sinon, de sorte qu
 Coût : du code Java (capacités à activer, bornes de taille, tests de chaîne HTTP et sécurité, mode conception sans donnée de
 dossier) et la clôture de D-MCP-LC-RESOURCES. C'est un lot à part.
 
-## Questions ouvertes
+## Décisions de Benoit (2026-12-04)
 
-| Question | Options | Recommandation | Statut |
-|---|---|---|---|
-| Q1 Où vit une flavor ? | A. `flavors/` à la racine, les exemples migrent plus tard · B. `exemples/` + `flavor.yaml` partout · C. un dépôt par flavor | A | ouverte (Benoit) |
-| Q2 Où vivent les skills ? | A. `.project-skills/` (même pipeline de vendor) · B. répertoire distinct diffusable comme plugin dès maintenant | A | ouverte (Benoit) |
-| Q3 Resources et prompts MCP : dans cette PR ? | A. skills + flavor seulement, resources/prompts en lot suivant · B. tout dans cette PR · C. jamais | A | ouverte (Benoit) |
-| Q4 Format de packaging | réutiliser le bundle de promotion | — | hypothèse |
-| Q5 Numérotation du registre | §159 (le §158 est réservé à la PR #168) | — | hypothèse |
+| Question | Décision |
+|---|---|
+| Q1 Où vit une flavor ? | **`flavors/` à la racine** ; les exemples actuels migrent progressivement |
+| Q2 Où vivent les skills ? | **Répertoire distinct, plugin** (`plugins/myrmacta-design/`), utilisé aussi dans ce dépôt (le script de vendor le recopie) ; sans aucune convention de développement de la plateforme |
+| Q3 Resources et prompts MCP | **Dans cette PR** (Java : 4 resources, 3 prompts, tests de chaîne HTTP et sécurité ; clôt D-MCP-LC-RESOURCES) |
+| Utilisateurs | **Intégrateurs d'abord**, mais une flavor fournie est un **MVP utilisable** dans son domaine |
+| Composition | **Une flavor peut en inclure une autre** : dépendances déclarées dans le manifeste |
+| Format de packaging | Bundle de promotion (hypothèse Q4) · numérotation §159 (hypothèse Q5) |
+
+## Compléments de cadrage (revue du 2026-12-04)
+
+**C1 — Paramétrage par environnement.** Vérifié dans `EnvironmentParameters` (§83, §117) : le format 2 remplace `{{nom}}` dans la
+**configuration des connecteurs** (toutes les valeurs texte) et dans le **groupe d'identité d'un groupe d'utilisateurs**, rien d'autre.
+Un paramètre absent bloque l'artefact. Les BPMN, DMN, templates, gabarits de notification, types de dossier et le calendrier ne sont
+**pas** paramétrables. Conséquence : une valeur propre à un environnement (URL, adresse e-mail technique, groupe d'identité, identifiant
+externe) ne peut vivre que dans une instance de connecteur ou un groupe ; le BPMN les référence par clé. Le manifeste liste ces paramètres
+(`prerequisites.environment-parameters`) et le skill `myrmacta-flavor` impose la règle. Étendre le paramétrage aux autres artefacts =
+décision C1 ci-dessous.
+
+**C2 — Compatibilité et montée de version.**
+- Trois versions, sans les confondre : celle de la **flavor** (semver), le **format du bundle** (`bundle-format`, aujourd'hui 2), la
+  **version minimale de Myrmacta** (`requires.myrmacta`).
+- Le manifeste déclare `bundle-format` ; l'import refuse déjà un format inconnu et un artefact introduit par un format ultérieur
+  (`ConfigurationBundle`). Un changement de format de bundle est une rupture : la flavor passe en version majeure et est ré-exportée.
+- **Montée de version d'une flavor** = nouvel import à blanc sur l'instance : le plan dit CREATE, UPDATE, UNCHANGED ou CONFLICT par artefact
+  (spec 35). BPMN, DMN et templates arrivent en **brouillon** ; rien n'est jamais supprimé. Une personnalisation de l'intégrateur apparaît
+  en CONFLICT : c'est lui qui arbitre. Un `CHANGELOG.md` par flavor liste les artefacts modifiés et les étapes manuelles nouvelles.
+- Versions des dépendances entre flavors : intervalle semver ; deux flavors qui portent la même clé = conflit refusé à la composition.
+
+**C3 — Distribution du plugin et dérive.**
+- `plugins/myrmacta-design/` (`.claude-plugin/plugin.json`, `skills/<nom>/SKILL.md`, `references/`) et `.claude-plugin/marketplace.json` à la racine :
+  installation par `/plugin marketplace add superjojo79/Myrmacta` puis `/plugin install myrmacta-design@myrmacta`. Cursor et Claude Code, dans ce dépôt,
+  reçoivent les mêmes skills par `scripts/vendor-ai-devkit-skills.sh`.
+- Version du plugin = version de Myrmacta ciblée (même numéro majeur.mineur). Chaque `SKILL.md` porte une ligne **« Cible »** (version
+  de Myrmacta, serveur MCP). La **source de vérité de la référence reste le serveur** (resources) : un skill y renvoie plutôt que de la copier.
+- **Contrôle automatique de dérive** (test JUnit sur le dépôt) : tout outil MCP, resource ou prompt cité dans un skill existe dans le code
+  (`McpToolModes`, URI des resources) ; chaque skill a un nom, une description et une ligne « Cible » valides ; aucun skill ne cite une
+  convention de développement de la plateforme. Un outil renommé sans mise à jour d'un skill casse le build.
+
+**C4 — Validation des skills.** Trois niveaux :
+1. **Cohérence** (C3) : test JUnit, automatique à chaque build.
+2. **Déclenchement** : `plugins/myrmacta-design/evals/triggers.json`, des demandes types avec le skill attendu (et des demandes qui ne
+   doivent déclencher aucun skill). Rejouable avec l'outil d'évaluation de skills ; le jeu est versionné et la description de chaque skill
+   est ajustée tant qu'il n'est pas satisfait.
+3. **Production de bout en bout** : l'onboarding sert de flavor neuve. Un agent, avec les seuls skills et la spec métier d'origine (sans lire
+   `exemples/onboarding-collaborateur`), produit le bundle ; un test l'**importe à blanc** (plan sans BLOCKED ni CONFLICT) et le jeu de
+   démo traverse le parcours principal. L'écart avec l'exemple existant est relevé et alimente les skills. Critère MVP appliqué.
+Décision C4 ci-dessous pour le périmètre dans cette PR.
+
+**C5 — Ce qui n'est pas automatisable.** Groupes (membres), ACL, réglages du tenant, secrets et publication des brouillons ne se font qu'à
+l'écran (spec 35 §9 ; `publish_draft` refusé en production). Règles : le manifeste a une section `manual-steps` **obligatoire**, générée
+par le skill `myrmacta-design-organisation` et rangée en checklist ; aucun skill ne dit qu'il « configure » ces éléments, il les **liste**
+avec le chemin d'écran ; le jeu de recette signale ce qui reste à faire avant de pouvoir le jouer.
+
+**Décisions encore ouvertes pour Benoit :** C1 (étendre le paramétrage de l'import ?) et C4 (périmètre de la validation dans cette PR).
+Les autres points sont des hypothèses, confirmées à la lecture de ce document.
 
 ## Conception (à écrire après les décisions)
 
 - Faits vérifiés : `McpToolModes` classe chaque outil ; `ArtifactType` + `ConfigurationBundle` (format 2) ; `scripts/vendor-ai-devkit-skills.sh`
   copie tout le répertoire d'un skill (`cp -a`), donc `references/` suit ; `check-docs.sh skills` contrôle les copies.
-- Livrables de la PR (hypothèse Q1 = A, Q2 = A, Q3 = A) : les 9 skills, `flavors/README.md` et `flavors/flavor.schema.yaml` (modèle de
-  manifeste commenté), spec 50, point §159, mise à jour de `.project-skills/README.md` et d'`AGENTS.md` (« Où lire »).
+- Livrables de la PR : plugin `plugins/myrmacta-design/` (9 skills, marketplace, jeu de déclenchement), resources et prompts MCP, `flavors/README.md`
+  et modèle de manifeste, spec 50, point §159, mise à jour d'`AGENTS.md` (« Où lire ») et du script de vendor.
 - Validation des skills : un test de scénario sur la flavor existante la plus proche (Digital Mail Room) — l'agent doit retrouver
   par les skills les choix de l'exemple de référence — plus `scripts/check-docs.sh`.
-- Hors PR : migration de `exemples/` vers `flavors/` (touche `MailRoomExampleIT`, `scripts/demo*.sh`), importeur de flavor, MCP resources/prompts.
+- Hors PR : migration complète de `exemples/` vers `flavors/` (touche `MailRoomExampleIT`, `scripts/demo*.sh`), importeur de flavor (contrôle des prérequis et dépendances avant import).
 
 ## Lots
 
 | Lot | Contenu | Statut | PR |
 |---|---|---|---|
 | 0 | Cadrage (ce document) | en cours | — |
-| 1 | Skills `myrmacta-mcp` et `myrmacta-design-*` | à faire | — |
+| 1 | Resources et prompts MCP (Java, tests) | code écrit, tests en cours | — |
+| 1b | Plugin : 9 skills, marketplace, vendor | en cours | — |
 | 2 | Skill `myrmacta-flavor`, `flavors/README.md`, modèle de manifeste, spec 50, §159 | à faire | — |
 
-Prochaine action : décisions Q1 à Q3 de Benoit.
+Prochaine action : décisions C1 et C4 de Benoit, puis terminer les skills (`myrmacta-flavor`), le test de cohérence et le manifeste.

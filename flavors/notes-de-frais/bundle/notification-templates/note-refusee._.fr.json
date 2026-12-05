@@ -1,0 +1,9 @@
+{
+  "templateKey": "note-refusee",
+  "variantKey": "",
+  "locale": "fr",
+  "label": "note-refusee (fr)",
+  "subject": "Votre note de frais [[${dossier.reference}]] est refusée",
+  "textBody": "Bonjour [[${dossier.fields.employeNom}]],\n\nVotre note de frais « [[${dossier.fields.motif}]] » de [[${dossier.fields.montant}]] EUR n'a pas été approuvée. Contactez votre manager pour plus de détails.\n\nCeci est un message automatique.",
+  "htmlBody": ""
+}

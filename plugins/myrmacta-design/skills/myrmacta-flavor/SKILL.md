@@ -9,7 +9,7 @@ Cible : Myrmacta 0.1.x, serveur MCP `myrmacta` 0.1.x (tools, resources et prompt
 
 Une **flavor** est une solution métier de Myrmacta, autoportante, versionnée et rejouable. Elle s'adresse d'abord à un **intégrateur** qui la
 modifie, mais doit être un **MVP utilisable** dans son domaine : le parcours principal tourne de bout en bout.
-Référence de format : resource MCP `myrmacta://reference/flavor-manifest` et `references/bundle-files.md` (forme exacte de chaque fichier du bundle,
+Référence de format : resource MCP `myrmacta://reference/flavor-manifest` et `references/bundle-files.md` ou resource `myrmacta://reference/bundle-files` (forme exacte de chaque fichier du bundle,
 à lire **avant** d'écrire le premier artefact). Prompt MCP d'entrée : `design_flavor`.
 
 ## Dossier d'une flavor : `flavors/<id>/`
@@ -42,7 +42,9 @@ Référence de format : resource MCP `myrmacta://reference/flavor-manifest` et `
    en checklist avec le chemin d'écran ; ne jamais écrire qu'ils sont « configurés ».
 7. **Valider** (sans instance : relire chaque fichier contre `references/bundle-files.md` et vérifier que les XML sont bien formés ; avec une instance :)  `deploy_workflow`, `deploy_decision_table` et `define_*` en `dryRun`, puis `import_configuration` **à blanc** sur le bundle :
    aucun artefact BLOCKED ni CONFLICT. Un BPMN qui référence un connecteur ou un template que l'import crée est BLOCKED au premier passage : relancer l'import
-   une seconde fois. Corriger jusqu'au plan propre.
+   une seconde fois. Un BPMN qui référence une **DMN** est BLOCKED tant que la DMN est un brouillon : la publier entre les deux passes.
+   Corriger jusqu'au plan propre ; un artefact BLOCKED qui n'est pas l'un de ces cas est une erreur, pas une étape manuelle. Limites à connaître avant
+   d'écrire : table en fin de `myrmacta-design-bpmn/references/bpmn-patterns.md` (par exemple `notificationLocale` : 20 caractères).
 8. **Recetter** : écrire `demo/recipe.md` : un dossier d'exemple traverse le parcours principal, avec le résultat attendu à chaque étape et
    ce qui doit être fait à la main avant de pouvoir le jouer. Une flavor `maturity: mvp` n'est livrée que si cette recette passe.
 9. **Versionner** : version sémantique ; `bundle-format` = format du bundle exporté par l'instance ; `CHANGELOG.md` liste les artefacts modifiés

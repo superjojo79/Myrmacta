@@ -1,0 +1,38 @@
+id: notes-de-frais
+name: Notes de frais
+version: 0.1.0
+bundle-format: 3
+maturity: example   # devient mvp quand demo/recipe.md a été jouée de bout en bout (FlavorExpenseReportIT puis simulateur comptabilité)
+sector: finance
+languages: [fr, en]
+requires:
+  myrmacta: ">=0.1.0"
+  flavors: []
+provides:
+  dossier-types: [NOTE_FRAIS]
+  bpmn: [noteFrais]
+  dmn: [baremeNoteFrais]
+  workflow-configs: [noteFrais]
+  task-question-schemas: [decisionNote]
+  notification-templates: [note-approuvee, note-refusee, rappel-manager]
+  connectors: [COMPTA]
+  user-groups: [MANAGER, DIRECTION_FINANCIERE]
+  calendar: [tenant]
+prerequisites:
+  identity-groups: [MANAGER, DIRECTION_FINANCIERE]
+  connectors:
+    - {key: COMPTA, type: http-rest, secrets: [authHeaderValue]}
+  environment-parameters:
+    - COMPTA_BASE_URL
+    - IDP_GROUPE_MANAGER
+    - IDP_GROUPE_DIRECTION_FINANCIERE
+manual-steps:
+  - "Admin → Groupes : vérifier MANAGER et DIRECTION_FINANCIERE (idpGroup issus de IDP_GROUPE_*) et y ajouter leurs membres"
+  - "Admin → Connecteurs → COMPTA : saisir authHeaderValue (et, si l'écran l'exige, le nom de l'en-tête d'API)"
+  - "Admin → Connecteurs → COMPTA → Opérations : créer le contrat de POST /expenses (corps : reference, employe, montant, motif ; chemin et corps à confirmer avec l'application)"
+  - "Admin → Calendrier : vérifier le fuseau et saisir les jours fériés du tenant (le calendrier du bundle n'en contient aucun)"
+  - "Admin → Brouillons à publier : publier la table baremeNoteFrais, relancer l'import, puis publier le process noteFrais"
+  - "Admin → Gabarits de notification : activer les 6 gabarits (3 messages, FR et EN)"
+  - "Admin → Types de dossier → NOTE_FRAIS : régler les ACL (employés créent et voient les leurs, MANAGER et DIRECTION_FINANCIERE voient), rétention et SLA"
+  - "Les managers sont ciblés par le groupe MANAGER : réaffecter la tâche au manager nommé dans la note si besoin (E-mail du manager sert aux rappels)"
+recipe: demo/recipe.md

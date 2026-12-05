@@ -7,8 +7,14 @@ Cible : Myrmacta 0.1.x, serveur MCP `myrmacta` 0.1.x (tools, resources et prompt
 
 # Concevoir un process BPMN
 
+Sans accès au dépôt : les guides sont des resources MCP (`myrmacta://reference/bpmn-patterns`, `myrmacta://guide/bpmn-conception` pour le guide complet).
 Référence : la resource MCP `myrmacta://catalog/bpmn-building-blocks` (catalogue de la palette, identique à celui de l'éditeur) et
-`references/bpmn-patterns.md` (briques usuelles avec leur XML exact, structure d'erreur, pièges). Lire ce dernier avant d'écrire un BPMN.
+`references/bpmn-patterns.md` (briques usuelles avec leur XML exact, notifier, échéances et minuteurs, structure d'erreur, limites de validation, pièges). Lire ce dernier avant d'écrire un BPMN.
+
+## Principe directeur
+
+Le BPMN reste **le plus proche de la spec fournie** (mêmes étapes, même ordre, mêmes mots) avec **le moins d'activités possible** : ne pas modéliser ce que
+la plateforme fait seule (rappel et escalade d'échéance, participants notifiés, journal). Règles détaillées en tête de `references/bpmn-patterns.md`.
 
 ## Méthode
 
@@ -19,7 +25,8 @@ Référence : la resource MCP `myrmacta://catalog/bpmn-building-blocks` (catalog
    notifier, demander une signature, évaluer une expression, enregistrer des valeurs dans le dossier, rechercher des dossiers,
    calculer une échéance, créer un dossier enfant.
 3. **Tâches humaines** : `userTask` avec un formulaire (`flowable:formKey`) ou `user-question:<schemaKey>` pour un choix indépendant du
-   dossier ; l'assignation à un groupe se pose à l'exécution (skill `myrmacta-design-organisation`), jamais par une expression.
+   dossier ; `flowable:candidateGroups="CODE"` **littéral** pour viser un groupe (skill `myrmacta-design-organisation`), jamais une expression ; sans lui, la tâche
+   prend le groupe du lien de workflow ou se réassigne à l'exécution.
    Réponse d'un tiers sans compte : tâche externe via le portail.
 4. **Décisions** : 2 ou 3 branches simples → passerelle exclusive (condition UEL avec opérateur) ; plusieurs critères, ou règle qui change
    plus souvent que le process → table DMN (`serviceTask flowable:type="dmn"`, skill `myrmacta-design-dmn`) ; calcul → brique
@@ -38,7 +45,11 @@ Référence : la resource MCP `myrmacta://catalog/bpmn-building-blocks` (catalog
 
 ## Pièges
 
-- `businessRuleTask`, classes Java et `candidateGroups` en expression sont refusés au déploiement.
+- `businessRuleTask`, classes Java et `candidateGroups` en **expression** sont refusés au déploiement (un `candidateGroups` littéral est accepté).
+- Attributs de « Notifier » bornés : `notificationLocale` fait 20 caractères au plus, préfixe `variable:` compris : `variable:langueEmploye` est refusé, `variable:langue` passe. Table des limites : fin de
+  `references/bpmn-patterns.md`.
+- Un BPMN qui référence une décision DMN encore en brouillon est BLOCKED : publier la DMN d'abord.
+- Notifier avec gabarit, calculer une échéance et minuteurs : XML exact dans `references/bpmn-patterns.md`, ne pas l'inventer.
 - La première étape d'un process déclenché par un événement entrant est **asynchrone**, pour ne pas clôturer avant la confirmation du démarrage.
 - Variables réservées (`dossierId`, `tenantId`, `connectorResult`…) : ne pas les affecter.
 - Un process qui attend un tiers sans minuteur reste bloqué : prévoir une échéance.

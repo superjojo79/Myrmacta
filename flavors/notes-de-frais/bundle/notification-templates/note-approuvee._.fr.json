@@ -1,0 +1,9 @@
+{
+  "templateKey": "note-approuvee",
+  "variantKey": "",
+  "locale": "fr",
+  "label": "note-approuvee (fr)",
+  "subject": "Votre note de frais [[${dossier.reference}]] est approuvée",
+  "textBody": "Bonjour [[${dossier.fields.employeNom}]],\n\nVotre note de frais « [[${dossier.fields.motif}]] » de [[${dossier.fields.montant}]] EUR est approuvée et transmise à la comptabilité pour remboursement.\n\nCeci est un message automatique.",
+  "htmlBody": ""
+}

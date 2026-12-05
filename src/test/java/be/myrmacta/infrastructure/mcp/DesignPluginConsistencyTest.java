@@ -26,7 +26,8 @@ class DesignPluginConsistencyTest {
     private static final Path PLUGIN = Path.of("plugins/myrmacta-design");
     private static final Set<String> PROMPTS = Set.of("design_flavor", "design_dossier_type", "design_process");
     private static final Set<String> RESOURCE_URIS = Set.of(DesignResources.GUIDE_URI, DesignResources.EXPRESSIONS_URI,
-            DesignResources.FLAVOR_MANIFEST_URI, DesignResources.BUILDING_BLOCKS_URI);
+            DesignResources.FLAVOR_MANIFEST_URI, DesignResources.BUILDING_BLOCKS_URI, DesignResources.BPMN_PATTERNS_URI,
+            DesignResources.BUNDLE_FILES_URI, DesignResources.BPMN_GUIDE_URI);
     private static final Pattern SNAKE_TOKEN = Pattern.compile("`([a-z]+(?:_[a-z]+)+)`");
     private static final Pattern URI_TOKEN = Pattern.compile("myrmacta://[a-z/-]+");
     private static final List<String> DEVELOPMENT_CONVENTIONS =

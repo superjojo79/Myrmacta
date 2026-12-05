@@ -59,6 +59,12 @@ description, « Cible », aucune convention de développement, jeu de déclenche
 | `myrmacta://reference/expressions` | langage d'expression borné |
 | `myrmacta://reference/flavor-manifest` | dossier et manifeste d'une flavor |
 | `myrmacta://catalog/bpmn-building-blocks` | catalogue des briques (comme `list_bpmn_building_blocks`) |
+| `myrmacta://reference/bpmn-patterns` | principes (fidèle à la spec, le moins d'activités), XML des briques, notifier, échéances et minuteurs, limites de validation |
+| `myrmacta://reference/bundle-files` | forme exacte de chaque fichier d'un bundle ou d'une flavor |
+| `myrmacta://guide/bpmn-conception` | guide BPMN complet (borne de 192 Kio, lu à la demande) |
+
+Les trois dernières sont **copiées au build** depuis leur source unique (`docs/guides/GUIDE-CONCEPTION-BPMN.md`, `references/` du plugin) : un agent sans accès au dépôt a donc les
+mêmes références que les skills. `DesignResourcesAndPromptsTest` vérifie que les limites citées (par exemple `notificationLocale`, 20 caractères, préfixe `variable:` compris) sont celles de la palette.
 
 Prompts : `design_flavor(specification)`, `design_dossier_type(need)`, `design_process(need)`. Garanties : aucune donnée de tenant ; resources bornées à 64 Kio ;
 texte fourni borné à 20 000 caractères et délimité comme **donnée** (la balise fermante qu'il contient est neutralisée) ; même chaîne de sécurité M2M que les outils.
@@ -76,6 +82,9 @@ Tests : `McpEndpointApiTest` (liste, lecture, prompts, refus sans JWT).
 Tests : `BundleParametersTest`, `ConfigurationPromotionUseCaseTest` (§159), `ConfigurationPromotionApiTest` et `MailRoomExampleIT` (export au format 3).
 
 ## 5. Limites et suites
+
+- Comparatif sans accès au code (issue #178) : [flavors/notes-de-frais/README.md](../../flavors/notes-de-frais/README.md). Un essai par bras ; à refaire sur une autre spec avant d'en tirer une mesure.
+- `FlavorBundleImportIT` accepte `-Dflavors.dir=<dossier>` pour importer à blanc une flavor produite hors dépôt.
 
 - Les contrats d'opération http-rest ne sont pas dans le bundle ; l'importeur de flavor (contrôle des prérequis, des dépendances et des paramètres avant import) reste à faire.
 - `exemples/` ne migre pas encore vers `flavors/`.

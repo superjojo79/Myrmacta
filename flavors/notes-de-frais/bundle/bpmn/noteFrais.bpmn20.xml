@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="http://myrmacta.be/flavors/notes-de-frais">
+<process id="noteFrais" name="Note de frais" isExecutable="true">
+<startEvent id="debut" name="Note soumise"/>
+<serviceTask id="exLangue" name="Langue des e-mails" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="dossier.fields.langue" flowable:formulaResult="langue"/>
+<serviceTask id="exMontant" name="Montant à évaluer" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="dossier.fields.montant" flowable:formulaResult="montant"/>
+<serviceTask id="bareme" name="Appliquer le barème" flowable:type="dmn"><extensionElements><flowable:field name="decisionTableReferenceKey"><flowable:string>baremeNoteFrais</flowable:string></flowable:field></extensionElements></serviceTask>
+<exclusiveGateway id="gCircuit" name="Approbation requise ?" default="fApprobation"/>
+<serviceTask id="echeance" name="Délai de décision" flowable:delegateExpression="${computeDeadlineTask}" flowable:delaiJours="10" flowable:delaiOuvrable="OUVRABLE" flowable:rappelJours="5" flowable:rappelOuvrable="OUVRABLE"/>
+<serviceTask id="stApprobation" name="Statut : en approbation" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="EN_APPROBATION"/>
+<userTask id="utManager" name="Manager : approuver ou refuser" flowable:formKey="user-question:decisionNote" flowable:candidateGroups="MANAGER"/>
+<boundaryEvent id="rappel" attachedToRef="utManager" cancelActivity="false"><timerEventDefinition><timeDate>${echeanceRappel}</timeDate></timerEventDefinition></boundaryEvent>
+<boundaryEvent id="echu" attachedToRef="utManager" cancelActivity="true"><timerEventDefinition><timeDate>${echeanceDepassee}</timeDate></timerEventDefinition></boundaryEvent>
+<serviceTask id="mailRappel" name="E-mail : rappel au manager" flowable:async="true" flowable:delegateExpression="${notificationDispatchTask}" flowable:notificationChannels="EMAIL" flowable:notificationTo="dossierField:emailManager" flowable:notificationTemplate="rappel-manager" flowable:notificationLocale="variable:langue"/>
+<endEvent id="finRappel" name="Rappel envoyé"/>
+<exclusiveGateway id="gManager" name="Décision du manager" default="fNiveau"/>
+<exclusiveGateway id="gNiveau" name="Direction financière requise ?" default="fCompta"/>
+<userTask id="utDirection" name="Direction financière : approuver ou refuser" flowable:formKey="user-question:decisionNote" flowable:candidateGroups="DIRECTION_FINANCIERE"/>
+<exclusiveGateway id="gDirection" name="Décision de la direction" default="fCompta"/>
+<serviceTask id="stRefusee" name="Statut : refusée" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="REFUSEE"/>
+<serviceTask id="mailRefus" name="E-mail : note refusée" flowable:async="true" flowable:delegateExpression="${notificationDispatchTask}" flowable:notificationChannels="EMAIL" flowable:notificationTo="dossierField:emailEmploye" flowable:notificationTemplate="note-refusee" flowable:notificationLocale="variable:langue"/>
+<endEvent id="finRefusee" name="Refusée"/>
+<exclusiveGateway id="jCompta" name="Vers la comptabilité"/>
+<serviceTask id="cCompta" name="Comptabilité : enregistrer la note" flowable:async="true" flowable:delegateExpression="${connectorServiceTask}" flowable:connectorInstanceId="{{connector:COMPTA}}" flowable:connectorRequest="{'method':'POST','path':'/expenses','headers':{'Content-Type':'application/json'},'body':{'reference':dossier.reference,'employe':dossier.fields.employeNom,'montant':dossier.fields.montant,'motif':dossier.fields.motif}}"/>
+<serviceTask id="kCompta" name="Contrôler la réponse" flowable:async="true" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="connectorResult.status &gt;= 200 and connectorResult.status &lt; 300" flowable:formulaResult="appelOk"/>
+<exclusiveGateway id="gCompta" name="Comptabilité ok ?" default="fComptaKo"/>
+<serviceTask id="stTransmise" name="Statut : transmise" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="TRANSMISE"/>
+<serviceTask id="mailAccord" name="E-mail : note approuvée" flowable:async="true" flowable:delegateExpression="${notificationDispatchTask}" flowable:notificationChannels="EMAIL" flowable:notificationTo="dossierField:emailEmploye" flowable:notificationTemplate="note-approuvee" flowable:notificationLocale="variable:langue"/>
+<endEvent id="finTransmise" name="Transmise"/>
+<serviceTask id="stEchec" name="Statut : refusée par la comptabilité" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="ECHEC_COMPTABILITE"/>
+<endEvent id="finEchec" name="Refusée par la comptabilité"/>
+<sequenceFlow id="f1" sourceRef="debut" targetRef="exLangue"/>
+<sequenceFlow id="f2" sourceRef="exLangue" targetRef="exMontant"/>
+<sequenceFlow id="f3" sourceRef="exMontant" targetRef="bareme"/>
+<sequenceFlow id="f4" sourceRef="bareme" targetRef="gCircuit"/>
+<sequenceFlow id="fAuto" sourceRef="gCircuit" targetRef="jCompta"><conditionExpression xsi:type="tFormalExpression">${circuit == 'AUTOMATIQUE'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fApprobation" sourceRef="gCircuit" targetRef="echeance"/>
+<sequenceFlow id="f5" sourceRef="echeance" targetRef="stApprobation"/>
+<sequenceFlow id="f6" sourceRef="stApprobation" targetRef="utManager"/>
+<sequenceFlow id="f7" sourceRef="utManager" targetRef="gManager"/>
+<sequenceFlow id="fRappel1" sourceRef="rappel" targetRef="mailRappel"/>
+<sequenceFlow id="fRappel2" sourceRef="mailRappel" targetRef="finRappel"/>
+<sequenceFlow id="fEchu" sourceRef="echu" targetRef="stRefusee"/>
+<sequenceFlow id="fRefusM" sourceRef="gManager" targetRef="stRefusee"><conditionExpression xsi:type="tFormalExpression">${decisionNote == 'REFUSER'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fNiveau" sourceRef="gManager" targetRef="gNiveau"/>
+<sequenceFlow id="fDir" sourceRef="gNiveau" targetRef="utDirection"><conditionExpression xsi:type="tFormalExpression">${circuit == 'DIRECTION'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fCompta" sourceRef="gNiveau" targetRef="jCompta"/>
+<sequenceFlow id="f8" sourceRef="utDirection" targetRef="gDirection"/>
+<sequenceFlow id="fRefusD" sourceRef="gDirection" targetRef="stRefusee"><conditionExpression xsi:type="tFormalExpression">${decisionNote == 'REFUSER'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fComptaD" sourceRef="gDirection" targetRef="jCompta"/>
+<sequenceFlow id="f9" sourceRef="stRefusee" targetRef="mailRefus"/>
+<sequenceFlow id="f10" sourceRef="mailRefus" targetRef="finRefusee"/>
+<sequenceFlow id="f11" sourceRef="jCompta" targetRef="cCompta"/>
+<sequenceFlow id="f12" sourceRef="cCompta" targetRef="kCompta"/>
+<sequenceFlow id="f13" sourceRef="kCompta" targetRef="gCompta"/>
+<sequenceFlow id="fOk" sourceRef="gCompta" targetRef="stTransmise"><conditionExpression xsi:type="tFormalExpression">${appelOk == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fComptaKo" sourceRef="gCompta" targetRef="stEchec"/>
+<sequenceFlow id="f14" sourceRef="stTransmise" targetRef="mailAccord"/>
+<sequenceFlow id="f15" sourceRef="mailAccord" targetRef="finTransmise"/>
+<sequenceFlow id="f16" sourceRef="stEchec" targetRef="finEchec"/>
+</process>
+</definitions>

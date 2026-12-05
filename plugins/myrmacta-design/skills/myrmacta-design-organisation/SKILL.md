@@ -19,7 +19,10 @@ une spécification claire des étapes manuelles.
 3. **Rôles et ACL par type de dossier** : qui voit, qui édite. Les décrire dans les étapes manuelles (ACL hors bundle).
 4. **Échéances** : un champ `DATE` du type + un réglage (rappel en jours avant terme, groupe d'escalade). Pour une course « traité ou
    échu » dans un process, la brique « Calculer une échéance » et un minuteur en bordure de tâche.
-5. **Calendrier** : jours ouvrables et fériés du tenant (artefact `calendar`).
+5. **Calendrier** : jours ouvrables et fériés du tenant (artefact `calendar/<tenant>.json`) :
+   `{"zoneId":"Europe/Brussels","weekend":"SATURDAY_SUNDAY","entries":[{"start":"2026-12-25","end":"2026-12-25","nature":"CLOSED","label":"Noël"}],"sources":[]}`.
+   `weekend` : `SATURDAY_SUNDAY` (défaut), `FRIDAY_SATURDAY` ou `SUNDAY_ONLY` ; `nature` : `CLOSED` ou `OPEN` (jour ouvré forcé). Sans ce fichier, le calendrier
+   par défaut est UTC, samedi et dimanche, sans férié : à fournir dès qu'un délai ou un rappel est `OUVRABLE`.
 6. **Rétention et SLA** : réglages du tenant et du type, hors `define_dossier_type`.
 
 ## Checklist manuelle (livrable du skill)

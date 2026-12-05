@@ -1,0 +1,9 @@
+{
+  "templateKey": "note-approuvee",
+  "variantKey": "",
+  "locale": "en",
+  "label": "note-approuvee (en)",
+  "subject": "Your expense report [[${dossier.reference}]] is approved",
+  "textBody": "Hello [[${dossier.fields.employeNom}]],\n\nYour expense report \"[[${dossier.fields.motif}]]\" for EUR [[${dossier.fields.montant}]] is approved and sent to accounting for reimbursement.\n\nThis is an automatic message.",
+  "htmlBody": ""
+}

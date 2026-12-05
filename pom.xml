@@ -805,6 +805,36 @@
                 <artifactId>maven-resources-plugin</artifactId>
                 <executions>
                     <execution>
+                        <id>copy-mcp-design-guides</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/mcp/guides</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>docs/guides</directory>
+                                    <includes>
+                                        <include>GUIDE-CONCEPTION-BPMN.md</include>
+                                    </includes>
+                                </resource>
+                                <resource>
+                                    <directory>plugins/myrmacta-design/skills/myrmacta-design-bpmn/references</directory>
+                                    <includes>
+                                        <include>bpmn-patterns.md</include>
+                                    </includes>
+                                </resource>
+                                <resource>
+                                    <directory>plugins/myrmacta-design/skills/myrmacta-flavor/references</directory>
+                                    <includes>
+                                        <include>bundle-files.md</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>copy-license-notice</id>
                         <phase>process-resources</phase>
                         <goals>

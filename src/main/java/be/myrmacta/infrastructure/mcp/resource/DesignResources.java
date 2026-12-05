@@ -24,6 +24,13 @@ public class DesignResources {
     public static final String FLAVOR_MANIFEST_URI = "myrmacta://reference/flavor-manifest";
     public static final String BUILDING_BLOCKS_URI = "myrmacta://catalog/bpmn-building-blocks";
 
+    public static final String BPMN_PATTERNS_URI = "myrmacta://reference/bpmn-patterns";
+    public static final String BUNDLE_FILES_URI = "myrmacta://reference/bundle-files";
+    public static final String BPMN_GUIDE_URI = "myrmacta://guide/bpmn-conception";
+
+    /** Borne des guides complets (le guide BPMN dépasse {@link #MAX_BYTES} : à lire à la demande, pas en entrée). */
+    public static final int MAX_GUIDE_BYTES = 192 * 1024;
+
     /** Borne de taille d'une ressource (le contexte de l'agent est le facteur limitant). */
     public static final int MAX_BYTES = 64 * 1024;
 
@@ -64,6 +71,37 @@ public class DesignResources {
     }
 
     @McpResource(
+            uri = BPMN_PATTERNS_URI,
+            name = "myrmacta_bpmn_patterns",
+            mimeType = "text/markdown",
+            description = "BPMN design rules and proven XML: fidelity to the specification with the fewest steps, every palette block "
+                    + "(notify with template, deadlines and timers, connector call, field mapping), error structure and validation limits. "
+                    + "Read before writing a BPMN.")
+    public String bpmnPatterns() {
+        return classpathText("bpmn-patterns.md");
+    }
+
+    @McpResource(
+            uri = BUNDLE_FILES_URI,
+            name = "myrmacta_bundle_files",
+            mimeType = "text/markdown",
+            description = "Exact shape of every file of a configuration bundle or flavor (dossier types, groups, connectors, templates, DMN, "
+                    + "workflow configs, deadlines, calendar). Read before writing the first artefact.")
+    public String bundleFiles() {
+        return classpathText("bundle-files.md");
+    }
+
+    @McpResource(
+            uri = BPMN_GUIDE_URI,
+            name = "myrmacta_bpmn_guide",
+            mimeType = "text/markdown",
+            description = "The complete BPMN design guide of the platform (reference, large: read the section you need, after "
+                    + "myrmacta_bpmn_patterns).")
+    public String bpmnGuide() {
+        return classpathText("GUIDE-CONCEPTION-BPMN.md", MAX_GUIDE_BYTES);
+    }
+
+    @McpResource(
             uri = BUILDING_BLOCKS_URI,
             name = "myrmacta_bpmn_building_blocks",
             mimeType = "application/json",
@@ -74,19 +112,27 @@ public class DesignResources {
     }
 
     private static String classpathText(String file) {
+        return classpathText(file, MAX_BYTES);
+    }
+
+    private static String classpathText(String file, int maxBytes) {
         try (InputStream in = DesignResources.class.getResourceAsStream("/mcp/guides/" + file)) {
             if (in == null) {
                 throw new IllegalStateException("missing MCP guide " + file);
             }
-            return bounded(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            return bounded(new String(in.readAllBytes(), StandardCharsets.UTF_8), maxBytes);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
     private static String bounded(String text) {
-        if (text.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
-            throw new IllegalStateException("MCP resource larger than " + MAX_BYTES + " bytes");
+        return bounded(text, MAX_BYTES);
+    }
+
+    private static String bounded(String text, int maxBytes) {
+        if (text.getBytes(StandardCharsets.UTF_8).length > maxBytes) {
+            throw new IllegalStateException("MCP resource larger than " + maxBytes + " bytes");
         }
         return text;
     }

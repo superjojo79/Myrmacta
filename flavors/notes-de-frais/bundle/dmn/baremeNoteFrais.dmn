@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="baremeNoteFraisDefinitions" name="Barème des notes de frais" namespace="http://myrmacta.be/flavors/notes-de-frais">
+  <decision id="baremeNoteFrais" name="Barème des notes de frais">
+    <decisionTable id="baremeNoteFraisTable" hitPolicy="FIRST">
+      <input id="inputMontant" label="Montant (EUR)">
+        <inputExpression id="inputMontantExpression" typeRef="number"><text>montant</text></inputExpression>
+      </input>
+      <output id="outputCircuit" label="Circuit d'approbation" name="circuit" typeRef="string"/>
+      <rule id="regleAutomatique">
+        <description>Jusqu'à 50 EUR : approbation automatique.</description>
+        <inputEntry id="regleAutomatiqueMontant"><text>&lt;= 50</text></inputEntry>
+        <outputEntry id="regleAutomatiqueCircuit"><text>"AUTOMATIQUE"</text></outputEntry>
+      </rule>
+      <rule id="regleManager">
+        <description>De 50 à 500 EUR : le manager décide.</description>
+        <inputEntry id="regleManagerMontant"><text>&lt;= 500</text></inputEntry>
+        <outputEntry id="regleManagerCircuit"><text>"MANAGER"</text></outputEntry>
+      </rule>
+      <rule id="regleDirection">
+        <description>Au-delà de 500 EUR : le manager, puis la direction financière.</description>
+        <inputEntry id="regleDirectionMontant"><text>-</text></inputEntry>
+        <outputEntry id="regleDirectionCircuit"><text>"DIRECTION"</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+</definitions>

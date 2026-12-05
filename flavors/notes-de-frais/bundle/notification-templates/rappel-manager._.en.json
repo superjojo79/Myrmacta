@@ -1,0 +1,9 @@
+{
+  "templateKey": "rappel-manager",
+  "variantKey": "",
+  "locale": "en",
+  "label": "rappel-manager (en)",
+  "subject": "Reminder: expense report [[${dossier.reference}]] awaits your decision",
+  "textBody": "Hello,\n\nThe expense report [[${dossier.reference}]] of [[${dossier.fields.employeNom}]] (EUR [[${dossier.fields.montant}]]) awaits your decision. Without an answer within 5 working days it will be rejected automatically.\n\nThis is an automatic message.",
+  "htmlBody": ""
+}

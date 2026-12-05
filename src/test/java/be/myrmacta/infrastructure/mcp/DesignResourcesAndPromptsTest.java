@@ -27,6 +27,14 @@ class DesignResourcesAndPromptsTest {
     }
 
     @Test
+    void theDesignGuidesAreServedWithoutAnyAccessToTheRepository() {
+        assertThat(resources.bpmnPatterns()).contains("fidèle à la spec", "notificationLocale", "computeDeadlineTask");
+        assertThat(resources.bundleFiles()).contains("dossier-types", "workflow-configs");
+        assertThat(resources.bpmnGuide()).contains("Calculer une échéance").hasSizeGreaterThan(DesignResources.MAX_BYTES / 2);
+        assertThat(resources.bpmnGuide().getBytes().length).isLessThanOrEqualTo(DesignResources.MAX_GUIDE_BYTES);
+    }
+
+    @Test
     void buildingBlocksAreSerialisedAsJson() {
         when(blocks.list()).thenReturn(mock(ListBuildingBlocksUseCase.Catalog.class));
         assertThat(resources.bpmnBuildingBlocks()).isNotBlank();
@@ -57,5 +65,26 @@ class DesignResourcesAndPromptsTest {
         assertThatThrownBy(() -> prompts.designFlavor("a".repeat(DesignPrompts.MAX_INPUT_CHARS + 1)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("20000");
+    }
+
+    /** Issue #176 : les limites écrites dans le guide et dans la référence des skills sont celles de la palette, pas une copie périmée. */
+    @Test
+    void notificationLimitsStatedInTheGuideAndTheSkillMatchThePalette() throws java.io.IOException {
+        var notify = be.myrmacta.domain.workflow.palette.BuildingBlockCatalog.byId("notify").orElseThrow();
+        String guide = resources.designGuide();
+        String reference = java.nio.file.Files.readString(java.nio.file.Path.of(
+                "plugins/myrmacta-design/skills/myrmacta-design-bpmn/references/bpmn-patterns.md"));
+        for (String name : java.util.List.of("notificationLocale", "notificationVariant", "notificationTo", "notificationSubject",
+                "notificationBody", "notificationAttachmentName")) {
+            int max = notify.parameters().stream().filter(p -> p.name().equals(name)).findFirst().orElseThrow().maxLength();
+            assertThat(guide).as("guide, limit of %s", name).contains(name).containsPattern(name + "[^\\n]*\\b" + max + "\\b");
+            assertThat(reference).as("skill reference, limit of %s", name).contains(name).containsPattern(name + "[^\\n]*\\b" + max + "\\b");
+        }
+    }
+
+    @Test
+    void theGuideCoversTheDeadlineBlockDraftDmnAndLiteralGroups() {
+        assertThat(resources.designGuide()).contains("computeDeadlineTask", "echeanceDepassee", "still a draft", "candidateGroups")
+                .doesNotContain("BPMN references the instance UUID.");
     }
 }

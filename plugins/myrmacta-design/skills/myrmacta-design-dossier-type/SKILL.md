@@ -25,6 +25,12 @@ peuvent référencer que des champs qu'il déclare. Le concevoir en premier.
 7. **Recherche** : déclarer comme recherchables les champs que le métier filtre.
 8. **Langues** : les libellés suivent la convention FR/EN de la flavor (`i18n/`).
 
+**Règles d'un champ** : `visibleWhen` et `requiredWhen` sont des textes JSONata sur `dossier.fields.<champ>` (2000 caractères au plus), par exemple
+`"requiredWhen": "dossier.fields.montant > 500"`. Incompatibles avec `managedByWorkflow` ; seuls les champs simples non sensibles sont lisibles.
+
+**Schéma de question** (`task-question-schemas/<schemaKey>.json`) : `{"schemaKey","label","fields":[{"name","label","type","required","options"}]}` ;
+la réponse d'une `userTask formKey="user-question:<schemaKey>"` arrive dans une variable du nom de chaque champ, lue nue par les passerelles.
+
 Forme du fichier JSON, propriétés d'un champ et fichier `workflow-configs/` des statuts : `myrmacta-flavor/references/bundle-files.md`.
 
 ## Production

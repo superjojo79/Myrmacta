@@ -1,0 +1,16 @@
+{
+  "schemaKey": "decisionNote",
+  "label": "Décision sur la note de frais",
+  "fields": [
+    {
+      "name": "decisionNote",
+      "label": "Décision",
+      "type": "SELECT",
+      "required": true,
+      "options": [
+        "APPROUVER",
+        "REFUSER"
+      ]
+    }
+  ]
+}

@@ -29,4 +29,5 @@ Dans le BPMN : `serviceTask flowable:type="dmn"` avec le champ `decisionTableRef
 ## Pièges
 
 - Un groupe cité dans une sortie (par exemple un service destinataire) doit exister côté organisation : sinon avertissement à l'import.
+- Une table encore en **brouillon** bloque l'import du BPMN qui la référence : publier la DMN (écran « Brouillons à publier »), puis relancer l'import.
 - Une table déployée avant le BPMN qui la référence ; sinon `deploy_workflow` signale la référence inactive.

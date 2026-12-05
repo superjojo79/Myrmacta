@@ -1,0 +1,9 @@
+{
+  "templateKey": "note-refusee",
+  "variantKey": "",
+  "locale": "en",
+  "label": "note-refusee (en)",
+  "subject": "Your expense report [[${dossier.reference}]] was rejected",
+  "textBody": "Hello [[${dossier.fields.employeNom}]],\n\nYour expense report \"[[${dossier.fields.motif}]]\" for EUR [[${dossier.fields.montant}]] was not approved. Please contact your manager for details.\n\nThis is an automatic message.",
+  "htmlBody": ""
+}

@@ -20,6 +20,9 @@ Cible : Myrmacta 0.1.x, serveur MCP `myrmacta` 0.1.x (tools, resources et prompt
 
 1. Un gabarit par message : objet, corps texte, corps HTML facultatif, langue, variante. `define_notification_template` en brouillon,
    `preview_notification_template` pour l'aperçu.
+   Syntaxe : objet et corps texte `[[${dossier.fields.employeNom}]]`, `[[${dossier.reference}]]`, `[[${variables.langue}]]` ; corps HTML `th:text="${…}"`.
+   Pas de comparaison, d'opérateur ni d'appel dans les accolades. Rendu **strict** : une propriété absente ou nulle fait échouer l'envoi (calculer une valeur
+   par défaut en amont). Une langue = un fichier `clé._.fr.json`, `clé._.en.json` (variante vide = `_`), mêmes clés dans les deux langues.
 2. Dans le BPMN : brique « Notifier » avec `notificationTemplate` (canal e-mail, destinataire `notificationTo`).
 3. Message automatique à un tiers : n'envoyer que vers une adresse **attestée** (pas d'accusé vers un expéditeur non vérifié).
 

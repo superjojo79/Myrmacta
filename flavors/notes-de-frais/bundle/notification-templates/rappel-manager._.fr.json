@@ -1,0 +1,9 @@
+{
+  "templateKey": "rappel-manager",
+  "variantKey": "",
+  "locale": "fr",
+  "label": "rappel-manager (fr)",
+  "subject": "Rappel : note de frais [[${dossier.reference}]] en attente",
+  "textBody": "Bonjour,\n\nLa note de frais [[${dossier.reference}]] de [[${dossier.fields.employeNom}]] ([[${dossier.fields.montant}]] EUR) attend votre décision. Sans réponse sous 5 jours ouvrables, elle sera refusée automatiquement.\n\nCeci est un message automatique.",
+  "htmlBody": ""
+}

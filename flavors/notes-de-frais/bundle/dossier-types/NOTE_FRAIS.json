@@ -1,0 +1,69 @@
+{
+  "code": "NOTE_FRAIS",
+  "label": "Note de frais",
+  "workflowKey": "noteFrais",
+  "active": true,
+  "allowUnknownFields": false,
+  "fieldDefinitions": [
+    {
+      "name": "employeNom",
+      "label": "Employé",
+      "type": "STRING",
+      "required": true,
+      "group": "Demande"
+    },
+    {
+      "name": "emailEmploye",
+      "label": "E-mail de l'employé",
+      "type": "STRING",
+      "required": true,
+      "group": "Demande",
+      "sensitive": false
+    },
+    {
+      "name": "langue",
+      "label": "Langue des e-mails",
+      "type": "SELECT",
+      "required": true,
+      "group": "Demande",
+      "options": [
+        "fr",
+        "en"
+      ],
+      "defaultValue": "fr"
+    },
+    {
+      "name": "emailManager",
+      "label": "E-mail du manager",
+      "type": "STRING",
+      "required": true,
+      "group": "Demande"
+    },
+    {
+      "name": "montant",
+      "label": "Montant (EUR)",
+      "type": "NUMBER",
+      "required": true,
+      "group": "Dépense"
+    },
+    {
+      "name": "motif",
+      "label": "Motif",
+      "type": "STRING",
+      "required": true,
+      "group": "Dépense"
+    },
+    {
+      "name": "justificatif",
+      "label": "Justificatif",
+      "type": "FILE",
+      "required": false,
+      "group": "Dépense"
+    }
+  ],
+  "retentionDays": null,
+  "retentionNever": false,
+  "slaTargetHours": null,
+  "documentTemplateKeys": [],
+  "pieceTypes": []
+}

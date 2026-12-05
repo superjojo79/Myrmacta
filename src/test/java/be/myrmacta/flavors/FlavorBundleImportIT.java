@@ -12,6 +12,10 @@ import be.myrmacta.domain.promotion.model.ImportReport;
 import be.myrmacta.domain.promotion.model.ReportEntry;
 import be.myrmacta.domain.promotion.model.PlanAction;
 import be.myrmacta.domain.promotion.port.in.ImportConfigurationUseCase;
+import be.myrmacta.domain.workflow.model.DraftArtifactType;
+import be.myrmacta.domain.workflow.model.PendingDraft;
+import be.myrmacta.domain.workflow.model.PublicationMode;
+import be.myrmacta.domain.workflow.port.in.ManageDraftsUseCase;
 import be.myrmacta.support.OidcClientTestConfiguration;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -36,21 +40,23 @@ import org.yaml.snakeyaml.Yaml;
 /**
  * §159 — chaque flavor de {@code flavors/} est un MVP importable : son manifeste est cohérent avec son dossier, et son bundle passe l'import
  * <b>à blanc</b> sur la vraie application (validateurs BPMN, schémas, connecteurs) : aucun artefact en conflit, aucun bloqué hors
- * dépendance de seconde passe. Après un premier import, le second passage ne bloque plus rien. Cela applique la règle « une flavor
+ * dépendance de seconde passe. Les artefacts qui attendent un autre passage (connecteur, gabarit, DMN en brouillon publiée entre deux passages) sont les seuls cas admis ; au dernier passage plus rien n'est bloqué. Cela applique la règle « une flavor
  * {@code mvp} est importable » ; le parcours métier de bout en bout se joue avec {@code demo/recipe.md}.
  */
 @SpringBootTest(properties = "flowable.async-executor-activate=false")
 @Import(OidcClientTestConfiguration.class)
 class FlavorBundleImportIT {
 
-    private static final Path FLAVORS = Path.of("flavors");
+    private static final Path FLAVORS = Path.of(System.getProperty("flavors.dir", "flavors"));
     private static final AccessContext.User ADMIN = AccessContext.user("flavor-import-test", Set.of("TENANT_ADMIN"));
+    private static final int MAX_RUNS = 4;
     private static final Pattern PARAMETER = Pattern.compile("\\{\\{([A-Za-z0-9_.-]{1,64})}}");
 
     /** Les hôtes de l'exemple n'existent pas : la garde SSRF résout le DNS, ce que ce test n'a pas à faire. */
     @MockitoBean private be.myrmacta.infrastructure.notification.OutboundUrlGuard outboundUrlGuard;
 
     @Autowired private ImportConfigurationUseCase importer;
+    @Autowired private ManageDraftsUseCase drafts;
 
     @Test
     void everyFlavorHasACoherentManifest() throws IOException {
@@ -65,37 +71,52 @@ class FlavorBundleImportIT {
             assertThat(flavor.resolve(manifest.get("recipe").toString())).as("recipe of %s", dir).exists();
             assertThat(flavor.resolve("SPEC.md")).as(dir).exists();
             assertThat(flavor.resolve("README.md")).as(dir).exists();
-            // aucun secret : un champ secret déclaré par un connecteur n'a pas de valeur dans le bundle
-            assertThat(Files.readString(flavor.resolve("bundle/connectors/" + firstConnector(flavor) + ".json")))
-                    .as("connector files of %s carry no secret value", dir).doesNotContain("\"authHeaderValue\"");
+            // aucun secret : aucun connecteur du bundle ne porte la valeur d'un champ qu'il déclare secret (secretFields), ni l'un des champs secrets connus
+            assertNoSecretValues(flavor);
         }
     }
 
     @Test
-    void everyFlavorBundleImportsOnTheRealApplicationInTwoRunsAndThenPlansCleanly() throws IOException {
+    void everyFlavorBundleImportsOnTheRealApplicationAndThenPlansCleanly() throws IOException {
         for (Path flavor : flavors()) {
             ConfigurationBundle bundle = load(flavor);
             Map<String, String> parameters = parametersOf(bundle);
             Map<String, Map<String, String>> secrets = secretsOf(flavor);
 
-            // 1er passage : tout s'applique sauf le BPMN qui attend le connecteur créé par ce même import (et sa configuration)
-            ImportReport first = importer.apply(ADMIN, bundle, secrets, parameters, bundle.sha256(), ImportConfigurationUseCase.Channel.ADMIN);
-            assertThat(first.entries()).as("first run of %s", flavor)
-                    .noneMatch(e -> e.outcome() == ImportOutcome.FAILED)
-                    .noneMatch(e -> e.outcome() == ImportOutcome.SKIPPED && !waitsForFirstRun(e));
+            // Passages successifs : le BPMN attend le connecteur, le gabarit ou la DMN créés par l'import précédent ; une DMN
+            // arrive en brouillon et se publie (geste humain) entre deux passages. Au plus MAX_RUNS passages.
+            ImportReport report = null;
+            int run = 0;
+            do {
+                run++;
+                report = importer.apply(ADMIN, bundle, secrets, parameters, bundle.sha256(), ImportConfigurationUseCase.Channel.ADMIN);
+                assertThat(report.entries()).as("run %s of %s", run, flavor)
+                        .noneMatch(e -> e.outcome() == ImportOutcome.FAILED)
+                        .noneMatch(e -> e.outcome() == ImportOutcome.SKIPPED && !waitsForAnotherRun(e));
+                publishDmnDrafts();
+            } while (run < MAX_RUNS && report.entries().stream().anyMatch(e -> e.outcome() == ImportOutcome.SKIPPED));
 
-            // 2e passage : plus rien n'est bloqué ni en échec
-            ImportReport second = importer.apply(ADMIN, bundle, secrets, parameters, bundle.sha256(), ImportConfigurationUseCase.Channel.ADMIN);
-            assertThat(second.entries()).as("second run of %s: %s", flavor, second.entries())
+            // Aucun artefact ne reste bloqué hors cas déclarés : le dernier passage applique ou laisse inchangé, sans exception
+            assertThat(report.entries()).as("last run (%s) of %s: %s", run, flavor, report.entries())
                     .allMatch(e -> e.outcome() == ImportOutcome.APPLIED || e.outcome() == ImportOutcome.UNCHANGED);
 
             assertThat(unexpected(importer.plan(ADMIN, bundle, parameters))).as("plan after the import of %s", flavor).isEmpty();
         }
     }
 
-    private static boolean waitsForFirstRun(ReportEntry e) {
+    /** Un humain publie les brouillons de DMN que l'import vient de déposer ; le BPMN reste un brouillon à relire. */
+    private void publishDmnDrafts() {
+        for (PendingDraft draft : drafts.listPending(ADMIN)) {
+            if (draft.type() == DraftArtifactType.DMN) {
+                drafts.publish(ADMIN, DraftArtifactType.DMN, draft.key(), draft.updatedAt(), PublicationMode.MANUAL);
+            }
+        }
+    }
+
+    private static boolean waitsForAnotherRun(ReportEntry e) {
         return (e.type() == ArtifactType.BPMN || e.type() == ArtifactType.WORKFLOW_CONFIG)
-                && (e.message().contains("which this import creates") || e.message().contains("its BPMN process is blocked"));
+                && (e.message().contains("which this import creates") || e.message().contains("its BPMN process is blocked")
+                        || e.message().contains("which is only a draft"));
     }
 
     /** Une valeur factice par champ secret déclaré au manifeste : à l'installation, c'est l'humain qui les saisit. */
@@ -106,7 +127,8 @@ class FlavorBundleImportIT {
         for (Map<String, Object> connector : (List<Map<String, Object>>) prerequisites.getOrDefault("connectors", List.of())) {
             Map<String, String> values = new TreeMap<>();
             for (Object field : (List<Object>) connector.getOrDefault("secrets", List.of())) {
-                values.put(field.toString(), "test-only-" + field);
+                // customHeaders (et tout champ JSON) doit être un JSON valide, sinon le connecteur est refusé à l'enregistrement
+                values.put(field.toString(), "customHeaders".equals(field.toString()) ? "{}" : "test-only-" + field);
             }
             secrets.put(connector.get("key").toString(), values);
         }
@@ -135,10 +157,23 @@ class FlavorBundleImportIT {
         return new Yaml().load(Files.readString(flavor.resolve("flavor.yaml")));
     }
 
-    private static String firstConnector(Path flavor) throws IOException {
-        try (Stream<Path> files = Files.list(flavor.resolve("bundle/connectors"))) {
-            String name = files.sorted().findFirst().orElseThrow().getFileName().toString();
-            return name.substring(0, name.length() - ".json".length());
+    private static final Set<String> SECRET_KEYS =
+            Set.of("authHeaderValue", "basicPassword", "oauthClientSecret", "customHeaders", "password", "privateKey");
+
+    @SuppressWarnings("unchecked")
+    private static void assertNoSecretValues(Path flavor) throws IOException {
+        Path dir = flavor.resolve("bundle/connectors");
+        if (!Files.isDirectory(dir)) {
+            return;
+        }
+        try (Stream<Path> files = Files.list(dir)) {
+            for (Path file : files.sorted().toList()) {
+                Map<String, Object> connector = tools.jackson.databind.json.JsonMapper.builder().build().readValue(file.toFile(), Map.class);
+                Map<String, Object> config = (Map<String, Object>) connector.getOrDefault("config", Map.of());
+                assertThat(config.keySet()).as("config of %s carries no secret value", file).doesNotContainAnyElementsOf(SECRET_KEYS);
+                List<String> declared = (List<String>) connector.getOrDefault("secretFields", List.of());
+                assertThat(config.keySet()).as("config of %s holds none of its declared secretFields", file).doesNotContainAnyElementsOf(declared);
+            }
         }
     }
 

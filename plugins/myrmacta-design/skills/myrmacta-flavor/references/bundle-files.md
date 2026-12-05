@@ -16,7 +16,7 @@ Un fichier par artefact, dans le répertoire de son type. **La clé de l'artefac
 | `workflow-configs/` | `.json` | `workflowKey` | voir ci-dessous |
 | `reply-workflows/` | `.json` | code du type | `{"dossierTypeCode","mode","workflowKey","childTypeCode"}` |
 | `deadlines/` | `.json` | code du type | `{"dossierTypeCode","fieldName","reminderDays","escalationGroup","reminderDayCount"}` (`CALENDAR` ou ouvrable) |
-| `calendar/` | `.json` | `tenant` | fuseau, week-end, saisies manuelles et sources |
+| `calendar/` | `.json` | `tenant` | `{"zoneId":"Europe/Brussels","weekend":"SATURDAY_SUNDAY","entries":[{"start":"2026-12-25","end":"2026-12-25","nature":"CLOSED","label":"Noël"}],"sources":[]}` ; `weekend` : `SATURDAY_SUNDAY`, `FRIDAY_SATURDAY` ou `SUNDAY_ONLY` ; `nature` : `CLOSED` ou `OPEN` |
 | `parcours/` | `.json` | clé du parcours | `{"key","label","definition":{…},"inSync"}` |
 
 ## `dossier-types/<CODE>.json`

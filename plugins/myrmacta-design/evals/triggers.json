@@ -23,6 +23,8 @@
     {"prompt": "Quelles étapes un administrateur doit-il faire à la main après l'import de la flavor ?", "expected": "myrmacta-design-organisation"},
     {"prompt": "Ajoute un endpoint REST au backend Spring Boot de Myrmacta.", "expected": null},
     {"prompt": "Corrige le test Playwright qui échoue sur la page des dossiers.", "expected": null},
-    {"prompt": "Explique-moi ce qu'est BPMN en général.", "expected": null}
+    {"prompt": "Explique-moi ce qu'est BPMN en général.", "expected": null},
+    {"prompt": "Mon BPMN est refusé parce que notificationLocale dépasse la limite, comment le corriger ?", "expected": "myrmacta-design-bpmn"},
+    {"prompt": "Comment poser un rappel au 5e jour ouvrable et une échéance à 10 jours sur une tâche humaine ?", "expected": "myrmacta-design-bpmn"}
   ]
 }

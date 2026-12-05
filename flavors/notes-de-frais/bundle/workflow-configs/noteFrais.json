@@ -1,0 +1,37 @@
+{
+  "workflowKey": "noteFrais",
+  "label": "Note de frais",
+  "onStartDossierStatus": "EN_COURS",
+  "allowedDossierStatuses": [
+    "OUVERT",
+    "EN_COURS",
+    "CLOTURE"
+  ],
+  "statusDefinitions": [
+    {
+      "code": "EN_APPROBATION",
+      "label": "En approbation",
+      "initial": true,
+      "outcome": "NONE"
+    },
+    {
+      "code": "REFUSEE",
+      "label": "Refusée",
+      "initial": false,
+      "outcome": "CANCELLED"
+    },
+    {
+      "code": "TRANSMISE",
+      "label": "Transmise à la comptabilité",
+      "initial": false,
+      "outcome": "COMPLETED"
+    },
+    {
+      "code": "ECHEC_COMPTABILITE",
+      "label": "Refusée par la comptabilité",
+      "initial": false,
+      "outcome": "NONE"
+    }
+  ],
+  "observerUserIds": []
+}

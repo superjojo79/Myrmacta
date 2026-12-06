@@ -3,6 +3,7 @@ package be.myrmacta.domain.signature.usecase;
 import static be.myrmacta.domain.signature.SignatureFixtures.NOW;
 import static be.myrmacta.domain.signature.SignatureFixtures.TENANT;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -21,6 +22,7 @@ import be.myrmacta.domain.notification.model.NotificationEvent;
 import be.myrmacta.domain.notification.port.in.SendNotificationUseCase;
 import be.myrmacta.domain.signature.InMemorySignatureRepository;
 import be.myrmacta.domain.signature.SignatureNotifier;
+import be.myrmacta.domain.signature.SignatureWorkingDocuments;
 import be.myrmacta.domain.signature.model.SignatureBlockDefinition;
 import be.myrmacta.domain.signature.model.SignatureBlockDefinition.SignerDefinition;
 import be.myrmacta.domain.signature.model.SignatureMode;
@@ -137,6 +139,9 @@ class RequestSignatureUseCaseImplTest {
         assertThat(stored.simulated()).isTrue();
         assertThat(stored.assuranceLevel()).isEqualTo("SIMULATED");
         assertThat(stored.sourceStorageRef()).isEqualTo(STORAGE_REF);
+        assertThat(stored.sourceDigest())
+                .isEqualTo(SignatureWorkingDocuments.digestOf("%PDF-1.4 contrat".getBytes()));
+        verify(metrics).requestCreated("stub", true);
         assertThat(stored.deadlineAt()).isEqualTo(NOW.plusSeconds(14 * 86_400L));
         assertThat(repository.findSigners(stored.id()))
                 .extracting(Signer::status).containsOnly(SignerStatus.PENDING);
@@ -162,7 +167,8 @@ class RequestSignatureUseCaseImplTest {
         ArgumentCaptor<SignaturePort.SubmitCommand> captor = ArgumentCaptor.forClass(SignaturePort.SubmitCommand.class);
         verify(port).submit(captor.capture());
         SignaturePort.SubmitCommand submitted = captor.getValue();
-        assertThat(submitted.documentDigest()).isEqualTo(RequestSignatureUseCaseImpl.sha256("%PDF-1.4 contrat".getBytes()));
+        assertThat(submitted.documentDigest())
+                .isEqualTo(SignatureWorkingDocuments.digestOf("%PDF-1.4 contrat".getBytes()));
         assertThat(submitted.document()).isEqualTo("%PDF-1.4 contrat".getBytes());
         assertThat(submitted.signers()).extracting(SignaturePort.SubmitSigner::position).containsExactly(0, 1);
         assertThat(submitted.signers()).extracting(SignaturePort.SubmitSigner::kind)
@@ -193,6 +199,7 @@ class RequestSignatureUseCaseImplTest {
         verify(sendNotification).send(any(), anyString());
         verify(listener).outcomeRecorded(result.requestId());
         verify(metrics).outcome(be.myrmacta.domain.signature.model.SignatureOutcome.FAILED);
+        verify(metrics).requestCreated("stub", false);
 
         values.remove("email");
         assertThat(useCase.request(command(SignatureMode.PARALLEL, ext("email", true))).reason())
@@ -364,6 +371,66 @@ class RequestSignatureUseCaseImplTest {
 
         assertThat(result.requestId()).isEqualTo(winner.id());
         verify(port, never()).submit(any());
+    }
+
+    @Test
+    void aConflictWithoutAVisibleWinnerRethrowsTheConflict() {
+        SignatureRequestRepository racing = mock(SignatureRequestRepository.class);
+        when(racing.findPendingByProcessAndActivity(PROCESS, "sign")).thenReturn(Optional.empty());
+        org.mockito.Mockito.doThrow(new SignatureConflictException("race", null)).when(racing).insert(any(), any());
+        RequestSignatureUseCaseImpl racingUseCase = new RequestSignatureUseCaseImpl(TENANT, racing, port, availability,
+                resolver, elements, storage, new SignatureNotifier(TENANT, links, participants, sendNotification),
+                metrics, listener, emails, Clock.fixed(NOW, ZoneOffset.UTC));
+
+        assertThatThrownBy(() -> racingUseCase.request(command(SignatureMode.PARALLEL, ext("email", true))))
+                .isInstanceOf(SignatureConflictException.class)
+                .hasMessage("race");
+    }
+
+    @Test
+    void aBlankDocumentReferenceIsNotASourceEvenWhenAnElementCarriesIt() {
+        when(elements.findByDossierIdOrderByAddedAtAsc(dossierId)).thenReturn(List.of(element(ElementType.PRODUCED_DOC, "   ")));
+        when(storage.retrieve(TENANT, "   ")).thenReturn("%PDF-1.4 secret".getBytes());
+        values.put("generatedDocumentId", "   ");
+
+        assertThat(useCase.request(command(SignatureMode.PARALLEL, ext("email", true))).reason())
+                .isEqualTo("SOURCE_NOT_FOUND");
+        verify(port, never()).submit(any());
+    }
+
+    @Test
+    void anEmptyOrMissingDocumentIsNotASource() {
+        when(storage.retrieve(TENANT, STORAGE_REF)).thenReturn(new byte[0]);
+        RequestSignatureUseCase.Result empty = useCase.request(command(SignatureMode.PARALLEL, ext("email", true)));
+        assertThat(empty).isNotNull();
+        assertThat(empty.reason()).isEqualTo("SOURCE_NOT_FOUND");
+
+        when(storage.retrieve(TENANT, STORAGE_REF)).thenReturn(null);
+        assertThat(useCase.request(command(SignatureMode.PARALLEL, ext("email", true))).reason())
+                .isEqualTo("SOURCE_NOT_FOUND");
+        verify(port, never()).submit(any());
+    }
+
+    @Test
+    void theTenantCeilingsAcceptADocumentAndASignerListThatSitExactlyOnThem() {
+        when(availability.maxSigners()).thenReturn(2);
+        when(availability.maxDocumentBytes()).thenReturn(5L);
+        when(storage.retrieve(TENANT, STORAGE_REF)).thenReturn("%PDF-".getBytes());
+
+        assertThat(useCase.request(command(SignatureMode.PARALLEL, ext("email", true), ext("email2", true))).status())
+                .isEqualTo(SignatureStatus.PENDING);
+    }
+
+    @Test
+    void anInternalUserIdOfTheMaximumLengthIsAccepted() {
+        String userId = "u".repeat(128);
+        values.put("manager", userId);
+
+        RequestSignatureUseCase.Result result =
+                useCase.request(command(SignatureMode.PARALLEL, internal("manager", true)));
+
+        assertThat(result.status()).isEqualTo(SignatureStatus.PENDING);
+        assertThat(repository.findSigners(result.requestId())).extracting(Signer::userId).containsExactly(userId);
     }
 
     /** Petite fabrique locale pour la course. */

@@ -192,4 +192,116 @@ class DispatchSignatureOutcomesUseCaseImplTest {
         assertThat(repository.findById(r.id()).orElseThrow().outcomeDispatchedAt()).isNull();
         verify(metrics).dispatchRetry();
     }
+
+    @Test
+    void aMissBecauseTheOutcomeWasJustDispatchedDoesNotCountARetry() {
+        SignatureRequest signed = closed(SignatureOutcome.FAILED);
+        org.mockito.Mockito.doAnswer(inv -> {
+                    SignatureRequest current = repository.findById(signed.id()).orElseThrow();
+                    repository.requests.put(signed.id(), current.dispatched(NOW));
+                    throw new CallbackNoMatchingInstanceException(
+                            "signatureCompleted", "signatureRequestId", signed.id().toString());
+                })
+                .when(engine).correlateMessageOnExecution(anyString(), anyString(), any(), any());
+
+        assertThat(useCase.dispatch(signed.id())).isFalse();
+
+        SignatureRequest after = repository.findById(signed.id()).orElseThrow();
+        assertThat(after.outcomeDispatchedAt()).isEqualTo(NOW);
+        assertThat(after.dispatchAttempts()).isZero();
+        verify(metrics, never()).dispatchRetry();
+    }
+
+    @Test
+    void recordingTheDispatchGivesUpAfterThreeLostCompareAndSets() {
+        LosingUpdates losing = new LosingUpdates();
+        SignatureRequest signed = terminal(losing, SignatureOutcome.SIGNED);
+        losing.failuresLeft = 3;
+        DispatchSignatureOutcomesUseCaseImpl local = dispatcher(losing);
+
+        assertThat(local.dispatch(signed.id())).isFalse();
+        assertThat(losing.findById(signed.id()).orElseThrow().outcomeDispatchedAt()).isNull();
+        assertThat(losing.failedUpdates).isEqualTo(3);
+    }
+
+    @Test
+    void aDispatchAlreadyRecordedByTheOtherExecutorStillCountsAsDone() {
+        WonByOther won = new WonByOther();
+        SignatureRequest signed = terminal(won, SignatureOutcome.DECLINED);
+        won.armed = true;
+
+        assertThat(dispatcher(won).dispatch(signed.id())).isTrue();
+        assertThat(won.findById(signed.id()).orElseThrow().outcomeDispatchedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void aRequestThatDisappearsWhileBeingRecordedIsNotReportedAsDispatched() {
+        Vanishing vanishing = new Vanishing();
+        SignatureRequest signed = terminal(vanishing, SignatureOutcome.EXPIRED);
+        vanishing.armed = true;
+
+        assertThat(dispatcher(vanishing).dispatch(signed.id())).isFalse();
+        assertThat(vanishing.findById(signed.id())).isEmpty();
+    }
+
+    private DispatchSignatureOutcomesUseCaseImpl dispatcher(InMemorySignatureRepository repo) {
+        return new DispatchSignatureOutcomesUseCaseImpl(repo, engine, metrics, artifacts,
+                Clock.fixed(NOW, ZoneOffset.UTC), 3, 50);
+    }
+
+    private static SignatureRequest terminal(InMemorySignatureRepository repo, SignatureOutcome outcome) {
+        SignatureRequest created = request(UUID.randomUUID(), SignatureMode.PARALLEL, "proc-local");
+        repo.insert(created, List.of());
+        repo.updateRequest(created.closed(outcome, null, NOW));
+        return repo.findById(created.id()).orElseThrow();
+    }
+
+    /** Les compare-and-set qui posent « distribué » échouent, sans appliquer l'horodatage. */
+    private static final class LosingUpdates extends InMemorySignatureRepository {
+        private int failuresLeft;
+        private int failedUpdates;
+
+        @Override
+        public synchronized boolean updateRequest(SignatureRequest next) {
+            if (failuresLeft > 0 && next.outcomeDispatchedAt() != null) {
+                failuresLeft--;
+                failedUpdates++;
+                SignatureRequest current = requests.get(next.id());
+                if (current != null) {
+                    requests.put(next.id(), current.withVersion(current.version() + 1));
+                }
+                return false;
+            }
+            return super.updateRequest(next);
+        }
+    }
+
+    /** Un autre exécutant gagne le compare-and-set et laisse la demande déjà distribuée. */
+    private static final class WonByOther extends InMemorySignatureRepository {
+        private boolean armed;
+
+        @Override
+        public synchronized boolean updateRequest(SignatureRequest next) {
+            if (armed && next.outcomeDispatchedAt() != null) {
+                SignatureRequest current = requests.get(next.id());
+                requests.put(next.id(), current.dispatched(NOW).withVersion(current.version() + 1));
+                return false;
+            }
+            return super.updateRequest(next);
+        }
+    }
+
+    /** La demande disparaît entre la corrélation et l'enregistrement. */
+    private static final class Vanishing extends InMemorySignatureRepository {
+        private boolean armed;
+
+        @Override
+        public synchronized boolean updateRequest(SignatureRequest next) {
+            if (armed) {
+                requests.remove(next.id());
+                return false;
+            }
+            return super.updateRequest(next);
+        }
+    }
 }

@@ -17,15 +17,22 @@ import be.myrmacta.domain.document.port.out.DocumentStoragePort;
 import be.myrmacta.domain.dossier.DossierAccessPolicy;
 import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.Dossier;
+import be.myrmacta.domain.dossier.model.DossierElement;
 import be.myrmacta.domain.dossier.model.DossierStatus;
+import be.myrmacta.domain.dossier.model.ElementType;
 import be.myrmacta.domain.dossier.port.out.DossierElementRepository;
 import be.myrmacta.domain.dossier.port.out.DossierRepository;
 import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
 import be.myrmacta.domain.signature.InMemorySignatureRepository;
+import be.myrmacta.domain.signature.SignatureWorkingDocuments;
 import be.myrmacta.domain.signature.model.SignatureMode;
 import be.myrmacta.domain.signature.model.SignatureRequest;
+import be.myrmacta.domain.signature.model.SignatureStatus;
+import be.myrmacta.domain.signature.model.Signer;
 import be.myrmacta.domain.signature.model.SignerStatus;
+import be.myrmacta.domain.signature.port.in.CardSignatureUseCase;
 import be.myrmacta.domain.signature.port.in.DecideSignatureUseCase;
+import be.myrmacta.domain.signature.port.in.GetSignatureUseCase;
 import be.myrmacta.domain.signature.port.in.MySignaturesUseCase;
 import be.myrmacta.domain.signature.port.out.SignaturePort;
 import java.time.Clock;
@@ -44,10 +51,13 @@ class MySignaturesUseCaseImplTest {
     private final InMemorySignatureRepository repository = new InMemorySignatureRepository();
     private final DossierRepository dossiers = mock(DossierRepository.class);
     private final SignaturePort port = mock(SignaturePort.class);
+    private final DecideSignatureUseCase decide = mock(DecideSignatureUseCase.class);
     private final be.myrmacta.domain.signature.port.in.SubmitSignedDocumentUseCase submit =
             mock(be.myrmacta.domain.signature.port.in.SubmitSignedDocumentUseCase.class);
     private final be.myrmacta.domain.signature.port.in.CardSignatureUseCase card =
             mock(be.myrmacta.domain.signature.port.in.CardSignatureUseCase.class);
+    private final DossierElementRepository elements = mock(DossierElementRepository.class);
+    private final DocumentStoragePort storage = mock(DocumentStoragePort.class);
     private final be.myrmacta.domain.signature.port.out.SignatureAvailabilityPort availability =
             mock(be.myrmacta.domain.signature.port.out.SignatureAvailabilityPort.class);
     private MySignaturesUseCaseImpl useCase;
@@ -62,7 +72,7 @@ class MySignaturesUseCaseImplTest {
                 "DOS-1", "SINISTRE", "Dossier", DossierStatus.OUVERT, Map.of(), null, 0L, "test", NOW, null, null,
                 null, null, null)));
         useCase = new MySignaturesUseCaseImpl(TENANT, repository, dossiers, new DossierAccessPolicy(mock(DossierTypeAclRepository.class)),
-                mock(DossierElementRepository.class), mock(DocumentStoragePort.class), mock(DecideSignatureUseCase.class),
+                elements, storage, decide,
                 port, Clock.fixed(NOW, ZoneOffset.UTC),
                 mock(be.myrmacta.domain.signature.port.out.SignedUploadRepository.class),
                 submit, card, availability);
@@ -173,5 +183,143 @@ class MySignaturesUseCaseImplTest {
                         AccessContext.user("eve", Set.of("TENANT_ADMIN")), signerId, upload))
                 .isInstanceOf(be.myrmacta.domain.workflow.portal.model.PortalAccessDeniedException.class);
         verify(submit, never()).submitInternal(any(), any(), any());
+    }
+
+    @Test
+    void delegationReturnsTheDownstreamResultForTheSignerOnHisTurn() {
+        repository.insert(request, List.of(internal(request.id(), 0, true, "bob").withStatus(SignerStatus.PENDING)));
+        UUID signerId = repository.findSigners(request.id()).getFirst().id();
+        DecideSignatureUseCase.Result decision = new DecideSignatureUseCase.Result(
+                request.id(), SignerStatus.SIGNED, SignatureStatus.SIGNED);
+        DecideSignatureUseCase.Result uploaded = new DecideSignatureUseCase.Result(
+                request.id(), SignerStatus.SIGNED, SignatureStatus.PENDING);
+        CardSignatureUseCase.Prepared prepared = new CardSignatureUseCase.Prepared(new byte[] {1}, "SHA-256", NOW, "d");
+        DecideSignatureUseCase.Result completed = new DecideSignatureUseCase.Result(
+                request.id(), SignerStatus.SIGNED, SignatureStatus.SIGNED);
+        var upload = be.myrmacta.domain.signature.port.in.SubmitSignedDocumentUseCase.Upload.of("%PDF-".getBytes());
+        var input = new CardSignatureUseCase.CardInput(new byte[] {1}, List.of());
+        var completion = new CardSignatureUseCase.Completion(new byte[] {1}, List.of(), NOW, "d", new byte[] {2});
+        when(decide.decideInternal("bob", signerId, DecideSignatureUseCase.Choice.SIGN, null)).thenReturn(decision);
+        when(submit.submitInternal("bob", signerId, upload)).thenReturn(uploaded);
+        when(card.prepareInternal("bob", signerId, input)).thenReturn(prepared);
+        when(card.completeInternal("bob", signerId, completion)).thenReturn(completed);
+
+        assertThat(useCase.decide(bob, signerId, DecideSignatureUseCase.Choice.SIGN, null)).isEqualTo(decision);
+        assertThat(useCase.submitSigned(bob, signerId, upload)).isEqualTo(uploaded);
+        assertThat(useCase.prepareCardSignature(bob, signerId, input)).isEqualTo(prepared);
+        assertThat(useCase.completeCardSignature(bob, signerId, completion)).isEqualTo(completed);
+    }
+
+    @Test
+    void aClosedExpiredOrUnreadableRequestIsAbsentFromTheListAndCannotBeOpened() {
+        SignatureRequest closed = copy(request, SignatureStatus.SIGNED, request.deadlineAt(), request.sourceElementId());
+        repository.insert(closed, List.of(internal(closed.id(), 0, true, "bob").withStatus(SignerStatus.PENDING)));
+        assertThat(useCase.list(bob)).isEmpty();
+
+        SignatureRequest due = copy(request, SignatureStatus.PENDING, NOW, request.sourceElementId());
+        repository.requests.clear();
+        repository.signers.clear();
+        repository.insert(due, List.of(internal(due.id(), 0, true, "bob").withStatus(SignerStatus.PENDING)));
+        UUID signerId = repository.findSigners(due.id()).getFirst().id();
+        assertThat(useCase.list(bob)).isEmpty();
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> useCase.decide(bob, signerId, DecideSignatureUseCase.Choice.DECLINE, null))
+                .isInstanceOf(be.myrmacta.domain.workflow.portal.model.PortalAccessDeniedException.class);
+        verify(decide, never()).decideInternal(any(), any(), any(), any());
+
+        SignatureRequest open = copy(due, SignatureStatus.PENDING, NOW.plusSeconds(60), due.sourceElementId());
+        repository.requests.put(due.id(), open);
+        when(dossiers.findById(open.dossierId())).thenReturn(Optional.of(dossier(open, "other-tenant", DossierStatus.OUVERT)));
+        assertThat(useCase.list(bob)).isEmpty();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> useCase.signingUrl(bob, signerId))
+                .isInstanceOf(be.myrmacta.domain.workflow.portal.model.PortalAccessDeniedException.class);
+
+        when(dossiers.findById(open.dossierId())).thenReturn(Optional.of(dossier(open, TENANT, DossierStatus.CLOTURE)));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> useCase.signingUrl(bob, signerId))
+                .isInstanceOf(be.myrmacta.domain.workflow.portal.model.PortalAccessDeniedException.class);
+        verify(port, never()).signingUrl(any(), anyInt());
+
+        when(dossiers.findById(open.dossierId())).thenReturn(Optional.of(dossier(open, TENANT, DossierStatus.OUVERT)));
+        assertThat(useCase.list(AccessContext.user("bob", Set.of()))).isEmpty();
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> useCase.signingUrl(AccessContext.user("bob", Set.of()), signerId))
+                .isInstanceOf(be.myrmacta.domain.workflow.portal.model.PortalAccessDeniedException.class);
+    }
+
+    @Test
+    void theDocumentNameComesFromTheSourceElementOfThisDossier() {
+        byte[] pdf = "%PDF-contrat".getBytes();
+        SignatureRequest pending = copy(request, SignatureStatus.PENDING, request.deadlineAt(),
+                request.sourceElementId(), SignatureWorkingDocuments.digestOf(pdf));
+        repository.insert(pending, List.of(internal(pending.id(), 0, true, "bob").withStatus(SignerStatus.PENDING)));
+        UUID signerId = repository.findSigners(pending.id()).getFirst().id();
+        when(storage.retrieve(TENANT, pending.sourceStorageRef())).thenReturn(pdf);
+        when(elements.findByIdAndTenantId(pending.sourceElementId(), TENANT)).thenReturn(Optional.of(
+                element(pending, "Contrat n°1")));
+
+        assertThat(useCase.list(bob)).singleElement().extracting(MySignaturesUseCase.Item::documentLabel)
+                .isEqualTo("Contrat n°1");
+        GetSignatureUseCase.DocumentContent content = useCase.document(bob, signerId);
+        assertThat(content.content()).isEqualTo(pdf);
+        assertThat(content.contentType()).isEqualTo("application/pdf");
+        assertThat(content.filename()).isEqualTo("Contrat_n_1.pdf");
+
+        when(elements.findByIdAndTenantId(pending.sourceElementId(), TENANT)).thenReturn(Optional.of(element(pending, "")));
+        assertThat(useCase.document(bob, signerId).filename()).isEqualTo("document.pdf");
+
+        when(elements.findByIdAndTenantId(pending.sourceElementId(), TENANT)).thenReturn(Optional.of(
+                new DossierElement(pending.sourceElementId(), UUID.randomUUID(), TENANT, ElementType.PRODUCED_DOC,
+                        "Autre", pending.sourceStorageRef(), Map.of(), "system", NOW, null)));
+        assertThat(useCase.list(bob).getFirst().documentLabel()).isEqualTo("Document");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> useCase.document(bob, signerId))
+                .isInstanceOf(be.myrmacta.domain.workflow.portal.model.PortalAccessDeniedException.class)
+                .extracting(ex -> ((be.myrmacta.domain.workflow.portal.model.PortalAccessDeniedException) ex).internalReason())
+                .asString().contains("source element gone");
+
+        SignatureRequest withoutSource = copy(pending, SignatureStatus.PENDING, pending.deadlineAt(), null);
+        repository.requests.put(pending.id(), withoutSource);
+        org.mockito.Mockito.clearInvocations(elements);
+        assertThat(useCase.list(bob).getFirst().documentLabel()).isEqualTo("Document");
+        verify(elements, never()).findByIdAndTenantId(any(), any());
+    }
+
+    @Test
+    void signingUrlIsNullWhenTheProviderDoesNotHostOrHasNoReference() {
+        repository.insert(request, List.of(internal(request.id(), 0, true, "bob").withStatus(SignerStatus.PENDING)));
+        UUID signerId = repository.findSigners(request.id()).getFirst().id();
+        when(port.capabilities()).thenReturn(capabilities(false));
+
+        assertThat(useCase.signingUrl(bob, signerId)).isNull();
+        verify(port, never()).signingUrl(any(), anyInt());
+
+        when(port.capabilities()).thenReturn(capabilities(true));
+        repository.requests.put(request.id(), request.withProviderReference(null));
+        assertThat(useCase.signingUrl(bob, signerId)).isNull();
+        verify(port, never()).signingUrl(any(), anyInt());
+    }
+
+    private static SignatureRequest copy(SignatureRequest source, SignatureStatus status, java.time.Instant deadline,
+            UUID sourceElementId) {
+        return copy(source, status, deadline, sourceElementId, source.sourceDigest());
+    }
+
+    private static SignatureRequest copy(SignatureRequest source, SignatureStatus status, java.time.Instant deadline,
+            UUID sourceElementId, String digest) {
+        return new SignatureRequest(source.id(), source.tenantId(), source.dossierId(), source.processInstanceId(),
+                source.activityId(), sourceElementId, source.sourceStorageRef(), digest,
+                source.providerCode(), source.providerReference(), source.mode(), status, source.statusReason(),
+                source.simulated(), source.assuranceLevel(), deadline, source.outcomeDispatchedAt(),
+                source.dispatchAttempts(), source.createdAt(), source.completedAt(), source.createdBy(),
+                source.version());
+    }
+
+    private static Dossier dossier(SignatureRequest source, String tenant, DossierStatus status) {
+        return new Dossier(source.dossierId(), tenant, "DOS-1", "SINISTRE", "Dossier", status, Map.of(), null, 0L,
+                "test", NOW, null, null, null, null, null);
+    }
+
+    private static DossierElement element(SignatureRequest source, String label) {
+        return new DossierElement(source.sourceElementId(), source.dossierId(), TENANT, ElementType.PRODUCED_DOC, label,
+                source.sourceStorageRef(), Map.of(), "system", NOW, null);
     }
 }

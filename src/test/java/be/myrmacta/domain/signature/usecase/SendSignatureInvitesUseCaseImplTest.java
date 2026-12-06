@@ -15,6 +15,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import be.myrmacta.domain.dossier.model.Dossier;
+import be.myrmacta.domain.dossier.model.DossierStatus;
 import be.myrmacta.domain.dossier.model.DossierWorkflowLink;
 import be.myrmacta.domain.dossier.port.out.DossierRepository;
 import be.myrmacta.domain.dossier.port.out.DossierWorkflowLinkRepository;
@@ -33,6 +35,7 @@ import be.myrmacta.domain.workflow.portal.port.out.PortalTokenPort;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -124,7 +127,7 @@ class SendSignatureInvitesUseCaseImplTest {
         doThrow(new IllegalStateException("smtp down")).when(sender).send(any(), any(), any());
 
         for (int i = 0; i < 5; i++) {
-            useCase.sendPending();
+            assertThat(useCase.sendPending()).isZero();
         }
 
         Signer signer = repository.findSigners(r.id()).getFirst();
@@ -158,5 +161,19 @@ class SendSignatureInvitesUseCaseImplTest {
         }).when(sender).send(any(), any(), any());
 
         assertThat(useCase.sendPending()).isEqualTo(1);
+    }
+
+    @Test
+    void theInviteNamesTheDossierWhenItIsKnown() {
+        when(dossiers.findById(any())).thenReturn(Optional.of(new Dossier(UUID.randomUUID(), TENANT, "DOS-42", "SINISTRE",
+                "Dossier", DossierStatus.OUVERT, Map.of(), null, 0L, "test", NOW, null, null, null, null, null)));
+        seed(SignatureMode.PARALLEL, 1);
+
+        assertThat(useCase.sendPending()).isEqualTo(1);
+
+        ArgumentCaptor<SignatureInviteSenderPort.InviteContext> context =
+                ArgumentCaptor.forClass(SignatureInviteSenderPort.InviteContext.class);
+        verify(sender).send(any(), any(), context.capture());
+        assertThat(context.getValue().dossierReference()).isEqualTo("DOS-42");
     }
 }

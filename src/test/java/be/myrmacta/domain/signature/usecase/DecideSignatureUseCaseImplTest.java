@@ -179,6 +179,19 @@ class DecideSignatureUseCaseImplTest {
     }
 
     @Test
+    void aMissingOrBlankDeclineReasonIsStoredAsNullAndTheMaximumLengthIsKept() {
+        seed(SignatureMode.PARALLEL, ext(0, false), ext(1, false), ext(2, true));
+
+        useCase.decideByToken("tok-0", Choice.DECLINE, null);
+        useCase.decideByToken("tok-1", Choice.DECLINE, " \r\n\t ");
+        String maximum = "a".repeat(Signer.MAX_DECLINE_REASON);
+        useCase.decideByToken("tok-2", Choice.DECLINE, maximum);
+
+        assertThat(repository.findSigners(request.id())).extracting(Signer::declineReason)
+                .containsExactly(null, null, maximum);
+    }
+
+    @Test
     void decisionsAreRefusedOnceTheRequestIsClosedOrPastItsDeadline() {
         // S-DEC-4
         seed(SignatureMode.PARALLEL, ext(0, true));

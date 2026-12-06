@@ -161,6 +161,42 @@ class GetSignatureUseCaseImplTest {
         GetSignatureUseCase.DocumentContent current = useCase.document("tok");
         assertThat(current.content()).isEqualTo(SIGNED);
         assertThat(current.contentType()).isEqualTo("application/pdf");
+        assertThat(useCase.document("tok").filename()).isEqualTo("Contrat.pdf");
+    }
+
+    @Test
+    void aBlankLabelIsServedAsDocumentPdf() {
+        when(port.capabilities()).thenReturn(capabilities(false));
+        when(elements.findByIdAndTenantId(request.sourceElementId(), TENANT)).thenReturn(Optional.of(element("")));
+
+        assertThat(useCase.document("tok").filename()).isEqualTo("document.pdf");
+        assertThat(useCase.context("tok").documentLabel()).isEmpty();
+    }
+
+    @Test
+    void aMissingOrForeignSourceElementClosesTheDocument() {
+        when(port.capabilities()).thenReturn(capabilities(false));
+        when(elements.findByIdAndTenantId(request.sourceElementId(), TENANT)).thenReturn(Optional.of(
+                new be.myrmacta.domain.dossier.model.DossierElement(request.sourceElementId(), UUID.randomUUID(), TENANT,
+                        be.myrmacta.domain.dossier.model.ElementType.PRODUCED_DOC, "Autre", "storage/doc.pdf",
+                        Map.of(), "system", NOW, null)));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> useCase.document("tok"))
+                .isInstanceOf(be.myrmacta.domain.workflow.portal.model.PortalAccessDeniedException.class)
+                .extracting(ex -> ((be.myrmacta.domain.workflow.portal.model.PortalAccessDeniedException) ex).internalReason())
+                .asString()
+                .contains("source element gone");
+        assertThat(useCase.context("tok").documentLabel()).isEqualTo("Document");
+
+        when(elements.findByIdAndTenantId(request.sourceElementId(), TENANT)).thenReturn(Optional.empty());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> useCase.document("tok"))
+                .isInstanceOf(be.myrmacta.domain.workflow.portal.model.PortalAccessDeniedException.class);
+    }
+
+    private be.myrmacta.domain.dossier.model.DossierElement element(String label) {
+        return new be.myrmacta.domain.dossier.model.DossierElement(request.sourceElementId(), request.dossierId(), TENANT,
+                be.myrmacta.domain.dossier.model.ElementType.PRODUCED_DOC, label, "storage/doc.pdf",
+                Map.of(), "system", NOW, null);
     }
 
     @Test

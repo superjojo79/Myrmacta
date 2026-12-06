@@ -96,8 +96,10 @@ class BuildingBlockApiTest {
 
         org.assertj.core.api.Assertions.assertThat(body).contains(id.toString()).doesNotContain(secret)
                 .doesNotContain("baseUrl").doesNotContain("config");
+        // La base de test est partagée : d'autres suites ont déjà enregistré des instances. Après retrait des
+        // paires value/label, il ne doit rester que la ponctuation du tableau, quel que soit leur nombre.
         org.assertj.core.api.Assertions.assertThat(body.replaceAll("\\{\"value\":\"[^\"]*\",\"label\":\"[^\"]*\"}", ""))
-                .isIn("[]", "[,]", "[,,]", "[,,,]", "[,,,,]", "[,,,,,]");
+                .matches("\\[*,*\\]");
     }
 
     private static final String DMN = """

@@ -33,6 +33,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.stubbing.Answer;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -96,10 +97,10 @@ class GetDossierToolTest {
         UUID dossierId = UUID.randomUUID();
         Dossier dossier = dossier(dossierId);
         when(getDossierUseCase.get(eq(dossierId), any())).thenReturn(dossier);
-        when(listDossierElementsUseCase.list(eq(dossierId), any(), eq(PageQuery.of(0, 100))))
-                .thenReturn(PageResult.of(List.of(element()), 0, 100, 1));
-        when(getDossierWorkflowHistoryUseCase.getHistory(eq(dossierId), eq(PageQuery.of(0, 100))))
-                .thenReturn(PageResult.of(List.of(historyLink(dossierId)), 0, 100, 1));
+        when(listDossierElementsUseCase.list(eq(dossierId), any(), any()))
+                .thenAnswer(sequentialPages(List.of(List.of(element("Note"))), 1));
+        when(getDossierWorkflowHistoryUseCase.getHistory(eq(dossierId), any()))
+                .thenAnswer(sequentialPages(List.of(List.of(historyLink(dossierId))), 1));
         when(listDossierRelationsUseCase.list(eq(dossierId), any()))
                 .thenReturn(List.of(relation(dossierId)));
 
@@ -117,8 +118,10 @@ class GetDossierToolTest {
     void exposesTheDossierIncidentsWithoutTheMessage() {
         UUID dossierId = UUID.randomUUID();
         when(getDossierUseCase.get(eq(dossierId), any())).thenReturn(dossier(dossierId));
-        when(listDossierElementsUseCase.list(eq(dossierId), any(), any())).thenReturn(PageResult.of(List.of(), 0, 100, 0));
-        when(getDossierWorkflowHistoryUseCase.getHistory(eq(dossierId), any())).thenReturn(PageResult.of(List.of(), 0, 100, 0));
+        when(listDossierElementsUseCase.list(eq(dossierId), any(), any()))
+                .thenAnswer(sequentialPages(List.of(List.of()), 0));
+        when(getDossierWorkflowHistoryUseCase.getHistory(eq(dossierId), any()))
+                .thenAnswer(sequentialPages(List.of(List.of()), 0));
         when(listDossierRelationsUseCase.list(eq(dossierId), any())).thenReturn(List.of());
         UUID linkId = UUID.randomUUID();
         when(incidentsUseCase.listForDossierSystem(dossierId)).thenReturn(List.of(
@@ -144,8 +147,8 @@ class GetDossierToolTest {
         UUID dossierId = UUID.randomUUID();
         Dossier dossier = dossier(dossierId);
         when(getDossierUseCase.getByReference(eq(TENANT), eq("REF-1"), any())).thenReturn(dossier);
-        when(listDossierElementsUseCase.list(any(), any(), any())).thenReturn(PageResult.empty(0, 100));
-        when(getDossierWorkflowHistoryUseCase.getHistory(any(), any())).thenReturn(PageResult.empty(0, 100));
+        when(listDossierElementsUseCase.list(any(), any(), any())).thenAnswer(sequentialPages(List.of(List.of()), 0));
+        when(getDossierWorkflowHistoryUseCase.getHistory(any(), any())).thenAnswer(sequentialPages(List.of(List.of()), 0));
         when(listDossierRelationsUseCase.list(any(), any())).thenReturn(List.of());
 
         tool.getDossier(null, "REF-1");
@@ -158,16 +161,27 @@ class GetDossierToolTest {
         UUID dossierId = UUID.randomUUID();
         Dossier dossier = dossier(dossierId);
         when(getDossierUseCase.get(eq(dossierId), any())).thenReturn(dossier);
-        when(listDossierElementsUseCase.list(eq(dossierId), any(), eq(PageQuery.of(0, 100))))
-                .thenReturn(PageResult.of(List.of(element()), 0, 100, 150));
-        when(listDossierElementsUseCase.list(eq(dossierId), any(), eq(PageQuery.of(1, 100))))
-                .thenReturn(PageResult.of(List.of(element()), 1, 100, 150));
-        when(getDossierWorkflowHistoryUseCase.getHistory(any(), any())).thenReturn(PageResult.empty(0, 100));
+        when(listDossierElementsUseCase.list(eq(dossierId), any(), any()))
+                .thenAnswer(sequentialPages(List.of(List.of(element("p0")), List.of(element("p1")), List.of(element("p2"))), 250));
+        when(getDossierWorkflowHistoryUseCase.getHistory(any(), any())).thenAnswer(sequentialPages(List.of(List.of()), 0));
         when(listDossierRelationsUseCase.list(any(), any())).thenReturn(List.of());
 
         GetDossierTool.Result result = tool.getDossier(dossierId.toString(), null);
 
-        assertThat(result.elements()).hasSize(2);
+        assertThat(result.elements()).extracting(DossierElementView::label).containsExactly("p0", "p1", "p2");
+    }
+
+    /** Une page demandée hors de la séquence (ou deux fois) échoue tout de suite : le drain ne peut pas tourner. */
+    private static <T> Answer<PageResult<T>> sequentialPages(List<List<T>> pages, long totalElements) {
+        int[] next = {0};
+        return invocation -> {
+            PageQuery query = invocation.getArgument(invocation.getArguments().length - 1);
+            if (next[0] >= pages.size() || query.page() != next[0]) {
+                throw new IllegalStateException("unexpected page " + query.page() + " (expected " + next[0] + ")");
+            }
+            int page = next[0]++;
+            return PageResult.of(pages.get(page), page, 100, totalElements);
+        };
     }
 
     private static Dossier dossier(UUID id) {
@@ -177,9 +191,9 @@ class GetDossierToolTest {
                 Map.of("amount", 10), null, 0L, "creator", now, "creator", now, null, null, null);
     }
 
-    private static DossierElementView element() {
+    private static DossierElementView element(String label) {
         return new DossierElementView(
-                UUID.randomUUID(), ElementType.NOTE, "Note", "user", Instant.now(), null, Map.of(), false);
+                UUID.randomUUID(), ElementType.NOTE, label, "user", Instant.now(), null, Map.of(), false);
     }
 
     private static DossierWorkflowLink historyLink(UUID dossierId) {

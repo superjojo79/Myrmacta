@@ -11,7 +11,10 @@ import be.myrmacta.domain.expression.model.InvalidExpressionException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -559,22 +562,32 @@ class JsonataExpressionEngineTest {
 
     @Test
     void criticalPathFlatteningOverASharedListIsStoppedByTheWorkBudgetBeforeTheNativeStep() {
-        // C1 : `[1..9999].$l` aplatit 9999 × 9999 références dans UNE étape native : OutOfMemoryError (2,7 s à 256 Mo).
-        assertRefusedFast("($l := [1..9999]; [1..9999].$l)");
-        assertRefusedFast("($x := $join([1..6500].(\"xxxxxxxxxx\")); $length($join([1..9999].$x)))");
-        assertRefusedFast("($x := $join([1..6500].(\"xxxxxxxxxx\")); $length($string([1..9999].$x)))");
-        assertRefusedFast("($l := [1..9999]; $count($distinct([1..9999].$l)))");
-        assertRefusedFast("($o := $merge([1..9999].{$string($): 1}); $count($keys([1..9999].$o)))");
-        assertRefusedFast("($o := $merge([1..9999].{$string($): 1}); $spread([1..9999].$o))");
+        // C1 : `[1..n].$l` aplatit n × n références dans UNE étape native. Budget resserré : l'échec cite le travail,
+        // et la taille reste courte si la charge est retirée (le produit 30×30 tient en mémoire).
+        JsonataExpressionEngine tight = new JsonataExpressionEngine(ExpressionLimits.DEFAULTS.withMaxWork(40), CLOCK);
+        for (String expr : List.of(
+                "($l := [1..30]; [1..30].$l)",
+                "($x := $join([1..8].(\"xx\")); $length($join([1..30].$x)))",
+                "($x := $join([1..8].(\"xx\")); $length($string([1..30].$x)))",
+                "($l := [1..30]; $count($distinct([1..30].$l)))",
+                "($o := $merge([1..30].{$string($): 1}); $count($keys([1..30].$o)))",
+                "($o := $merge([1..30].{$string($): 1}); $spread([1..30].$o))")) {
+            assertThatThrownBy(() -> tight.evaluate(expr, Map.of())).as(expr)
+                    .isInstanceOf(ExpressionEvaluationException.class)
+                    .hasMessageContaining("work budget");
+        }
+        assertThat(tight.evaluate("1 + 1", Map.of()).value()).isEqualTo(2L);
     }
 
     @Test
     void criticalSharedSubtreesHaveABoundedExpandedWeightSoEqualityAndHashingStayLinear() {
         // C2 : `{"a":$c,"b":$c}` imbriqué 28 fois = 2^28 chemins pour 28 objets ; `=` et `$distinct` parcourent tout.
-        assertRefusedFast(block("$a := $t(28); $b := $t(28); $a = $b"));
-        assertRefusedFast(block("$t(24)"));
-        assertRefusedFast(block("$string($t(24))"));
-        assertRefusedFast(block("$distinct([$t(22), 1])"));
+        // t(18) dépasse le poids par défaut (1 048 577 > 1 000 000). Un arbre plus profond ne change pas le refus,
+        // il ne fait que rallonger le mutant qui oublie le mémo.
+        assertRefusedFast(block("$a := $t(18); $b := $t(18); $a = $b"));
+        assertRefusedFast(block("$t(18)"));
+        assertRefusedFast(block("$string($t(18))"));
+        assertRefusedFast(block("$distinct([$t(18), 1])"));
         // Un arbre partagé de poids raisonnable reste permis (2^10 = 1024 feuilles).
         assertThat(engine.evaluate(block("$a := $t(10); $b := $t(10); $a = $b"), Map.of()).value()).isEqualTo(true);
     }
@@ -622,5 +635,83 @@ class JsonataExpressionEngineTest {
                     .isInstanceOf(InvalidExpressionException.class).hasMessageContaining("__");
         }
         engine.validate("items[a>0]#$i.a"); // la forme légitime reste permise
+    }
+
+    @Test
+    void weighAssignsTheExpandedWeightOfNullNumbersTextListsAndNestedObjects() {
+        JsonataExpressionEngine wide = new JsonataExpressionEngine(ExpressionLimits.DEFAULTS.withMaxValueWeight(10_000), CLOCK);
+        assertThat(weigh(wide, null)).isEqualTo(1L);
+        assertThat(weigh(wide, Boolean.TRUE)).isEqualTo(1L);
+        assertThat(weigh(wide, 4)).isEqualTo(1L);
+        assertThat(weigh(wide, "")).isEqualTo(1L);
+        assertThat(weigh(wide, "0123456789abcdef")).isEqualTo(2L);
+        assertThat(weigh(wide, List.of())).isEqualTo(1L);
+        assertThat(weigh(wide, List.of(1, 2))).isEqualTo(3L);
+        assertThat(weigh(wide, Map.of("a", 1, "b", 2))).isEqualTo(5L);
+        assertThat(weigh(wide, Map.of("a", List.of(1)))).isEqualTo(4L);
+        List<Object> shared = List.of(1);
+        assertThat(weigh(wide, List.of(shared, shared))).isEqualTo(5L);
+    }
+
+    @Test
+    void chargeWorkAddsTheListSizeAndStopsWhenTheBudgetIsCrossed() {
+        JsonataExpressionEngine wide = new JsonataExpressionEngine(ExpressionLimits.DEFAULTS.withMaxWork(100), CLOCK);
+        long[] work = {0};
+        charge(wide, List.of(1, 2, 3), work);
+        assertThat(work[0]).isEqualTo(4L);
+        charge(wide, "12345678", work);
+        assertThat(work[0]).isEqualTo(6L);
+        charge(wide, Map.of("a", 1, "b", 2), work);
+        assertThat(work[0]).isEqualTo(9L);
+
+        JsonataExpressionEngine tight = new JsonataExpressionEngine(ExpressionLimits.DEFAULTS.withMaxWork(3), CLOCK);
+        long[] small = {0};
+        charge(tight, 1, small);
+        charge(tight, 2, small);
+        charge(tight, 3, small);
+        assertThat(small[0]).isEqualTo(3L);
+        assertThatThrownBy(() -> charge(tight, List.of(1, 2, 3), small))
+                .isInstanceOf(ExpressionEvaluationException.class)
+                .hasMessageContaining("work budget (3 units)");
+    }
+
+    @Test
+    void theExpandedWeightBoundRefusesATwoElementListExactlyAtTheNextUnit() {
+        JsonataExpressionEngine room = new JsonataExpressionEngine(ExpressionLimits.DEFAULTS.withMaxValueWeight(3), CLOCK);
+        assertThat(room.evaluate("[1, 2]", Map.of()).value()).isEqualTo(List.of(1L, 2L));
+        JsonataExpressionEngine tight = new JsonataExpressionEngine(ExpressionLimits.DEFAULTS.withMaxValueWeight(2), CLOCK);
+        assertThatThrownBy(() -> tight.evaluate("[1, 2]", Map.of()))
+                .isInstanceOf(ExpressionEvaluationException.class)
+                .hasMessageContaining("shared parts are counted each time (max 2)");
+    }
+
+    private static long weigh(JsonataExpressionEngine engine, Object value) {
+        try {
+            Method method = JsonataExpressionEngine.class.getDeclaredMethod("weigh", Object.class, IdentityHashMap.class);
+            method.setAccessible(true);
+            return (long) method.invoke(engine, value, new IdentityHashMap<>());
+        } catch (InvocationTargetException e) {
+            if (e.getCause() instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw new IllegalStateException(e.getCause());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void charge(JsonataExpressionEngine engine, Object value, long[] work) {
+        try {
+            Method method = JsonataExpressionEngine.class.getDeclaredMethod("chargeWork", Object.class, long[].class);
+            method.setAccessible(true);
+            method.invoke(engine, value, work);
+        } catch (InvocationTargetException e) {
+            if (e.getCause() instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw new IllegalStateException(e.getCause());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

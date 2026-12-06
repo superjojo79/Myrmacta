@@ -146,11 +146,18 @@ class DecideSignatureUseCaseImplTest {
     @Test
     void concurrentDecisionThatLosesTheCompareAndSetIsRefused() {
         seed(SignatureMode.PARALLEL, ext(0, true), ext(1, true));
-        org.mockito.Mockito.doReturn(false).when(repository).update(any(), any());
+        java.util.concurrent.atomic.AtomicInteger updates = new java.util.concurrent.atomic.AtomicInteger();
+        org.mockito.Mockito.doAnswer(invocation -> {
+            if (updates.incrementAndGet() > 3) {
+                throw new IllegalStateException("compare-and-set did not stop");
+            }
+            return false;
+        }).when(repository).update(any(), any());
 
         assertThatThrownBy(() -> useCase.decideByToken("tok-0", Choice.SIGN, null))
                 .isInstanceOf(PortalAccessDeniedException.class);
         verify(listener, never()).outcomeRecorded(any());
+        verify(repository, times(3)).update(any(), any());
     }
 
     @Test

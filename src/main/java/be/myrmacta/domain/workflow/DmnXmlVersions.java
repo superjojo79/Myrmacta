@@ -70,7 +70,13 @@ public final class DmnXmlVersions {
         StringBuilder out = new StringBuilder(xml.length());
         int i = 0;
         int n = xml.length();
+        // Chaque tour correct consomme au moins un caractère. Au-delà, le curseur ne progresse plus : on échoue
+        // au lieu de relire le même commentaire ou la même déclaration.
+        int remaining = n;
         while (i < n) {
+            if (remaining-- == 0) {
+                throw new IllegalStateException("comment scan did not advance");
+            }
             while (i < n && Character.isWhitespace(xml.charAt(i))) {
                 out.append(xml.charAt(i));
                 i++;

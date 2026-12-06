@@ -1,6 +1,7 @@
 package be.myrmacta.infrastructure.notification.template;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.myrmacta.domain.document.model.TemplateProcessingException;
@@ -8,6 +9,12 @@ import be.myrmacta.domain.document.model.TemplateStatus;
 import be.myrmacta.domain.notification.template.model.NotificationTemplate;
 import be.myrmacta.domain.notification.template.model.RenderedNotification;
 import be.myrmacta.infrastructure.config.NotificationTemplateProperties;
+import be.myrmacta.infrastructure.document.BoundedTestExecution;
+import be.myrmacta.infrastructure.document.ExpressionLimits;
+import be.myrmacta.infrastructure.document.ManualClock;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -15,8 +22,10 @@ import java.util.Map;
 import java.util.UUID;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+@ExtendWith(BoundedTestExecution.class)
 class ThymeleafNotificationTemplateRendererTest {
 
     private final ThymeleafNotificationTemplateRenderer renderer =
@@ -239,8 +248,8 @@ class ThymeleafNotificationTemplateRendererTest {
         assertThat(result.htmlBody()).contains("<p>Texte</p>");
     }
 
-    private static final String BIG_LOOP = "[# th:each=\"i : ${#numbers.sequence(1,4000)}\"]"
-            + "[# th:each=\"j : ${#numbers.sequence(1,4000)}\"]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx[/][/]";
+    private static final String BIG_LOOP = "[# th:each=\"i : ${#numbers.sequence(1,1001)}\"]"
+            + "[# th:each=\"j : ${#numbers.sequence(1,1001)}\"]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx[/][/]";
 
     @Test
     void aHugeLoopNest_failsAsATemplateProcessingException_quickly_withoutOutOfMemory() {
@@ -275,16 +284,16 @@ class ThymeleafNotificationTemplateRendererTest {
     @Test
     void hugeUtilityArguments_areRefused_withoutAValueInTheMessage() {
         for (String expression : List.of(
-                "${#numbers.sequence(1,2000000000)}",
-                "${#strings.repeat('a',2000000000)}",
+                "${#numbers.sequence(1,5000)}",
+                "${#strings.repeat('a',5000)}",
                 "${#strings.repeat('abcdefghij',500)}",
                 "${#strings.randomAlphanumeric(10)}",
-                "${#numbers.formatInteger(1,2000000000)}")) {
+                "${#numbers.formatInteger(1,5000)}")) {
             String body = "[# th:each=\"i : " + expression + "\"]x[/]";
             assertThatThrownBy(() -> renderer.render(template("S", "[[" + expression + "]]" + body, null), model("R", "L")))
                     .as(expression)
                     .isInstanceOf(TemplateProcessingException.class)
-                    .satisfies(e -> assertThat(e.getMessage()).doesNotContain("2000000000"));
+                    .satisfies(e -> assertThat(e.getMessage()).doesNotContain("5000"));
         }
     }
 
@@ -379,7 +388,7 @@ class ThymeleafNotificationTemplateRendererTest {
         assertTimeoutPreemptively(Duration.ofSeconds(2), () -> assertThatThrownBy(
                         () -> renderer.render(template, secretModel()))
                 .isInstanceOf(TemplateProcessingException.class)
-                .satisfies(e -> assertThat(e.getMessage()).doesNotContain(SECRET).doesNotContain("2000000000")));
+                .satisfies(e -> assertThat(e.getMessage()).doesNotContain(SECRET).doesNotContain("5000")));
     }
 
     @Test
@@ -501,5 +510,50 @@ class ThymeleafNotificationTemplateRendererTest {
         text.append("[[${a22}]]").append("[/]".repeat(23));
 
         assertFailsFast(template("S", text.toString(), null));
+    }
+
+    /**
+     * L'écrivain borné vérifie l'échéance et remet le compteur de concaténation à chaque écriture.
+     * Appel direct : retirer l'un des deux appels fait échouer l'assertion, sans gabarit qui boucle.
+     */
+    @Test
+    void boundedWriter_checksTheDeadlineAndResetsTheMaterializedTotal() throws Exception {
+        Class<?> budgetType = Class.forName(
+                "be.myrmacta.infrastructure.notification.template.ThymeleafNotificationTemplateRenderer$ByteBudget");
+        Class<?> writerType = Class.forName(
+                "be.myrmacta.infrastructure.notification.template.ThymeleafNotificationTemplateRenderer$BoundedWriter");
+        Constructor<?> budgetConstructor = budgetType.getDeclaredConstructor(int.class);
+        budgetConstructor.setAccessible(true);
+        Constructor<?> writerConstructor = writerType.getDeclaredConstructor(budgetType);
+        writerConstructor.setAccessible(true);
+        Method write = writerType.getDeclaredMethod("write", char[].class, int.class, int.class);
+        write.setAccessible(true);
+        Object writer = writerConstructor.newInstance(budgetConstructor.newInstance(1_000));
+
+        ManualClock clock = new ManualClock(0L);
+        ExpressionLimits limits = new ExpressionLimits(10, 100, 0L, 5L);
+        try (ExpressionLimits.Scope ignored = limits.begin(clock)) {
+            ExpressionLimits.accountMaterialized(8);
+            write.invoke(writer, new char[] {'o', 'k'}, 0, 2);
+            assertThatCode(() -> ExpressionLimits.accountMaterialized(8)).doesNotThrowAnyException();
+
+            clock.advance(5_000_001L);
+            assertThatThrownBy(() -> invokeWrite(write, writer))
+                    .isInstanceOf(org.thymeleaf.exceptions.TemplateProcessingException.class)
+                    .hasMessage("Template cost limit exceeded (render time limit exceeded)");
+        }
+    }
+
+    private static void invokeWrite(Method write, Object writer) {
+        try {
+            write.invoke(writer, new char[] {'x'}, 0, 1);
+        } catch (InvocationTargetException ex) {
+            if (ex.getCause() instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw new IllegalStateException(ex.getCause());
+        } catch (IllegalAccessException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 }

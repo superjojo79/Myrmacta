@@ -9,9 +9,11 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+@ExtendWith(BoundedTestExecution.class)
 class ThymeleafHtmlTemplateProcessorTest {
 
     private final ThymeleafHtmlTemplateProcessor processor = new ThymeleafHtmlTemplateProcessor();

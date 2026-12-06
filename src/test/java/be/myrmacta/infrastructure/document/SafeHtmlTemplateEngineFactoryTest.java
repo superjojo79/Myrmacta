@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.dialect.IDialect;
 import org.thymeleaf.standard.StandardDialect;
@@ -15,6 +16,7 @@ import org.thymeleaf.standard.StandardDialect;
  * blanche. Une montée de version qui ajoute un processeur au dialecte standard fait échouer ce test : il faut
  * alors le relire et le classer (autorisé ou désactivé) au lieu de le laisser entrer en silence.
  */
+@ExtendWith(BoundedTestExecution.class)
 class SafeHtmlTemplateEngineFactoryTest {
 
     private static Set<String> names(Set<? extends Object> processors) {

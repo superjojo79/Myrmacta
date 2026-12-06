@@ -392,6 +392,20 @@ class EboxInboundConnectorTest {
     }
 
     @Test
+    void anEmptyRegistryDeliversNothing() {
+        assertThat(poll(config())).isEmpty();
+        assertThat(journal.taken).isEmpty();
+    }
+
+    @Test
+    void aSingleMessageIsTakenExactlyOnce() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+
+        assertThat(poll(config())).extracting(event -> event.variables().get("eboxMessageId")).containsExactly("m-1");
+        assertThat(journal.taken).extracting(EboxTakenMessage::messageId).containsExactly("m-1");
+    }
+
+    @Test
     void theCapPerPollLeavesTheRestForTheNextPollWithoutMovingTheCursor() {
         connector = connector(new InboundConnectorProperties(1, 26_214_400L, 20_000, 10_485_760L, 30, 1_048_576L));
         ebox.add("myrmacta", message("m-2", "myrmacta", "2026-11-19T09:00:00+01:00"));

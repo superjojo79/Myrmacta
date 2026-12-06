@@ -10,9 +10,13 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.lang.reflect.Constructor;
+import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.Flow;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,6 +68,30 @@ class BoundedResponseBodyTest {
 
     private HttpRequest get(String path) {
         return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + path)).build();
+    }
+
+    @Test
+    void aBoundOnSubscribeRequestsTheWholeUpstream() throws Exception {
+        Class<?> bounded = Class.forName("be.myrmacta.infrastructure.assistant.BoundedResponseBody$Bounded");
+        Constructor<?> constructor = bounded.getDeclaredConstructor(int.class);
+        constructor.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        HttpResponse.BodySubscriber<byte[]> subscriber =
+                (HttpResponse.BodySubscriber<byte[]>) constructor.newInstance(32);
+        AtomicLong requested = new AtomicLong(-1);
+        subscriber.onSubscribe(new Flow.Subscription() {
+            @Override
+            public void request(long n) {
+                requested.set(n);
+            }
+
+            @Override
+            public void cancel() {
+                requested.set(-2);
+            }
+        });
+
+        assertThat(requested).hasValue(Long.MAX_VALUE);
     }
 
     @Test

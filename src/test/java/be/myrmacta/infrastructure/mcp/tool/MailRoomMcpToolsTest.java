@@ -21,6 +21,7 @@ import be.myrmacta.domain.dossier.port.in.ListDossierRelationsUseCase;
 import be.myrmacta.domain.dossier.port.out.DossierElementRepository;
 import be.myrmacta.domain.dossier.port.out.DossierWorkflowLinkRepository;
 import be.myrmacta.domain.mailroom.port.out.MailMessageIndex;
+import be.myrmacta.domain.shared.PageQuery;
 import be.myrmacta.domain.shared.PageResult;
 import be.myrmacta.domain.user.port.in.UserGroupsUseCase;
 import be.myrmacta.domain.workflow.model.WorkflowTaskView;
@@ -169,7 +170,48 @@ class MailRoomMcpToolsTest {
     }
 
     private void tasks(WorkflowTaskView... views) {
-        when(workflowTasks.getTasks(eq(linkId), any(), any())).thenReturn(new PageResult<>(List.of(views), 0, 100, views.length, 1));
+        when(workflowTasks.getTasks(eq(linkId), any(), any())).thenAnswer(invocation -> {
+            PageQuery query = invocation.getArgument(2);
+            if (query.page() != 0) {
+                throw new IllegalStateException("unexpected page " + query.page());
+            }
+            return new PageResult<>(List.of(views), 0, 100, views.length, 1);
+        });
+    }
+
+    @Test
+    void anEmptyOpenTaskListReportsTheTaskMissing() {
+        tasks();
+
+        assertThatThrownBy(() -> as(() -> tools.completeTask(linkId.toString(), "t9", false)))
+                .hasMessageContaining("not found");
+    }
+
+    @Test
+    void aTaskFoundOnTheThirdPageIsTheOneCompleted() {
+        WorkflowTaskView first = new WorkflowTaskView("t0", "Ignorer", null, null, Instant.EPOCH, null, List.of("COURRIER"));
+        WorkflowTaskView second = new WorkflowTaskView("t1", "Aussi", null, null, Instant.EPOCH, null, List.of("COURRIER"));
+        WorkflowTaskView third = new WorkflowTaskView("t2", "Trier", null, null, Instant.EPOCH, null, List.of("COURRIER"));
+        int[] next = {0};
+        when(workflowTasks.getTasks(eq(linkId), any(), any())).thenAnswer(invocation -> {
+            PageQuery query = invocation.getArgument(2);
+            if (query.page() != next[0]) {
+                throw new IllegalStateException("unexpected page " + query.page());
+            }
+            int page = next[0]++;
+            List<WorkflowTaskView> content = switch (page) {
+                case 0 -> List.of(first);
+                case 1 -> List.of(second);
+                case 2 -> List.of(third);
+                default -> throw new IllegalStateException("unexpected page " + page);
+            };
+            return new PageResult<>(content, page, 100, 3, 3);
+        });
+
+        assertThat(as(() -> tools.completeTask(linkId.toString(), "t2", true)))
+                .containsEntry("taskId", "t2")
+                .containsEntry("taskName", "Trier")
+                .containsEntry("done", false);
     }
 
     private <T> T as(java.util.function.Supplier<T> action) {

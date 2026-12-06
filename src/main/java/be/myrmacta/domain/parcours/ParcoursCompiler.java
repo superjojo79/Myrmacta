@@ -515,6 +515,11 @@ public final class ParcoursCompiler {
             // Deux branches vers la même étape : identifiant unique (suffixe _2, _3…).
             String unique = base;
             for (int n = 2; flowIds.contains(unique); n++) {
+                // Les suffixes libres sont atteints avant n = taille + 2. Au-delà, l'indice ne cherche plus un identifiant
+                // libre : on échoue au lieu de boucler.
+                if (n > flowIds.size() + 2) {
+                    throw new IllegalStateException("flow id did not advance");
+                }
                 unique = base + "_" + n;
             }
             flowIds.add(unique);

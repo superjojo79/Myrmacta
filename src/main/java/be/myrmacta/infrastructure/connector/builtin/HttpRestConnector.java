@@ -727,7 +727,13 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
     /** Décodage des {@code %XX} d'un segment (déjà validé), octet par octet en ISO-8859-1 : suffit pour repérer les points. */
     private static String percentDecode(String segment) {
         StringBuilder out = new StringBuilder(segment.length());
+        int previous = -1;
         for (int i = 0; i < segment.length(); i++) {
+            // Un indice qui recule (i += 2 devenu i -= 2, ou le pas de boucle inversé) ne termine plus.
+            if (i <= previous) {
+                throw new IllegalArgumentException("path must not contain . or .. segments");
+            }
+            previous = i;
             char c = segment.charAt(i);
             if (c == '%' && i + 2 < segment.length()) {
                 out.append((char) Integer.parseInt(segment.substring(i + 1, i + 3), 16));
@@ -745,7 +751,14 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
      * pourcent (double encodage) ni caractère de contrôle. Une valeur arbitraire passe par {@code pathParams}.
      */
     private static void assertNoDangerousEscapes(String template) {
+        int previous = -1;
         for (int i = template.indexOf('%'); i >= 0; i = template.indexOf('%', i + 1)) {
+            // indexOf à partir de i+1 ne peut pas revoir le même « % ». S'il le revoit, le curseur recule : on refuse
+            // au lieu de boucler. Les chemins réels ne passent pas ici.
+            if (i <= previous) {
+                throw new IllegalArgumentException("path must not contain an encoded /, \\, ., ;, % or control character");
+            }
+            previous = i;
             int code = Integer.parseInt(template.substring(i + 1, i + 3), 16);
             // 0xC0/0xC1 : UTF-8 sur-long (%C0%AE vaut « . » pour un décodeur laxiste).
             if (code < 0x20 || code == 0x7F || code == 0xC0 || code == 0xC1 || "/\\.;%".indexOf(code) >= 0) {

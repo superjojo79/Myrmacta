@@ -64,6 +64,20 @@ class NotificationPayloadJsonTest {
     }
 
     @Test
+    void email_withOriginDossier_writesTheIdAndOmitsTheKeyWhenAbsent() throws Exception {
+        UUID dossierId = UUID.fromString("33333333-3333-3333-3333-333333333333");
+
+        assertThat(NotificationPayloadJson.email("a@b.c", "S", "B", null, null, dossierId))
+                .isEqualTo("{\"to\":\"a@b.c\",\"subject\":\"S\",\"body\":\"B\",\"dossierId\":\"" + dossierId + "\"}");
+        assertThat(NotificationPayloadJson.email("a@b.c", "S", "B", "<p>H</p>", null, dossierId))
+                .isEqualTo("{\"to\":\"a@b.c\",\"subject\":\"S\",\"body\":\"B\",\"htmlBody\":\"<p>H</p>\",\"dossierId\":\""
+                        + dossierId + "\"}");
+        JsonNode without = MAPPER.readTree(NotificationPayloadJson.email("a@b.c", "S", "B", null, null, null));
+        assertThat(without.has("dossierId")).isFalse();
+        assertThat(without.has("htmlBody")).isFalse();
+    }
+
+    @Test
     void browser_nullPayload_becomesEmptyObject() throws Exception {
         UUID inboxId = UUID.fromString("22222222-2222-2222-2222-222222222222");
         JsonNode node = MAPPER.readTree(NotificationPayloadJson.browser("user-1", null, inboxId));

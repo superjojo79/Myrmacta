@@ -96,7 +96,7 @@ class BoundedResponseBodyTest {
 
     @Test
     void aNormalAnswerIsReturnedWhole() throws IOException {
-        var response = BoundedResponseBody.send(client, get("/ok"), Duration.ofSeconds(5), 1024);
+        var response = BoundedResponseBody.send(client, get("/ok"), Duration.ofMillis(800), 1024);
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(new String(response.body(), StandardCharsets.UTF_8)).isEqualTo("{\"ok\":true}");
     }
@@ -111,7 +111,7 @@ class BoundedResponseBodyTest {
 
     @Test
     void anAnswerLargerThanTheBoundIsRefused() {
-        assertThatThrownBy(() -> BoundedResponseBody.send(client, get("/big"), Duration.ofSeconds(5), 1024))
+        assertThatThrownBy(() -> BoundedResponseBody.send(client, get("/big"), Duration.ofMillis(800), 1024))
                 .isInstanceOf(IOException.class)
                 .hasRootCauseMessage("the provider answer is too large");
     }

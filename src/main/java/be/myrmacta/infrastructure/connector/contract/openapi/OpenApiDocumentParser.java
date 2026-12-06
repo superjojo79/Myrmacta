@@ -16,7 +16,7 @@ import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * (TODO §158, D-CONTRACT-OPENAPI-SAFE-PARSE) Lit un document JSON ou YAML en arbre de {@code Map}/{@code List}/scalaires, avec des bornes dures : taille, profondeur,
+ * (TODO §158, D-CONTRACT-OPENAPI-SAFE-PARSE) Lit un document JSON ou YAML en arbre de {@code Map}/{@code List}/scalaires, avec des bornes dures : taille en octets (JSON comme YAML, avant l'analyse), profondeur,
  * alias YAML (bombe « billion laughs »), clés dupliquées, types YAML étendus (constructeur sûr, dates gardées en texte).
  * Aucune classe n'est instanciée à partir du document.
  */
@@ -28,6 +28,9 @@ final class OpenApiDocumentParser {
 
     @SuppressWarnings("unchecked")
     static Map<String, Object> parse(byte[] document, int maxBytes) {
+        if (document.length > maxBytes) {
+            throw new ConnectorValidationException("openapi: le document dépasse la limite de " + maxBytes + " octets");
+        }
         String decoded = decode(document);
         String text = decoded.startsWith("\uFEFF") ? decoded.substring(1) : decoded;
         Object root;

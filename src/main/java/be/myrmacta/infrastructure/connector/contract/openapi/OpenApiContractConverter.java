@@ -502,10 +502,7 @@ public class OpenApiContractConverter implements OpenApiContractReader {
 
         /** Convertit à la demande le schéma nommé visé par {@code ref} ; {@code null} : à remplacer par « tout ». */
         private String namedSchema(String ref) {
-            if (!ref.startsWith(SCHEMA_REF) || ref.indexOf('/', SCHEMA_REF.length()) >= 0) {
-                throw refuse("only local references to #/components/schemas/Name are followed");
-            }
-            String original = ref.substring(SCHEMA_REF.length());
+            String original = localName(ref, SCHEMA_REF);
             if (!rawSchemas.containsKey(original)) {
                 throw refuse("a $ref targets a schema that the document does not define");
             }
@@ -587,10 +584,7 @@ public class OpenApiContractConverter implements OpenApiContractReader {
                     return current;
                 }
                 String prefix = "#/components/" + section + "/";
-                if (!ref.startsWith(prefix) || ref.indexOf('/', prefix.length()) >= 0) {
-                    throw refuse("only local references to #/components/" + section + "/Name are followed");
-                }
-                Object target = map(components().get(section)).get(ref.substring(prefix.length()));
+                Object target = map(components().get(section)).get(localName(ref, prefix));
                 if (!(target instanceof Map)) {
                     throw refuse("a $ref targets a " + section + " entry that the document does not define");
                 }
@@ -620,6 +614,14 @@ public class OpenApiContractConverter implements OpenApiContractReader {
             } else if (!warnings.contains(message)) {
                 droppedWarnings++;
             }
+        }
+
+        /** Nom après {@code #/components/…/}. Vide ou contenant un {@code /} : ce n'est pas un nom, on refuse avant tout accès. */
+        private static String localName(String ref, String prefix) {
+            if (!ref.startsWith(prefix) || ref.length() == prefix.length() || ref.indexOf('/', prefix.length()) >= 0) {
+                throw refuse("only local references to " + prefix + "Name are followed");
+            }
+            return ref.substring(prefix.length());
         }
 
         private static ConnectorValidationException refuse(String message) {

@@ -619,6 +619,12 @@
                             <targetTests>${pit.targetTests}</targetTests>
                             <!-- Méthodes @Bean jamais réexécutées sous un contexte de test en cache (faux survivants), ou
                                  classe testée seulement sous contexte Spring (AssistantIntegrationTest). -->
+                            <!-- uniqueId : la négation de !used.add ne termine jamais (TODO §108, 2026-12-06).
+                                 PIT ne filtre excludedMethods que par nom de méthode : uniqueId n'existe que dans
+                                 OpenApiContractConverter$Run. -->
+                            <excludedMethods>
+                                <param>uniqueId</param>
+                            </excludedMethods>
                             <excludedClasses>
                                 <param>be.myrmacta.infrastructure.security.SecurityConfig*</param>
                                 <param>be.myrmacta.infrastructure.security.PortalSecurityConfig*</param>

@@ -27,8 +27,8 @@ contenu viennent du contrat ; `connectorRequest` ne donne que `{pathParams, quer
 **D-CONTRACT-NO-VALUE** — Un écart ne porte que le chemin et le mot-clé, jamais la valeur ; 20 écarts au plus.
 **D-CONTRACT-OPENAPI-SUBSET** — L'import produit un contrat au plus aussi strict que le document : ce qui sort du sous-ensemble est
 écarté avec un avertissement, jamais durci ; une opération invalide est écartée avec sa raison.
-**D-CONTRACT-OPENAPI-SAFE-PARSE** — Analyseur sûr (2 Mio, 64 niveaux, 20 alias, clés dupliquées refusées, aucune classe instanciée) ; le
-document n'est pas conservé.
+**D-CONTRACT-OPENAPI-SAFE-PARSE** — Analyseur sûr (2 Mio en octets, JSON comme YAML, avant l'analyse ; 64 niveaux, 20 alias,
+clés dupliquées refusées, aucune classe instanciée) ; un `$ref` local sans nom est refusé ; le document n'est pas conservé.
 **D-CONTRACT-DESIGN-AID** — Tout ce que fait l'API d'administration est aussi exposé en MCP, mode conception, avec les mêmes règles et les
 mêmes cas d'usage : `list_connector_operations`, `describe_connector_operation` (gabarit des champs obligatoires de `connectorRequest`),
 `get_connector_contract` (révision active ou numéro donné), `list_connector_contract_revisions`, `define_connector_contract` (`dryRun`),

@@ -178,7 +178,8 @@ class CardSignatureUseCaseImplTest {
         assertThatThrownBy(() -> useCase.completeInternal("mallory", bob.id(), completion(NOW, sourceDigest())))
                 .isInstanceOf(PortalAccessDeniedException.class);
         assertThat(useCase.prepareInternal("bob", bob.id(), input()).documentDigest()).isEqualTo(sourceDigest());
-        useCase.completeInternal("bob", bob.id(), completion(NOW, sourceDigest()));
+        assertThat(useCase.completeInternal("bob", bob.id(), completion(NOW, sourceDigest())).requestStatus())
+                .isEqualTo(SignatureStatus.SIGNED);
 
         verify(submit).submitAssembledInternal(org.mockito.ArgumentMatchers.eq("bob"), org.mockito.ArgumentMatchers.eq(bob.id()), any());
     }
@@ -279,5 +280,42 @@ class CardSignatureUseCaseImplTest {
     @Test
     void signerFixtureIsExternalWithAToken() {
         assertThat(external(request.id(), 0, true, "x@example.org")).isNotNull();
+    }
+
+    @Test
+    void inputsAtTheExactBoundsAreAcceptedAndOneByteOverIsNot() {
+        byte[] certificate = new byte[CardSignatureUseCaseImpl.MAX_CERTIFICATE_BYTES];
+        certificate[0] = 1;
+        byte[] chainEntry = new byte[CardSignatureUseCaseImpl.MAX_CERTIFICATE_BYTES];
+        chainEntry[0] = 2;
+        List<byte[]> chain = java.util.Collections.nCopies(CardSignatureUseCaseImpl.MAX_CHAIN_LENGTH, chainEntry);
+        byte[] signature = new byte[CardSignatureUseCaseImpl.MAX_SIGNATURE_BYTES];
+        signature[0] = 9;
+
+        useCase.prepareByToken("tok", new CardInput(certificate, chain));
+        useCase.completeByToken("tok", new Completion(certificate, chain, NOW, sourceDigest(), signature));
+
+        verify(port).prepareCardSignature(any());
+        verify(port).assembleCardSignature(any(), org.mockito.ArgumentMatchers.eq(signature));
+
+        assertThatThrownBy(() -> useCase.completeByToken("tok",
+                        new Completion(new byte[CardSignatureUseCaseImpl.MAX_CERTIFICATE_BYTES + 1], List.of(), NOW,
+                                sourceDigest(), SIGNATURE)))
+                .isInstanceOf(InvalidCardSignatureInputException.class);
+        verify(port, org.mockito.Mockito.times(1)).assembleCardSignature(any(), any());
+    }
+
+    @Test
+    void anInternalSignerWhoseRequestIsClosedIsRefusedBeforeThePortIsCalled() {
+        Signer bob = signers.get(1);
+        repository.updateRequest(request.closed(be.myrmacta.domain.signature.model.SignatureOutcome.CANCELLED, null, NOW));
+
+        assertThatThrownBy(() -> useCase.prepareInternal("bob", bob.id(), input()))
+                .isInstanceOf(PortalAccessDeniedException.class);
+        assertThatThrownBy(() -> useCase.completeInternal("bob", bob.id(), completion(NOW, sourceDigest())))
+                .isInstanceOf(PortalAccessDeniedException.class);
+        verify(port, never()).prepareCardSignature(any());
+        verify(port, never()).assembleCardSignature(any(), any());
+        verify(submit, never()).submitAssembledInternal(any(), any(), any());
     }
 }

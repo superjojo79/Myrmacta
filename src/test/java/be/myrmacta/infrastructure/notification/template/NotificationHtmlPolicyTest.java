@@ -166,10 +166,25 @@ class NotificationHtmlPolicyTest {
 
     @Test
     void clean_doesNotNestABodyInsideTheDocumentBody() {
-        String cleaned = NotificationHtmlPolicy.clean("<body><p>x</p></body>");
+        assertThat(count(NotificationHtmlPolicy.clean("texte seul"), "<body")).isEqualTo(1);
+        String one = NotificationHtmlPolicy.clean("<body><p>x</p></body>");
+        assertThat(one).contains("<p>x</p>");
+        assertThat(count(one, "<body")).isEqualTo(1);
+        String two = NotificationHtmlPolicy.clean("<body><body><p>y</p></body></body>");
+        assertThat(two).contains("<p>y</p>");
+        assertThat(count(two, "<body")).isEqualTo(1);
+    }
 
-        assertThat(cleaned).contains("<p>x</p>");
-        assertThat(count(cleaned, "<body")).isEqualTo(1);
+    @Test
+    void aForbiddenThymeleafNameReportsTheLineAtTheStartMiddleAndEnd() {
+        assertThat(NotificationHtmlPolicy.violations("<p th:href=\"${x}\">a</p>"))
+                .anyMatch(v -> v.contains("th:href") && v.contains("at line 1"));
+        assertThat(NotificationHtmlPolicy.violations("ok\n<p th:href=\"${x}\">a</p>"))
+                .anyMatch(v -> v.contains("at line 2"));
+        assertThat(NotificationHtmlPolicy.violations("ok\n<p>a</p>\n<p th:src=\"${x}\">b</p>"))
+                .anyMatch(v -> v.contains("th:src") && v.contains("at line 3"));
+        assertThat(NotificationHtmlPolicy.violations("a\nb th:utext=\"${x}\" encore\nc"))
+                .anyMatch(v -> v.contains("th:utext") && v.contains("at line 2"));
     }
 
     @Test

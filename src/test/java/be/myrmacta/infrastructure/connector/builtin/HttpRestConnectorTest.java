@@ -611,6 +611,19 @@ class HttpRestConnectorTest {
     }
 
     @Test
+    void execute_baseUrl_keepsASafePercentEncodingAndRejectsTheDangerousOnesExactly() throws Exception {
+        connector.execute(BASE_URL_INSTANCE, Map.of("path", "/users/%41b"));
+        assertTarget("https://api.example.com/v1/users/%41b");
+
+        for (String path : List.of("/a/%2e%2e", "/a/%2E%2E", "/a/%2Fsecret", "/a%zz", "/a%", "/a/%")) {
+            assertThatThrownBy(() -> connector.execute(BASE_URL_INSTANCE, Map.of("path", path)))
+                    .as(path)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(httpSender.last.url()).isEqualTo("https://api.example.com/v1/users/%41b");
+    }
+
+    @Test
     void execute_baseUrl_refusesDotSegmentOrEmptyPathParam() {
         for (Object value : List.of("..", ".", "")) {
             assertThatThrownBy(() -> connector.execute(BASE_URL_INSTANCE,

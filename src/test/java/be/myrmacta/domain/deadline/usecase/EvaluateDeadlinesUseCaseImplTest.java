@@ -26,6 +26,7 @@ import be.myrmacta.domain.dossier.port.out.DossierElementRepository;
 import be.myrmacta.domain.dossier.port.out.DossierWorkflowLinkRepository;
 import be.myrmacta.domain.notification.model.NotificationEvent;
 import be.myrmacta.domain.notification.port.in.SendNotificationUseCase;
+import be.myrmacta.domain.shared.PageQuery;
 import be.myrmacta.domain.shared.PageResult;
 import be.myrmacta.domain.user.model.UserGroup;
 import be.myrmacta.domain.user.model.UserGroupNotFoundException;
@@ -128,7 +129,7 @@ class EvaluateDeadlinesUseCaseImplTest {
     void theDayAfterTheOpenTasksGoToTheEscalationGroup_withANoteAndNotifications() {
         when(links.findActiveByDossierId(dossierId)).thenReturn(Optional.of(link));
         List<WorkflowTaskView> tasks = List.of(task("t1", "Traiter la facture"), task("t2", "Valider"));
-        when(engine.listActiveTasks(eq("pi-1"), eq(TENANT), any())).thenReturn(new PageResult<>(tasks, 0, 100, 2, 1));
+        when(engine.listActiveTasks(eq("pi-1"), eq(TENANT), any())).thenAnswer(onlyPage(tasks));
         when(engine.reassignTaskToGroup(any(), any(), any(), any())).thenReturn(new TaskGroupReassignment("x", List.of(), null));
 
         useCase.scan(TENANT, at("2026-12-01"), Runnable::run);
@@ -169,8 +170,7 @@ class EvaluateDeadlinesUseCaseImplTest {
                 engine, linkGroups, elements, Locale.ENGLISH);
         when(links.findActiveByDossierId(dossierId)).thenReturn(Optional.of(link));
         WorkflowTaskView handle = task("t1", "Handle the invoice");
-        when(engine.listActiveTasks(eq("pi-1"), eq(TENANT), any()))
-                .thenReturn(new PageResult<>(List.of(handle), 0, 100, 1, 1));
+        when(engine.listActiveTasks(eq("pi-1"), eq(TENANT), any())).thenAnswer(onlyPage(List.of(handle)));
         when(engine.reassignTaskToGroup(any(), any(), any(), any())).thenReturn(new TaskGroupReassignment("x", List.of(), null));
 
         useCase.scan(TENANT, at("2026-12-01"), Runnable::run);
@@ -220,6 +220,41 @@ class EvaluateDeadlinesUseCaseImplTest {
 
     private static Instant at(String day) {
         return Instant.parse(day + "T09:00:00Z");
+    }
+
+    @Test
+    void escalationReassignsEveryTaskAcrossThreePages() {
+        when(links.findActiveByDossierId(dossierId)).thenReturn(Optional.of(link));
+        List<List<WorkflowTaskView>> pages = List.of(
+                List.of(task("t1", "Un")),
+                List.of(task("t2", "Deux")),
+                List.of(task("t3", "Trois")));
+        int[] next = {0};
+        when(engine.listActiveTasks(eq("pi-1"), eq(TENANT), any())).thenAnswer(invocation -> {
+            PageQuery query = invocation.getArgument(2);
+            if (query.page() != next[0] || next[0] >= pages.size()) {
+                throw new IllegalStateException("unexpected page " + query.page());
+            }
+            int page = next[0]++;
+            return new PageResult<>(pages.get(page), page, 100, 3, 3);
+        });
+        when(engine.reassignTaskToGroup(any(), any(), any(), any())).thenReturn(new TaskGroupReassignment("x", List.of(), null));
+
+        useCase.scan(TENANT, at("2026-12-01"), Runnable::run);
+
+        verify(engine).reassignTaskToGroup("pi-1", "t1", "DIRECTION", TENANT);
+        verify(engine).reassignTaskToGroup("pi-1", "t2", "DIRECTION", TENANT);
+        verify(engine).reassignTaskToGroup("pi-1", "t3", "DIRECTION", TENANT);
+    }
+
+    private static org.mockito.stubbing.Answer<PageResult<WorkflowTaskView>> onlyPage(List<WorkflowTaskView> tasks) {
+        return invocation -> {
+            PageQuery query = invocation.getArgument(2);
+            if (query.page() != 0) {
+                throw new IllegalStateException("unexpected page " + query.page());
+            }
+            return new PageResult<>(tasks, 0, 100, tasks.size(), 1);
+        };
     }
 
     private static WorkflowTaskView task(String id, String name) {

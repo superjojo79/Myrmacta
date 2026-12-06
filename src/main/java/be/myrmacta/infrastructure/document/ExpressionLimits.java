@@ -1,5 +1,6 @@
 package be.myrmacta.infrastructure.document;
 
+import java.util.function.LongSupplier;
 import org.thymeleaf.exceptions.TemplateProcessingException;
 
 /**
@@ -26,8 +27,17 @@ public record ExpressionLimits(int utilityMaxSize, int stringMaxChars, long budg
 
     /** Ouvre un budget neuf pour un rendu ; à fermer (try-with-resources) à la fin du rendu. */
     public Scope begin() {
+        return begin(System::nanoTime);
+    }
+
+    /**
+     * Même budget, avec une horloge fournie à la place de {@link System#nanoTime()}. {@link #begin()} reste
+     * l'horloge système : les tests placent ainsi l'échéance sans attendre le temps réel.
+     */
+    public Scope begin(LongSupplier nanoTime) {
         Budget previous = CURRENT.get();
-        CURRENT.set(new Budget(budget, System.nanoTime() + timeoutMillis * 1_000_000L, stringMaxChars));
+        long now = nanoTime.getAsLong();
+        CURRENT.set(new Budget(budget, now + timeoutMillis * 1_000_000L, stringMaxChars, nanoTime));
         return () -> {
             if (previous == null) {
                 CURRENT.remove();
@@ -40,7 +50,7 @@ public record ExpressionLimits(int utilityMaxSize, int stringMaxChars, long budg
     /** Échéance du rendu en cours, y compris entre deux évaluations (issue #43). */
     public static void checkDeadline() {
         Budget current = CURRENT.get();
-        if (current != null && System.nanoTime() - current.deadlineNanos > 0) {
+        if (current != null && current.nanoTime.getAsLong() - current.deadlineNanos > 0) {
             throw new TemplateProcessingException(COST_MESSAGE + " (render time limit exceeded)");
         }
     }
@@ -96,7 +106,7 @@ public record ExpressionLimits(int utilityMaxSize, int stringMaxChars, long budg
         if (current.remaining < 0) {
             throw new TemplateProcessingException(COST_MESSAGE + " (evaluation budget exhausted)");
         }
-        if (System.nanoTime() - current.deadlineNanos > 0) {
+        if (current.nanoTime.getAsLong() - current.deadlineNanos > 0) {
             throw new TemplateProcessingException(COST_MESSAGE + " (render time limit exceeded)");
         }
     }
@@ -105,13 +115,15 @@ public record ExpressionLimits(int utilityMaxSize, int stringMaxChars, long budg
         private long remaining;
         private final long deadlineNanos;
         private final int stringMaxChars;
+        private final LongSupplier nanoTime;
         private boolean materializing;
         private long materializedChars;
 
-        Budget(long remaining, long deadlineNanos, int stringMaxChars) {
+        Budget(long remaining, long deadlineNanos, int stringMaxChars, LongSupplier nanoTime) {
             this.remaining = remaining;
             this.deadlineNanos = deadlineNanos;
             this.stringMaxChars = stringMaxChars;
+            this.nanoTime = nanoTime;
         }
     }
 }

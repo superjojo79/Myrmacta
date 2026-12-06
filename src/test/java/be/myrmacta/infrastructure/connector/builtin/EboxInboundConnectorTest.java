@@ -42,6 +42,9 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.UnexpectedRollbackException;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionOperations;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -79,6 +82,11 @@ class EboxInboundConnectorTest {
     }
 
     private EboxInboundConnector connector(InboundConnectorProperties inbound) {
+        return connector(inbound, TransactionOperations.withoutTransaction());
+    }
+
+    /** Un rollback demandé par la prise en charge annule la transaction, au lieu d'être ignoré. */
+    private EboxInboundConnector connector(InboundConnectorProperties inbound, TransactionOperations transactions) {
         OutboundUrlGuard guard = new OutboundUrlGuard(false, host -> new InetAddress[] {InetAddress.getByName("193.191.208.10")});
         HttpRestConnector.HttpSender tokenSender = request -> {
             tokenRequests.add(new String(request.body(), StandardCharsets.UTF_8));
@@ -88,7 +96,21 @@ class EboxInboundConnectorTest {
         OAuth2TokenProvider tokens = new OAuth2TokenProvider(guard, json, new ConnectorProperties(null, null, null, null, null, null),
                 tokenSender, clock);
         return new EboxInboundConnector(ebox, journal, new MemoryInstances(), new SimpleJsonPathMapper(), json, guard, inbound, tokens,
-                TransactionOperations.withoutTransaction(), clock);
+                transactions, clock);
+    }
+
+    private static TransactionOperations rejectingRollback() {
+        return new TransactionOperations() {
+            @Override
+            public <T> T execute(TransactionCallback<T> action) {
+                SimpleTransactionStatus status = new SimpleTransactionStatus();
+                T result = action.doInTransaction(status);
+                if (status.isRollbackOnly()) {
+                    throw new UnexpectedRollbackException("rolled back");
+                }
+                return result;
+            }
+        };
     }
 
     private static Map<String, Object> config() {
@@ -389,6 +411,29 @@ class EboxInboundConnectorTest {
         poll(config());
         assertThat(ebox.receivedAfter).containsOnly(TODAY.minusDays(1));
         assertThat(journal.cursors).containsEntry(cursorKey("myrmacta"), LocalDate.of(2026, 11, 23));
+    }
+
+    @Test
+    void anEmptyRegistryDeliversNothing() {
+        assertThat(poll(config())).isEmpty();
+        assertThat(journal.taken).isEmpty();
+    }
+
+    @Test
+    void aNewMessageIsCommittedSoTheCursorAdvances() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        connector = connector(InboundConnectorProperties.defaults(), rejectingRollback());
+
+        assertThat(poll(config())).extracting(event -> event.variables().get("eboxMessageId")).containsExactly("m-1");
+        assertThat(journal.cursors).containsEntry(cursorKey("myrmacta"), TODAY);
+    }
+
+    @Test
+    void aSingleMessageIsTakenExactlyOnce() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+
+        assertThat(poll(config())).extracting(event -> event.variables().get("eboxMessageId")).containsExactly("m-1");
+        assertThat(journal.taken).extracting(EboxTakenMessage::messageId).containsExactly("m-1");
     }
 
     @Test

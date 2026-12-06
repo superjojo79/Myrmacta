@@ -246,6 +246,63 @@ class SftpPdfInboundConnectorTest {
         assertThatThrownBy(() -> connector.validate(poll)).hasMessageContaining("pollSeconds must be at least 30");
     }
 
+    @Test
+    void anEmptyDirectoryDeliversNothing() {
+        connector.poll(instance(unmapped("NONE")), delivered::add);
+
+        assertThat(delivered).isEmpty();
+    }
+
+    @Test
+    void aSinglePdfIsTakenWhenTheCapIsExactlyOne() {
+        connector = cappedAt(1);
+        sftp.put("/in/seul.pdf", PDF);
+
+        connector.poll(instance(unmapped("NONE")), delivered::add);
+
+        assertThat(delivered).extracting(event -> event.variables().get("courrierFichier")).containsExactly("seul.pdf");
+        assertThat(sftp.files).containsOnlyKeys("/done/seul.pdf");
+    }
+
+    @Test
+    void theJsonCompanionIsMatchedByBaseNameIgnoringCaseAndKeepingInnerDots() {
+        sftp.put("/in/Facture.117.PDF", PDF);
+        sftp.put("/in/facture.117.json", "{\"expediteur\":\"a@b.example\",\"objet\":\"F\"}");
+        sftp.put("/in/autre.tar.pdf", PDF);
+        sftp.put("/in/autre.json", "{\"expediteur\":\"a@b.example\",\"objet\":\"non\"}");
+
+        connector.poll(instance(config("JSON")), delivered::add);
+
+        assertThat(delivered).extracting(event -> event.variables().get("courrierFichier")).containsExactly("Facture.117.PDF");
+        assertThat(sftp.files).containsKey("/in/autre.tar.pdf").containsKey("/done/Facture.117.PDF");
+    }
+
+    @Test
+    void aPdfExactlyAtTheSizeBoundIsTakenAndOneByteOverIsRejected() {
+        connector = new SftpPdfInboundConnector(sftp, new SimpleJsonPathMapper(), JsonMapper.builder().build(),
+                new InboundConnectorProperties(20, 26_214_400L, 20_000, 1024, 30, 1_048_576L));
+        sftp.put("/in/exact.pdf", PDF);
+        sftp.size("/in/exact.pdf", 1024);
+        sftp.put("/in/over.pdf", PDF);
+        sftp.size("/in/over.pdf", 1025);
+
+        connector.poll(instance(unmapped("NONE")), delivered::add);
+
+        assertThat(delivered).extracting(event -> event.variables().get("courrierFichier")).containsExactly("exact.pdf");
+        assertThat(sftp.files).containsKey("/done/exact.pdf").containsKey("/ko/over.pdf");
+    }
+
+    @Test
+    void aBlankMappedFieldIsRejectedEvenWhenTheCompanionIsOtherwisePresent() {
+        sftp.put("/in/vide.pdf", PDF);
+        sftp.put("/in/vide.json", "{\"expediteur\":\"a@b.example\",\"objet\":\"   \"}");
+
+        connector.poll(instance(config("JSON")), delivered::add);
+
+        assertThat(delivered).isEmpty();
+        assertThat(sftp.files).containsKey("/ko/vide.pdf").containsKey("/ko/vide.json");
+    }
+
     /** Sans index : chaque PDF est traité aussitôt, dans l'ordre des noms, dans la limite du plafond par interrogation. */
     @Test
     void withoutAnIndexThePdfsAreTakenInNameOrder_upToThePerPollCap() {
@@ -433,6 +490,10 @@ class SftpPdfInboundConnectorTest {
 
         void put(String path, String content) {
             files.put(path, content.getBytes(StandardCharsets.UTF_8));
+        }
+
+        void size(String path, long size) {
+            sizes.put(path, size);
         }
 
         @Override

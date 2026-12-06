@@ -55,6 +55,9 @@ class NotificationTemplateArtifactsTest {
                     .filter(t -> templateKey == null || t.templateKey().equals(templateKey))
                     .sorted(Comparator.comparing(NotificationTemplate::templateKey).thenComparingInt(NotificationTemplate::version))
                     .toList();
+            if (query.page() > 0 && query.offset() >= matching.size()) {
+                throw new IllegalStateException("page " + query.page() + " is past the end");
+            }
             int from = Math.min(query.offset(), matching.size());
             int to = Math.min(from + query.size(), matching.size());
             return PageResult.of(matching.subList(from, to), query.page(), query.size(), matching.size());
@@ -139,6 +142,15 @@ class NotificationTemplateArtifactsTest {
         assertThat(doc.textBody()).isEqualTo("Texte");
         assertThat(doc.htmlBody()).isEqualTo("<p>Html</p>");
         assertThat(exported.get(1).text()).doesNotContain("T2");
+    }
+
+    @Test
+    void exportReadsEveryPageWhenTheCatalogExceedsOneHundredRows() {
+        for (int i = 0; i < 201; i++) {
+            source.save(row("modele-" + i, null, null, 1, TemplateStatus.ACTIVE, "S", "T", null));
+        }
+
+        assertThat(fromSource.export()).hasSize(201);
     }
 
     @Test

@@ -10,9 +10,13 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.lang.reflect.Constructor;
+import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.Flow;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,8 +71,32 @@ class BoundedResponseBodyTest {
     }
 
     @Test
+    void aBoundOnSubscribeRequestsTheWholeUpstream() throws Exception {
+        Class<?> bounded = Class.forName("be.myrmacta.infrastructure.assistant.BoundedResponseBody$Bounded");
+        Constructor<?> constructor = bounded.getDeclaredConstructor(int.class);
+        constructor.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        HttpResponse.BodySubscriber<byte[]> subscriber =
+                (HttpResponse.BodySubscriber<byte[]>) constructor.newInstance(32);
+        AtomicLong requested = new AtomicLong(-1);
+        subscriber.onSubscribe(new Flow.Subscription() {
+            @Override
+            public void request(long n) {
+                requested.set(n);
+            }
+
+            @Override
+            public void cancel() {
+                requested.set(-2);
+            }
+        });
+
+        assertThat(requested).hasValue(Long.MAX_VALUE);
+    }
+
+    @Test
     void aNormalAnswerIsReturnedWhole() throws IOException {
-        var response = BoundedResponseBody.send(client, get("/ok"), Duration.ofSeconds(5), 1024);
+        var response = BoundedResponseBody.send(client, get("/ok"), Duration.ofMillis(800), 1024);
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(new String(response.body(), StandardCharsets.UTF_8)).isEqualTo("{\"ok\":true}");
     }
@@ -83,7 +111,7 @@ class BoundedResponseBodyTest {
 
     @Test
     void anAnswerLargerThanTheBoundIsRefused() {
-        assertThatThrownBy(() -> BoundedResponseBody.send(client, get("/big"), Duration.ofSeconds(5), 1024))
+        assertThatThrownBy(() -> BoundedResponseBody.send(client, get("/big"), Duration.ofMillis(800), 1024))
                 .isInstanceOf(IOException.class)
                 .hasRootCauseMessage("the provider answer is too large");
     }

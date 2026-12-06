@@ -222,7 +222,13 @@ final class NotificationHtmlPolicy {
     private static int lineOf(int[] lineStarts, int index) {
         int low = 0;
         int high = lineStarts.length - 1;
+        // Une recherche correcte tient en moins d'itérations qu'il n'y a de lignes. Au-delà, l'index ne progresse
+        // plus (mutant) : on échoue au lieu de boucler.
+        int remaining = lineStarts.length;
         while (low < high) {
+            if (remaining-- == 0) {
+                throw new IllegalStateException("line lookup did not advance");
+            }
             int mid = (low + high + 1) >>> 1;
             if (lineStarts[mid] <= index) {
                 low = mid;

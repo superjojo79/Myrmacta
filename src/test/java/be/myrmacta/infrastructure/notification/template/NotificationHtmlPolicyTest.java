@@ -212,4 +212,12 @@ class NotificationHtmlPolicyTest {
         }
         return count;
     }
+
+    @Test
+    void cleanKeepsASingleBodyAroundTheContent() {
+        String expected = "<html><head></head><body><p>x</p></body></html>";
+        assertThat(NotificationHtmlPolicy.clean("<p>x</p>")).isEqualTo(expected);
+        assertThat(NotificationHtmlPolicy.clean("<body><p>x</p></body>")).isEqualTo(expected);
+        assertThat(NotificationHtmlPolicy.clean("<body><body><p>x</p></body></body>")).isEqualTo(expected);
+    }
 }

@@ -198,7 +198,6 @@ final class SafeThymeleafExpressionSupport {
                 throw unsupported(source);
             }
             Object value = parseExpr();
-            skipWs();
             if (index != source.length()) {
                 throw unsupported(source);
             }
@@ -318,10 +317,8 @@ final class SafeThymeleafExpressionSupport {
         private Object finishPropertyPath(String first) {
             assertNotBlocked(first);
             List<String> rest = new ArrayList<>();
-            skipWs();
             while (peek('.')) {
                 consume('.');
-                skipWs();
                 String next = parseIdent();
                 assertNotBlocked(next);
                 skipWs();
@@ -744,8 +741,8 @@ final class SafeThymeleafExpressionSupport {
             return index < source.length() && source.charAt(index) == expected;
         }
 
+        /** Les appelants ont déjà sauté les blancs : consume ne le refait pas. */
         private void consume(char expected) {
-            skipWs();
             if (!peek(expected)) {
                 throw unsupported(source);
             }

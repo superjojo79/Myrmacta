@@ -5,7 +5,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.stream.Stream;
 
 /**
  * TODO §121 (D-CAL-ENTRY) — une date ou une période du calendrier du tenant, bornes incluses. Un seul jour a
@@ -45,7 +44,7 @@ public record CalendarEntry(LocalDate start, LocalDate end, Nature nature, Strin
     }
 
     public List<LocalDate> days() {
-        return Stream.iterate(start, day -> !day.isAfter(end), day -> day.plusDays(1)).toList();
+        return start.datesUntil(end.plusDays(1)).toList();
     }
 
     @Override

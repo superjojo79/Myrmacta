@@ -47,7 +47,12 @@ public final class BoundedTestExecution implements InvocationInterceptor {
         worker.start();
         worker.join(LIMIT_MILLIS);
         if (worker.isAlive()) {
-            worker.stop();
+            worker.interrupt();
+            try {
+                worker.stop();
+            } catch (UnsupportedOperationException jdk20Plus) {
+                // JDK 20+ : Thread.stop n'existe plus ; le fil démon reste, mais l'échec reste franc.
+            }
             worker.join(200L);
             throw new AssertionFailedError(
                     "le test n'a pas terminé en " + LIMIT_MILLIS + " ms");

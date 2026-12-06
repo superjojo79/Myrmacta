@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.myrmacta.domain.promotion.model.ArtifactType;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -58,5 +59,61 @@ class BundleParametersTest {
                 .contains("22222222-2222-4222-8222-222222222222");
         assertThat(BundleParameters.exportConnectorReferences("<a flowable:connectorInstanceId=\"11111111-1111-4111-8111-111111111111\"/>",
                 id -> Optional.of("bad\"name"))).contains("11111111-1111-4111-8111-111111111111");
+    }
+
+    /** La borne est inclusive : 1 024 caractères passent, 1 025 et une valeur absente sont refusés. */
+    @Test
+    void aParameterValueOfTheMaximumLengthIsAccepted_aMissingOneIsRefused() {
+        BundleParameters.requireSafeValues(Map.of("OK", "x".repeat(BundleParameters.MAX_VALUE_CHARS), "VIDE", ""));
+
+        Map<String, String> missing = new HashMap<>();
+        missing.put("ABSENT", null);
+        assertThatThrownBy(() -> BundleParameters.requireSafeValues(missing))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("ABSENT")
+                .hasMessageContaining(String.valueOf(BundleParameters.MAX_VALUE_CHARS));
+    }
+
+    /** Un texte sans marqueur, y compris nul, ressort tel quel : le remplacement ne s'invente pas une chaîne vide. */
+    @Test
+    void textWithoutAPlaceholderIsReturnedUnchanged_includingNull() {
+        assertThat(BundleParameters.substitute(null, Map.of(), BundleParameters.Escape.XML, "o")).isNull();
+        assertThat(BundleParameters.substitute("aucun marqueur", Map.of(), BundleParameters.Escape.HTML, "o"))
+                .isEqualTo("aucun marqueur");
+        assertThat(BundleParameters.substitute("{{pas une clé}}", Map.of("pas une clé", "x"), BundleParameters.Escape.TEXT, "o"))
+                .isEqualTo("{{pas une clé}}");
+    }
+
+    /** La valeur est littérale : `$` et `\\` ne sont pas des références de remplacement, et le HTML est échappé. */
+    @Test
+    void aParameterValueIsLiteralAndHtmlEscaped() {
+        assertThat(BundleParameters.substitute("pré-{{V}}-post", Map.of("V", "$1\\"), BundleParameters.Escape.TEXT, "o"))
+                .isEqualTo("pré-$1\\-post");
+        assertThat(BundleParameters.substitute("<p>{{V}}</p>", Map.of("V", "\"><script>&'"), BundleParameters.Escape.HTML, "tpl"))
+                .isEqualTo("<p>&quot;&gt;&lt;script&gt;&amp;&#39;</p>");
+    }
+
+    @Test
+    void connectorReferencesListsEachNameOnce_inOrder_andNullIsEmpty() {
+        assertThat(BundleParameters.connectorReferences(
+                "a {{connector:SIRH}} b {{connector:SI RH}} a {{connector:SIRH}}"))
+                .containsExactly("SIRH", "SI RH");
+        assertThat(BundleParameters.connectorReferences("sans référence")).isEmpty();
+        assertThat(BundleParameters.connectorReferences(null)).isEmpty();
+    }
+
+    @Test
+    void resolvingConnectorsLeavesTextWithoutAReferenceUntouched_andNamesTheMissingOne() {
+        assertThat(BundleParameters.resolveConnectors(null, name -> Optional.of("x"), "o")).isNull();
+        assertThat(BundleParameters.resolveConnectors("<a/>", name -> {
+            throw new AssertionError("pas de référence");
+        }, "o")).isEqualTo("<a/>");
+
+        assertThatThrownBy(() -> BundleParameters.resolveConnectors("{{connector:SIRH}}", name -> Optional.empty(), "BPMN 'wf'"))
+                .isInstanceOf(BundleParameters.UnresolvedConnectorException.class)
+                .hasMessageContaining("BPMN 'wf'")
+                .hasMessageContaining("SIRH")
+                .extracting(e -> ((BundleParameters.UnresolvedConnectorException) e).connectorName())
+                .isEqualTo("SIRH");
     }
 }

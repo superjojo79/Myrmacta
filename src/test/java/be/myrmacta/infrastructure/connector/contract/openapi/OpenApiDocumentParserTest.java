@@ -17,6 +17,10 @@ class OpenApiDocumentParserTest {
     private static final String OBJECT = "openapi: the document must be an object with string keys";
     private static final String UNREADABLE_YAML = "openapi: unreadable document (YAMLException)";
 
+    private static String tooLarge(int maxBytes) {
+        return "openapi: le document dépasse la limite de " + maxBytes + " octets";
+    }
+
     private static Map<String, Object> parse(String text, int maxBytes) {
         return OpenApiDocumentParser.parse(text.getBytes(StandardCharsets.UTF_8), maxBytes);
     }
@@ -28,10 +32,23 @@ class OpenApiDocumentParserTest {
     }
 
     @Test
-    void acceptsADocumentOfExactlyTheCodePointLimitAndRefusesOneMore() {
+    void acceptsADocumentOfExactlyMaxBytesAndRefusesOneMoreForYamlAndJson() {
         assertThat(parse(yamlOfSize(10), 10)).containsEntry("k", "aaaaaaa");
         assertThat(parse(yamlOfSize(11), 11)).containsKey("k");
-        refused(yamlOfSize(11), 10, UNREADABLE_YAML);
+        refused(yamlOfSize(11), 10, tooLarge(10));
+
+        assertThat(parse(jsonOfSize(10), 10)).containsEntry("k", "aa");
+        assertThat(parse(jsonOfSize(11), 11)).containsKey("k");
+        refused(jsonOfSize(11), 10, tooLarge(10));
+    }
+
+    @Test
+    void countsBytesNotCodePoints() {
+        String yaml = "k: €€";
+        byte[] bytes = yaml.getBytes(StandardCharsets.UTF_8);
+        assertThat(bytes.length).isGreaterThan(yaml.codePointCount(0, yaml.length()));
+        assertThat(parse(yaml, bytes.length)).containsKey("k");
+        refused(yaml, bytes.length - 1, tooLarge(bytes.length - 1));
     }
 
     @Test
@@ -82,9 +99,16 @@ class OpenApiDocumentParserTest {
     }
 
     /** « k: » fait 3 points de code ; le reste est la valeur, pour tomber pile sur {@code codePoints}. */
-    private static String yamlOfSize(int codePoints) {
+    private static String yamlOfSize(int bytes) {
         String prefix = "k: ";
-        return prefix + "a".repeat(codePoints - prefix.length());
+        return prefix + "a".repeat(bytes - prefix.length());
+    }
+
+    /** {@code {"k":""}} fait 8 octets ; le reste est le texte de la valeur. */
+    private static String jsonOfSize(int bytes) {
+        String prefix = "{\"k\":\"";
+        String suffix = "\"}";
+        return prefix + "a".repeat(bytes - prefix.length() - suffix.length()) + suffix;
     }
 
     private static String nested(int flowLevels) {

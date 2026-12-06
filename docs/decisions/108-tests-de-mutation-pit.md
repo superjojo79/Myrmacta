@@ -114,6 +114,15 @@ STRYKER_NO_BREAK=1 npx stryker run --ignoreStatic --mutate src/stores/auth.ts  #
   `npm ci` en npm 10.9.2, celui de la CI et du build Maven, accepte le `package-lock.json` produit.
 - Résumé du job : `scripts/mutation-summary.py` lit aussi le rapport JSON de Stryker.
 
+**Méthode `uniqueId` exclue (utilisateur, 2026-12-06, PR #193).** `OpenApiContractConverter$Run.uniqueId`
+(l.275) a un mutant `negated conditional` sur `for (…; !used.add(candidate); i++)` qui ne termine pas : chaque tour
+fabrique un nom nouveau, donc `add` ne renvoie jamais faux. Aucune assertion ne peut le tuer ; un timeout de test
+laisse le fil allouer (il n'honore pas l'interruption) et peut faire tomber le minion en `MEMORY_ERROR`. Le mutant
+voisin `i++` → `i--` est tué par un test (`a_b`, `a_b_2`, `a_b_3`). PIT 1.30 (`excludedMethods`) ne filtre que le nom
+de méthode, pas la classe : le dépôt n'a pas d'autre méthode `uniqueId`. L'exclusion retire donc toute la méthode du
+périmètre, tests compris qui continuent de verrouiller les identifiants. `timeoutConstant`, `timeoutFactor` et
+`pit.mutationThreshold` ne changent pas.
+
 **Écarté.** PIT dans `verify` (environ 25 min de plus à chaque build) ; l'infrastructure testée sous Spring (au moins
 3 h estimées sur 4 cœurs, faux survivants des classes Spring) ; analyse incrémentale `withHistory` (retirée de PIT
 libre, réservée à Arcmutate, commercial). Le seuil bloquant PIT sur les PR, d'abord écarté pour la même raison

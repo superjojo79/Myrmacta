@@ -251,6 +251,8 @@ Une instance `http-rest` peut porter un **contrat** : un catalogue d'opérations
 - **Administration** : `GET/PUT /api/connectors/{id}/contract` (`dryRun`), `GET …/revisions[/{n}]`,
   `POST …/contract/import` (corps OpenAPI 3.0/3.1 brut, JSON ou YAML ; aperçu par défaut, `dryRun=false` pour figer ;
   filtres `tag`, `operationId`). Rapport : opérations reprises, écartées avec raison, avertissements, `servers`/`securitySchemes` ignorés.
+  Le document est borné à 2 Mio en octets avant l'analyse, JSON comme YAML ; un `$ref` `#/components/…/` sans nom est refusé
+  (`ConnectorValidationException`), pas une erreur technique.
 - **Exécution** : `flowable:connectorOperation="<operationId>"` sur « Appeler un connecteur ». Méthode, chemin et type de contenu
   viennent du contrat ; `connectorRequest` produit `{pathParams, query, headers, body}`. Requête validée avant l'envoi
   (`contractRequestMode`, défaut `ENFORCE`), réponse validée après (`contractResponseMode`, défaut `WARN`). Le résultat garde

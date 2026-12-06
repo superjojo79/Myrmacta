@@ -1148,6 +1148,70 @@ class OpenApiContractConverterTest {
     }
 
     @Test
+    void refusesAnEmptyRefNameEvenWhenThatEntryExists() {
+        String schema = """
+                openapi: 3.0.0
+                paths:
+                  /a:
+                    get:
+                      operationId: a
+                      responses:
+                        "200":
+                          content:
+                            application/json:
+                              schema: {$ref: '#/components/schemas/'}
+                components:
+                  schemas:
+                    "": {type: string}
+                """;
+        String parameter = """
+                openapi: 3.0.0
+                paths:
+                  /a:
+                    get:
+                      operationId: a
+                      parameters: [{$ref: '#/components/parameters/'}]
+                      responses: {"200": {description: x}}
+                components:
+                  parameters:
+                    "": {name: q, in: query, schema: {type: string}}
+                """;
+        String body = """
+                openapi: 3.0.0
+                paths:
+                  /a:
+                    post:
+                      operationId: a
+                      requestBody: {$ref: '#/components/requestBodies/'}
+                      responses: {"200": {description: x}}
+                components:
+                  requestBodies:
+                    "": {content: {application/json: {schema: {type: string}}}}
+                """;
+        String response = """
+                openapi: 3.0.0
+                paths:
+                  /a:
+                    get:
+                      operationId: a
+                      responses:
+                        "200": {$ref: '#/components/responses/'}
+                components:
+                  responses:
+                    "": {description: ok, content: {application/json: {schema: {type: string}}}}
+                """;
+
+        assertThatThrownBy(() -> read(schema)).isInstanceOf(ConnectorValidationException.class)
+                .hasMessage("openapi: only local references to #/components/schemas/Name are followed");
+        assertThatThrownBy(() -> read(parameter)).isInstanceOf(ConnectorValidationException.class)
+                .hasMessage("openapi: only local references to #/components/parameters/Name are followed");
+        assertThatThrownBy(() -> read(body)).isInstanceOf(ConnectorValidationException.class)
+                .hasMessage("openapi: only local references to #/components/requestBodies/Name are followed");
+        assertThatThrownBy(() -> read(response)).isInstanceOf(ConnectorValidationException.class)
+                .hasMessage("openapi: only local references to #/components/responses/Name are followed");
+    }
+
+    @Test
     void refusesAPathItemReferenceWithTheExactMessage() {
         assertThatThrownBy(() -> read("openapi: 3.0.0\npaths:\n  /a: {$ref: '#/components/pathItems/A'}\n"))
                 .isInstanceOf(ConnectorValidationException.class)

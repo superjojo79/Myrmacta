@@ -435,8 +435,110 @@ class SubmitSignedDocumentUseCaseImplTest {
 
         assertThat(result.signerStatus()).isEqualTo(SignerStatus.SIGNED);
         accept("f2");
-        useCase.submitAssembledInternal("bob", signers.get(1).id(), Upload.of(SIGNED_2));
+        DecideSignatureUseCase.Result internal = useCase.submitAssembledInternal(
+                "bob", signers.get(1).id(), Upload.of(SIGNED_2));
+        assertThat(internal.requestStatus()).isEqualTo(SignatureStatus.SIGNED);
+        assertThat(internal.signerStatus()).isEqualTo(SignerStatus.SIGNED);
         verify(port, org.mockito.Mockito.times(2)).verifySignedUpload(any());
         assertThat(uploads.uploads).hasSize(2);
+    }
+
+    @Test
+    void aFileOfExactlyTheMaximumSizeIsAccepted() {
+        seed(SignatureMode.PARALLEL, ext(0, true));
+        accept("f-max");
+        byte[] exact = new byte[(int) MAX];
+        System.arraycopy("%PDF-".getBytes(), 0, exact, 0, 5);
+
+        assertThat(useCase.submitByToken("tok-0", Upload.of(exact)).signerStatus()).isEqualTo(SignerStatus.SIGNED);
+    }
+
+    @Test
+    void aBodyLargerThanDeclaredAndThanTheMaximumIsRefusedBeforeVerification() {
+        seed(SignatureMode.PARALLEL, ext(0, true));
+        Upload largerThanDeclared = new Upload() {
+            @Override
+            public long size() {
+                return MAX;
+            }
+
+            @Override
+            public byte[] read() {
+                return new byte[(int) MAX + 1];
+            }
+        };
+
+        assertThatThrownBy(() -> useCase.submitByToken("tok-0", largerThanDeclared))
+                .isInstanceOf(SignedUploadTooLargeException.class)
+                .extracting(ex -> ((SignedUploadTooLargeException) ex).maxBytes())
+                .isEqualTo(MAX);
+        verify(port, never()).verifySignedUpload(any());
+    }
+
+    @Test
+    void aRequestThatClosesDuringVerificationIsRefusedBeforeAnythingIsStored() {
+        seed(SignatureMode.PARALLEL, ext(0, true));
+        when(port.verifySignedUpload(any())).thenAnswer(inv -> {
+            repository.updateRequest(repository.findById(request.id()).orElseThrow()
+                    .closed(be.myrmacta.domain.signature.model.SignatureOutcome.CANCELLED, null, NOW));
+            return SignedUploadVerdict.accepted(evidence("f1"));
+        });
+
+        assertThatThrownBy(() -> useCase.submitByToken("tok-0", Upload.of(SIGNED_1)))
+                .isInstanceOf(PortalAccessDeniedException.class)
+                .extracting(ex -> ((PortalAccessDeniedException) ex).internalReason())
+                .asString()
+                .contains("cannot take an upload");
+        verify(storage, never()).store(anyString(), anyString(), any());
+        assertThat(uploads.uploads).isEmpty();
+    }
+
+    @Test
+    void aRequestGoneAtRecordTimeIsTheUniformDenial() {
+        seed(SignatureMode.PARALLEL, ext(0, true));
+        when(port.verifySignedUpload(any())).thenAnswer(inv -> {
+            repository.requests.remove(request.id());
+            return SignedUploadVerdict.accepted(evidence("f1"));
+        });
+
+        assertThatThrownBy(() -> useCase.submitByToken("tok-0", Upload.of(SIGNED_1)))
+                .isInstanceOf(PortalAccessDeniedException.class)
+                .extracting(ex -> ((PortalAccessDeniedException) ex).internalReason())
+                .asString()
+                .contains("request gone");
+        verify(storage, never()).store(anyString(), anyString(), any());
+    }
+
+    @Test
+    void aSignerGoneAtRecordTimeIsTheUniformDenial() {
+        seed(SignatureMode.PARALLEL, ext(0, true));
+        when(port.verifySignedUpload(any())).thenAnswer(inv -> {
+            repository.signers.clear();
+            return SignedUploadVerdict.accepted(evidence("f1"));
+        });
+
+        assertThatThrownBy(() -> useCase.submitByToken("tok-0", Upload.of(SIGNED_1)))
+                .isInstanceOf(PortalAccessDeniedException.class)
+                .extracting(ex -> ((PortalAccessDeniedException) ex).internalReason())
+                .asString()
+                .contains("signer gone");
+        verify(storage, never()).store(anyString(), anyString(), any());
+    }
+
+    @Test
+    void aClosedInternalRequestIsRefusedBeforeTheDisabledSwitchAndBeforeVerification() {
+        List<Signer> signers = seed(SignatureMode.PARALLEL, internal(UUID.randomUUID(), 0, true, "bob"));
+        repository.updateRequest(repository.findById(request.id()).orElseThrow()
+                .closed(be.myrmacta.domain.signature.model.SignatureOutcome.CANCELLED, null, NOW));
+        when(availability.signedUploadEnabled()).thenReturn(false);
+
+        assertThatThrownBy(() -> useCase.submitInternal("bob", signers.getFirst().id(), Upload.of(SIGNED_1)))
+                .isInstanceOf(PortalAccessDeniedException.class);
+        verify(port, never()).verifySignedUpload(any());
+
+        when(availability.signedUploadEnabled()).thenReturn(true);
+        assertThatThrownBy(() -> useCase.submitAssembledInternal("bob", signers.getFirst().id(), Upload.of(SIGNED_1)))
+                .isInstanceOf(PortalAccessDeniedException.class);
+        verify(port, never()).verifySignedUpload(any());
     }
 }

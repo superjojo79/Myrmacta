@@ -145,4 +145,14 @@ class CancelAndExpireSignatureRequestsUseCaseImplTest {
         Clock afterDeadline = Clock.fixed(NOW.plus(Duration.ofDays(2)), ZoneOffset.UTC);
         assertThat(new ExpireSignatureRequestsUseCaseImpl(repository, handler, afterDeadline, 1).expireDue()).isEqualTo(1);
     }
+
+    @Test
+    void everyRequestClosedForAGoneProcessIsCounted() {
+        pending("proc-all");
+        pending("proc-all");
+        when(handler.close(any(), any(), any(), anyString())).thenReturn(true);
+
+        assertThat(new CancelSignatureRequestsForProcessUseCaseImpl(repository, handler, clock)
+                .cancelForProcess("proc-all")).isEqualTo(2);
+    }
 }

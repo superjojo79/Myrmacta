@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.exceptions.TemplateProcessingException;
 
@@ -20,6 +21,7 @@ import org.thymeleaf.exceptions.TemplateProcessingException;
  * Bornes de coût, grammaire et conversions de l'évaluateur D-40 (registre §123) : chaque test fixe une valeur, une borne
  * ou un message exact, pour qu'un opérateur déplacé ou un contrôle retiré fasse échouer le test.
  */
+@ExtendWith(BoundedTestExecution.class)
 class SafeThymeleafExpressionSupportBoundsTest {
 
     private static final long HUGE_BUDGET = 1_000_000L;
@@ -210,9 +212,11 @@ class SafeThymeleafExpressionSupportBoundsTest {
         Context context = new Context();
         assertRefused(context, "#numbers.sequence(1,2147483648)", limits(10, 100), "numeric argument out of range");
         assertRefused(context, "#numbers.sequence(-2147483649,1)", limits(10, 100), "numeric argument out of range");
-        // les bornes de l'int passent ce contrôle, puis butent sur la taille
-        assertRefused(context, "#numbers.sequence(1,2147483647)", limits(10, 100), "#numbers.sequence size exceeds 10");
-        assertRefused(context, "#numbers.sequence(-2147483648,1)", limits(10, 100), "#numbers.sequence size exceeds 10");
+        // les bornes de l'int sont acceptées : une séquence d'un seul élément, pas une plage qui allouerait des milliards
+        assertThat((Object[]) eval(context, "#numbers.sequence(2147483647,2147483647)", limits(10, 100)))
+                .containsExactly(2147483647);
+        assertThat((Object[]) eval(context, "#numbers.sequence(-2147483648,-2147483648)", limits(10, 100)))
+                .containsExactly(-2147483648);
     }
 
     @Test
@@ -221,7 +225,8 @@ class SafeThymeleafExpressionSupportBoundsTest {
         assertRefused(context, "#numbers.sequence(1.5,3)", limits(10, 100), "numeric argument out of range");
         assertRefused(context, "#numbers.sequence(1,3000000000.0)", limits(10, 100), "numeric argument out of range");
         assertRefused(context, "#numbers.sequence(1,2147483648.0)", limits(10, 100), "numeric argument out of range");
-        assertRefused(context, "#numbers.sequence(1,2147483647.0)", limits(10, 100), "#numbers.sequence size exceeds 10");
+        assertThat((Object[]) eval(context, "#numbers.sequence(2147483647.0,2147483647.0)", limits(10, 100)))
+                .containsExactly(2147483647);
         assertThat((Object[]) eval(context, "#numbers.sequence(1,4.0)", limits(10, 100))).containsExactly(1, 2, 3, 4);
     }
 

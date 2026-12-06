@@ -6,9 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import be.myrmacta.domain.document.model.InvalidTemplateSyntaxException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+@ExtendWith(BoundedTestExecution.class)
 class ThymeleafTemplateSyntaxCheckerTest {
 
     private ThymeleafTemplateSyntaxChecker checker;

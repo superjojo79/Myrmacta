@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.exceptions.TemplateProcessingException;
 import org.thymeleaf.templateresolver.StringTemplateResolver;
 
+@ExtendWith(BoundedTestExecution.class)
 class ExpressionLimitsTest {
 
     private static ExpressionLimits limits(long budget) {

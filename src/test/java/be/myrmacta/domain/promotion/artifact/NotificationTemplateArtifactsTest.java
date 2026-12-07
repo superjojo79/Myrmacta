@@ -244,4 +244,16 @@ class NotificationTemplateArtifactsTest {
         assertThat(plan.action()).isEqualTo(PlanAction.UNCHANGED);
         assertThat(plan.reason()).contains("draft version 121");
     }
+
+    /** Une autre variante ou une autre langue n'est pas le même gabarit, même à clé et contenu identiques. */
+    @Test
+    void anotherVariantOrLocaleIsADifferentTemplate() {
+        target.save(row("accuse", "court", "fr", 1, TemplateStatus.ACTIVE, "S", "T", null));
+
+        var otherVariant = intoTarget.plan(entry(new NotificationTemplateDoc("accuse", null, "fr", "Label accuse", "S", "T", null)));
+        var otherLocale = intoTarget.plan(entry(new NotificationTemplateDoc("accuse", "court", "nl", "Label accuse", "S", "T", null)));
+
+        assertThat(otherVariant.action()).isEqualTo(PlanAction.CREATE);
+        assertThat(otherLocale.action()).isEqualTo(PlanAction.CREATE);
+    }
 }

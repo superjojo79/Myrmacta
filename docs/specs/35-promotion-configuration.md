@@ -157,7 +157,7 @@ et `flowable:connectorInstanceId="{{connector:NOM}}"` devient l'identifiant de l
 **Tests de référence :**
 
 - `PromotionDetailTextsTest` (un exemple de chaque détail, en français et en anglais) ;
-- `ConfigurationPromotionUseCaseTest` (règles du plan et de l'application) ;
+- `ConfigurationPromotionUseCaseTest` et `ImportConfigurationUseCaseImplTest` (règles du plan, de l'application et des refus : secret, empreinte, canal) ;
 - `ConfigurationPromotionApiTest` (chaîne HTTP pour chaque artefact, canal MCP des templates, parcours compilé puis
   publié) ;
 - `XmlGroupReferenceExtractorTest` ;

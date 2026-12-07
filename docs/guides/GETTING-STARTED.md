@@ -508,6 +508,18 @@ ClamAV) ; il ne tourne qu'avec `-Dclamav.it=true` (`docs/guides/DEPLOIEMENT.md` 
   # Les anciens noms de ces trois variables sont encore lus (docs/RENAMING.md).
   ```
 
+  Les mêmes variables servent à PIT : chaque JVM esclave démarrerait sinon son propre embarqué, et une JVM
+  tuée sur timeout le laisse tourner. Au démarrage suivant, `EmbeddedPostgresSupport` arrête ces orphelins
+  (ligne de commande sous le dossier temporaire, verrou `epg-lock` libre — TODO §160). Pour n'en avoir
+  aucun, pointer toutes les JVM vers un seul PostgreSQL du poste avec `MYRMACTA_TEST_PG_URL`. Ce n'est pas
+  obligatoire. Sous Windows, compter les processus dont la ligne de commande contient `embedded-pg` ou `epg` :
+
+  ```powershell
+  (Get-CimInstance Win32_Process -Filter "Name='postgres.exe'" | Where-Object { $_.CommandLine -match 'embedded-pg|epg' }).Count
+  ```
+
+  Si la ligne de commande est vide, le nettoyage ne les sélectionne pas : le PostgreSQL externe ci-dessus est alors le recours.
+
 - Les classes `*IT` s'exécutent désormais dans `./mvnw verify` (plus besoin de `-Dtest='*IT'`).
 - **Windows** : `.\mvnw.cmd verify` passe tel quel (zonky fournit des binaires Windows). Les tests ne
   doivent dépendre ni du DNS du poste (résolveur figé : `StubPublicDnsTestConfiguration`, ou

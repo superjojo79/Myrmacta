@@ -205,6 +205,25 @@ Myrmacta garde Keycloak (BFF), un domaine Java hexagonal et un stockage S3 abstr
 distante partagée n'est ni hermétique ni parallélisable, et l'absence de superuser / le pooler
 (`SET search_path` par connexion) s'écartent du modèle réel de production (rôle et schéma par tenant).
 
+## Nettoyage des orphelins au démarrage (TODO §160)
+
+Une JVM de test tuée de force (timeout PIT, `kill -9`, `TerminateProcess`) n'exécute pas le shutdown hook de zonky.
+Le postmaster survit, déjà fils du pid 1 **dès son démarrage** (`pg_ctl` le détache), avec son répertoire
+`{java.io.tmpdir}/epg` + chiffres et les binaires sous `{java.io.tmpdir}/embedded-pg`.
+
+`EmbeddedPostgresSupport` repère ces processus **avant** de démarrer l'instance partagée de la JVM
+([§160](../decisions/160-nettoyage-des-postgresql-embarques-orphelins.md), D-EMBEDDED-PG-ORPHAN) :
+
+- la ligne de commande doit viser `embedded-pg` ou `epg` + chiffres **sous le dossier temporaire** ;
+- la JVM propriétaire est tenue pour vivante si le parent immédiat l'est et n'est pas le pid 1, ou si `epg-lock` est tenu ;
+- une ligne de commande vide n'est jamais sélectionnée ;
+- l'arrêt est doux (`destroy`), puis forcé après quelques secondes ;
+- seul un répertoire de données enfant direct du temporaire, sans lien symbolique, est ensuite supprimé.
+
+Limite connue : si le système n'expose pas la ligne de commande (`ProcessHandle` vide, fréquent sous Windows sans droit),
+aucun processus n'est tué. Les JVM esclaves de PIT peuvent alors partager un seul PostgreSQL externe
+(`MYRMACTA_TEST_PG_URL`, voir GETTING-STARTED) au lieu d'en démarrer un chacune.
+
 ## Limites assumées
 
 - Le mode embarqué écoute 127.0.0.1 en authentification `trust` (zonky) : démos/QA sur machine ou
@@ -212,3 +231,5 @@ distante partagée n'est ni hermétique ni parallélisable, et l'absence de supe
 - Un seul tenant (`tenant_dev`) en mode embarqué.
 - Changer la version majeure des binaires exige une migration des données (`pg_dump`/restauration) :
   le lanceur refuse un cluster d'une autre version.
+- Un PostgreSQL embarqué dont la JVM a été tuée reste en mémoire jusqu'au prochain démarrage de
+  `EmbeddedPostgresSupport` sur la même machine, et seulement s'il est identifiable (TODO §160).

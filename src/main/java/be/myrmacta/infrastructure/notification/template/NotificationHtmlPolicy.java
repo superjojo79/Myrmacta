@@ -244,10 +244,8 @@ final class NotificationHtmlPolicy {
         if (body == null) {
             return;
         }
-        for (Element nested : new ArrayList<>(body.getElementsByTag("body"))) {
-            if (nested != body) {
-                nested.unwrap();
-            }
+        for (Element nested : new ArrayList<>(body.select("body body"))) {
+            nested.unwrap();
         }
     }
 

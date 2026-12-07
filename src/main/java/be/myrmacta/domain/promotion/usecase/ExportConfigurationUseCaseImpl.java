@@ -231,10 +231,17 @@ public final class ExportConfigurationUseCaseImpl implements ExportConfiguration
         if (slug.length() > 100) {
             slug = slug.substring(0, 100);
         }
-        String candidate = slug;
-        for (int i = 2; !used.add(candidate); i++) {
-            candidate = slug + "-" + i;
+        if (used.add(slug)) {
+            return slug;
         }
-        return candidate;
+        // Borne : parmi size+1 suffixes consécutifs, au moins un est libre. Un mutant qui nie le test ne boucle pas.
+        int last = used.size() + 2;
+        for (int i = 2; i <= last; i++) {
+            String candidate = slug + "-" + i;
+            if (used.add(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("no free connector key for " + slug);
     }
 }

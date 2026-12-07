@@ -425,7 +425,7 @@ public class SftpPdfInboundConnector implements ConnectorDefinition, PollingTrig
         return slash < 0 ? path : path.substring(slash + 1);
     }
 
-    private static String baseName(String name) {
+    static String baseName(String name) {
         int dot = name.lastIndexOf('.');
         return (dot < 0 ? name : name.substring(0, dot)).toLowerCase(Locale.ROOT);
     }

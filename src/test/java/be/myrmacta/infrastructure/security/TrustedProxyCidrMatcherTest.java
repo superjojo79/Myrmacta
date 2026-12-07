@@ -83,4 +83,19 @@ class TrustedProxyCidrMatcherTest {
         assertThat(matcher.matches("203.0.113.5")).isTrue();
         assertThat(matcher.matches("203.0.113.6")).isFalse();
     }
+
+    @Test
+    void prefixLengthBoundsAreInclusive() {
+        assertThat(new TrustedProxyCidrMatcher(List.of("10.0.0.1/32")).matches("10.0.0.1")).isTrue();
+        assertThat(new TrustedProxyCidrMatcher(List.of("10.0.0.1/32")).matches("10.0.0.2")).isFalse();
+        assertThat(new TrustedProxyCidrMatcher(List.of("0.0.0.0/0")).matches("203.0.113.10")).isTrue();
+        assertThat(new TrustedProxyCidrMatcher(List.of("::1/128")).matches("::1")).isTrue();
+        assertThat(new TrustedProxyCidrMatcher(List.of("::/0")).matches("2001:db8::1")).isTrue();
+        assertThatThrownBy(() -> new TrustedProxyCidrMatcher(List.of("10.0.0.0/33")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new TrustedProxyCidrMatcher(List.of("::1/129")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new TrustedProxyCidrMatcher(List.of("10.0.0.0/-1")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

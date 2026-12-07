@@ -178,6 +178,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 158 | [Contrats de requête et de réponse pour http-rest (JSON Schema, OpenAPI)](158-contrats-de-requete-et-de-reponse-http-rest.md) | clos | — |
 | 159 | [Flavors, plugin de skills de conception et resources MCP](159-flavors-skills-de-conception-et-ressources-mcp.md) | clos | — |
 | 160 | [Nettoyage des PostgreSQL embarqués orphelins](160-nettoyage-des-postgresql-embarques-orphelins.md) | clos | — |
+| 161 | [Nettoyage des PostgreSQL embarqués en fin de mesure PIT](161-nettoyage-en-fin-de-mesure-pit.md) | clos | — |
 
 ## Sections de l'ancien registre
 

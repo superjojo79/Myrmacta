@@ -508,6 +508,9 @@ ClamAV) ; il ne tourne qu'avec `-Dclamav.it=true` (`docs/guides/DEPLOIEMENT.md` 
   # Les anciens noms de ces trois variables sont encore lus (docs/RENAMING.md).
   ```
 
+  Mesure PIT sur un poste : `scripts/mutation.sh` (Git Bash sous Windows) la lance puis arrête les PostgreSQL
+  embarqués orphelins qu'elle laisse (TODO §161), par exemple `scripts/mutation.sh -Dpit.threads=10`.
+
   Les mêmes variables servent à PIT : chaque JVM esclave démarrerait sinon son propre embarqué, et une JVM
   tuée sur timeout le laisse tourner. Au démarrage suivant, `EmbeddedPostgresSupport` arrête ces orphelins
   (ligne de commande sous le dossier temporaire, verrou `epg-lock` libre — TODO §160). Pour n'en avoir

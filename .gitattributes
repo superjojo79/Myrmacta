@@ -1,2 +1,5 @@
 # Les skills du plugin sont lus tels quels par DesignPluginConsistencyTest : toujours LF, même avec core.autocrlf=true (poste Windows).
 plugins/myrmacta-design/** text eol=lf
+
+# Scripts shell : toujours LF.
+scripts/mutation.sh text eol=lf

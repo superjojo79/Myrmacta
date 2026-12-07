@@ -224,6 +224,14 @@ Limite connue : si le système n'expose pas la ligne de commande (`ProcessHandle
 aucun processus n'est tué. Les JVM esclaves de PIT peuvent alors partager un seul PostgreSQL externe
 (`MYRMACTA_TEST_PG_URL`, voir GETTING-STARTED) au lieu d'en démarrer un chacune.
 
+## Nettoyage en fin de mesure PIT (TODO §161)
+
+`scripts/mutation.sh` (arguments transmis à Maven) lance la mesure, puis `EmbeddedPostgresReaper`
+([§161](../decisions/161-nettoyage-en-fin-de-mesure-pit.md), D-EMBEDDED-PG-REAP-END), même si PIT échoue. Sous Windows,
+les lignes de commande viennent de CIM : la limite ci-dessus ne vaut pas pour ce nettoyage. Il affiche le nombre de
+processus arrêtés et restants, et échoue s'il en reste. Un `./mvnw … pitest:mutationCoverage` lancé sans le script ne
+nettoie qu'au démarrage. Tests : `EmbeddedPostgresReaperTest`.
+
 ## Limites assumées
 
 - Le mode embarqué écoute 127.0.0.1 en authentification `trust` (zonky) : démos/QA sur machine ou

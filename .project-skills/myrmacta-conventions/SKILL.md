@@ -212,3 +212,6 @@ désormais empêcher devient ce test et sort de la liste.
 - **Coupes de montage décalées dans un tournage** (#59, lot 4) : la vidéo de Playwright ne commence qu'à la première
   image peinte. Une attente hors champ (`offscreen`) sur une page vide décale toutes les coupes du plan ; elle s'ouvre
   sur une page (`d.goto`) avant d'attendre.
+- **Fil bouclant jamais arrêté dans les tests de mutation** (#189) : `Thread.stop` n'existe plus depuis le JDK 20 ; une
+  borne de test fait échouer le test mais laisse le fil tourner, et les mutants suivants passent en `TIMED_OUT`. Rendre
+  la boucle de production bornée, ou faire échouer l'entrée elle-même (collection à budget).

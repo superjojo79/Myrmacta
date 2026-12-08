@@ -11,8 +11,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
 import be.myrmacta.support.OidcClientTestConfiguration;
+import java.time.Instant;
 import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -38,6 +41,12 @@ class ConnectorAdminApiTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private EboxReadJournal eboxJournal;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Test
     void listDefinitions_requiresTenantAdminAndReturnsHttpRestDefinition() throws Exception {
@@ -505,6 +514,38 @@ class ConnectorAdminApiTest {
                   }
                 }
                 """.formatted(name, authType);
+    }
+
+    @Test
+    void eboxFailuresAreListedForTheTenantAdminAndHiddenFromAManager() throws Exception {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                insert into connector_instance (id, tenant_id, name, connector_type, enabled, config, created_at, updated_at)
+                values (?, ?, ?, 'ebox-inbound', true, '{}', now(), now())
+                """, id, TENANT_ID, "eBox " + id);
+        eboxJournal.recordFailure(TENANT_ID, id, "0212345678", "socsec_v3", "m-1", "HTTP_403",
+                Instant.parse("2026-11-20T09:00:00Z"));
+
+        mockMvc.perform(get("/api/connectors/{id}/ebox-failures", id).with(user("admin-ebox-fail", "TENANT_ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].messageId").value("m-1"))
+                .andExpect(jsonPath("$[0].registryId").value("socsec_v3"))
+                .andExpect(jsonPath("$[0].failureCount").value(1))
+                .andExpect(jsonPath("$[0].reason").value("HTTP_403"))
+                .andExpect(jsonPath("$[0].enterpriseNumber").doesNotExist());
+        mockMvc.perform(get("/api/connectors/{id}/ebox-failures", id).with(user("mgr-ebox-fail", "DOSSIER_MANAGER")))
+                .andExpect(status().isForbidden());
+
+        MvcResult created = mockMvc.perform(post("/api/connectors")
+                        .with(csrf())
+                        .with(user("admin-ebox-other", "TENANT_ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(httpRestPayload("pas-ebox", "HMAC_SHA256")))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String other = JsonMapper.builder().build().readTree(created.getResponse().getContentAsString()).get("id").asString();
+        mockMvc.perform(get("/api/connectors/{id}/ebox-failures", other).with(user("admin-ebox-other", "TENANT_ADMIN")))
+                .andExpect(status().isNotFound());
     }
 
     private static RequestPostProcessor user(String subject, String... roles) {

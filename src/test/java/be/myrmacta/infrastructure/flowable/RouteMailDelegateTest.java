@@ -22,6 +22,7 @@ import be.myrmacta.domain.dossier.model.FieldType;
 import be.myrmacta.domain.dossier.port.in.UpdateDossierFieldsUseCase;
 import be.myrmacta.domain.dossier.port.in.UpdateDossierStatusUseCase;
 import be.myrmacta.domain.dossier.port.out.DossierRepository;
+import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
 import be.myrmacta.domain.user.model.UserGroup;
 import be.myrmacta.domain.user.model.UserGroupNotFoundException;
@@ -62,6 +63,7 @@ class RouteMailDelegateTest {
     private final DeadlineSettings deadlineSettings = mock(DeadlineSettings.class);
     private final TenantCalendars calendars = mock(TenantCalendars.class);
     private final WorkflowTypeConfigRepository workflowConfigs = mock(WorkflowTypeConfigRepository.class);
+    private final EboxReadJournal eboxJournal = mock(EboxReadJournal.class);
     private final DelegateExecution execution = mock(DelegateExecution.class);
     private final Map<String, Object> variables = new HashMap<>();
     private final Map<String, Object> written = new HashMap<>();
@@ -73,7 +75,7 @@ class RouteMailDelegateTest {
     void setUp() {
         when(calendars.get(TENANT)).thenReturn(BusinessCalendar.defaults());
         delegate = new RouteMailDelegate(confirmer, orchestrator, dossiers, types, deployments, groups, linkGroups, updateFields,
-                updateStatus, deadlineSettings, calendars, workflowConfigs, new TenantProperties(TENANT));
+                updateStatus, deadlineSettings, calendars, workflowConfigs, new TenantProperties(TENANT), eboxJournal);
         variables.put("dossierId", mailId.toString());
         variables.put("dossierWorkflowLinkId", linkId.toString());
         variables.put("routageAction", "OUVRIR");
@@ -165,6 +167,24 @@ class RouteMailDelegateTest {
         verifyNoInteractions(linkGroups, updateFields, confirmer, orchestrator);
     }
 
+    @Test
+    void openingABusinessDossierCopiesTheEboxBindingFromTheMail() {
+        when(types.findByCode(TENANT, "COURRIER")).thenReturn(Optional.of(type("COURRIER", true, field("objet", false))));
+        when(types.findByCode(TENANT, "FACTURE")).thenReturn(Optional.of(type("FACTURE", true, field("objet", false))));
+        UUID businessId = UUID.randomUUID();
+        when(confirmer.confirm(any(), any(), any(), any(), any(), any(), any())).thenReturn(businessId);
+        Instant now = Instant.parse("2026-10-31T08:00:00Z");
+        when(dossiers.findById(businessId)).thenReturn(Optional.of(new Dossier(businessId, TENANT, "DOS-F", "FACTURE", "Facture",
+                DossierStatus.OUVERT, Map.of(), null, 0L, "workflow", now, "workflow", now, null, null, null)));
+        when(execution.getProcessInstanceId()).thenReturn("pi");
+        when(execution.getCurrentActivityId()).thenReturn("router");
+
+        delegate.execute(execution);
+
+        verify(eboxJournal).copyBinding(TENANT, mailId, businessId);
+        verify(orchestrator).start(eq(businessId), eq("traiterFacture"), eq(Map.of()), any(), eq("workflow"), eq("COMPTABILITE"));
+    }
+
     private void assertSentToSorting(String reason) {
         delegate.execute(execution);
 
@@ -173,6 +193,7 @@ class RouteMailDelegateTest {
         verify(updateFields).update(any(), any());
         verifyNoInteractions(confirmer, updateStatus);
         verify(orchestrator, never()).start(any(), any(), any(), any(), any(), any());
+        verify(eboxJournal, never()).copyBinding(any(), any(), any());
         verify(dossiers, never()).save(any());
         verify(linkGroups, never()).assign(eq(TENANT), eq(linkId), eq("COMPTABILITE"));
     }

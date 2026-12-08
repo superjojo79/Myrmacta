@@ -749,11 +749,10 @@ Exemple complet : [`exemples/digital-mail-room/tri-courrier.bpmn20.xml`](../../e
   l'affiche à l'expéditeur.
 - **Paramètres.** `connectorInstanceId` (obligatoire) : l'instance `ebox-inbound` qui a lu le message. `eboxActionId`
   (facultatif) : l'action à confirmer ; vide, la brique confirme la seule action encore ouverte du message.
-- **Le message.** Dans le process du courrier, la brique lit les variables `eboxRegistre` et `eboxMessageId`. Dans le
-  process du dossier métier ouvert par le routage, elle lit les champs de même nom du dossier : déclarez-les sur le type
-  `COURRIER` et sur le type métier, et remplissez-les par le mapping du connecteur (`"eboxRegistre": "$.registre"`,
-  `"eboxMessageId": "$.message.messageId"`). Le routage copie les champs non sensibles de même nom.
-- **Garde.** Seul un message lu par ce tenant dans cette eBox peut être confirmé. Une erreur de l'eBox fait échouer l'étape :
+- **Le message.** La brique agit sur le message lié au dossier dans le journal (D-EBOX-DOSSIER), pas sur les variables ni
+  sur les champs `eboxRegistre` et `eboxMessageId`. Le lien est posé à la prise en charge du courrier et recopié sur le
+  dossier métier au routage. Modifier ces champs ne change pas la cible.
+- **Garde.** Seul le message lié à ce dossier, lu par ce tenant dans cette eBox, peut être confirmé. Une erreur de l'eBox fait échouer l'étape :
   placez-la en asynchrone pour que l'incident se rejoue depuis l'administration.
 
 ### Classer un message eBox traité (TODO §151)

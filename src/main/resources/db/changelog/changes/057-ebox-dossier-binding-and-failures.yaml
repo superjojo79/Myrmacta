@@ -1,0 +1,51 @@
+databaseChangeLog:
+  - changeSet:
+      id: 057-ebox-dossier-binding-and-failures
+      author: myrmacta
+      comment: >-
+        TODO §164 (D-EBOX-DOSSIER, D-EBOX-FAILURE) — le message pris en charge est lié au dossier de courrier ; un dossier
+        métier reçoit une copie de ce lien au routage. Les échecs de lecture sont comptés par message et par instance.
+      changes:
+        - addColumn:
+            tableName: ebox_message_journal
+            columns:
+              - column: {name: dossier_id, type: uuid}
+        - createTable:
+            tableName: ebox_dossier_binding
+            columns:
+              - column: {name: dossier_id, type: uuid, constraints: {primaryKey: true, primaryKeyName: pk_ebox_dossier_binding, nullable: false}}
+              - column: {name: tenant_id, type: varchar(64), constraints: {nullable: false}}
+              - column: {name: enterprise_number, type: varchar(10), constraints: {nullable: false}}
+              - column: {name: registry_id, type: varchar(50), constraints: {nullable: false}}
+              - column: {name: message_id, type: varchar(200), constraints: {nullable: false}}
+        - createTable:
+            tableName: ebox_message_failure
+            columns:
+              - column: {name: id, type: uuid, constraints: {primaryKey: true, primaryKeyName: pk_ebox_message_failure, nullable: false}}
+              - column: {name: tenant_id, type: varchar(64), constraints: {nullable: false}}
+              - column:
+                  name: connector_instance_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_ebox_message_failure_instance
+                    references: connector_instance(id)
+                    deleteCascade: true
+              - column: {name: enterprise_number, type: varchar(10), constraints: {nullable: false}}
+              - column: {name: registry_id, type: varchar(50), constraints: {nullable: false}}
+              - column: {name: message_id, type: varchar(200), constraints: {nullable: false}}
+              - column: {name: failure_count, type: int, constraints: {nullable: false}}
+              - column: {name: last_failure_at, type: timestamp with time zone, constraints: {nullable: false}}
+              - column: {name: last_reason, type: varchar(40), constraints: {nullable: false}}
+        - addUniqueConstraint:
+            tableName: ebox_message_failure
+            columnNames: tenant_id, connector_instance_id, registry_id, message_id
+            constraintName: uq_ebox_message_failure
+      rollback:
+        - dropTable:
+            tableName: ebox_message_failure
+        - dropTable:
+            tableName: ebox_dossier_binding
+        - dropColumn:
+            tableName: ebox_message_journal
+            columnName: dossier_id

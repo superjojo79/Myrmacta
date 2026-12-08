@@ -5,8 +5,9 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * TODO §150 (D-EBOX-JOURNAL) — message eBox pris en charge : l'eBox lue (numéro BCE), le registre qui l'a servi, son
- * identifiant, la partition lue et l'instance de connecteur qui l'a remis.
+ * TODO §150 (D-EBOX-JOURNAL) et §164 (D-EBOX-DOSSIER) — message eBox pris en charge : l'eBox lue (numéro BCE), le registre qui
+ * l'a servi, son identifiant, la partition lue, l'instance de connecteur qui l'a remis, et le dossier de courrier créé pour lui.
+ * {@code dossierId} est nul pour une ligne inscrite avant ce lien.
  */
 public record EboxTakenMessage(
         String tenantId,
@@ -15,7 +16,8 @@ public record EboxTakenMessage(
         String messageId,
         String partition,
         UUID connectorInstanceId,
-        Instant takenAt) {
+        Instant takenAt,
+        UUID dossierId) {
 
     public EboxTakenMessage {
         Objects.requireNonNull(tenantId, "tenantId");

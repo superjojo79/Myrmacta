@@ -106,8 +106,8 @@ public final class BuildingBlockCatalog {
                     BlockCategory.DOSSIER, BlockElement.SERVICE_TASK, BlockMarker.delegate("attachToThreadTask")),
             // TODO §150 (D-EBOX-ACTION) — confirme à l'eBox l'action demandée par l'expéditeur d'un message reçu.
             block("ebox-action-done", "Marquer l'action eBox comme faite",
-                    "Confirme à l'eBox Enterprise que l'action demandée par l'expéditeur du message est faite. Le message vient "
-                            + "des variables eboxRegistre et eboxMessageId du courrier, ou des champs de même nom du dossier.",
+                    "Confirme à l'eBox Enterprise que l'action demandée par l'expéditeur du message est faite. Le message est "
+                            + "celui lié au dossier dans le journal, pas un champ que l'on modifierait.",
                     BlockCategory.INTEGRATION, BlockElement.SERVICE_TASK, BlockMarker.delegate("eboxActionDoneTask"),
                     reference("connectorInstanceId", "Connecteur eBox", true, "connectorInstances",
                             "Instance du connecteur eBox Enterprise qui a lu le message."),
@@ -116,8 +116,7 @@ public final class BuildingBlockCatalog {
             // TODO §151 (D-EBOX-MOVE) — range le message traité dans une partition de l'eBox que l'instance ne lit pas.
             block("ebox-move", "Classer le message eBox",
                     "Déplace le message eBox du courrier vers une autre partition de l'eBox (ex. myrmacta-traite), que les agents "
-                            + "du portail voient comme pris en charge. Message : variables eboxRegistre et eboxMessageId, ou champs "
-                            + "de même nom du dossier.",
+                            + "du portail voient comme pris en charge. Le message est celui lié au dossier dans le journal.",
                     BlockCategory.INTEGRATION, BlockElement.SERVICE_TASK, BlockMarker.delegate("eboxMoveTask"),
                     reference("connectorInstanceId", "Connecteur eBox", true, "connectorInstances",
                             "Instance du connecteur eBox Enterprise qui a lu le message."),

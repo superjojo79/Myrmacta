@@ -50,11 +50,11 @@ d'acceptation n'est pas accessible pendant le développement.
   non sensibles déclarés sur les deux types. Sans `eboxActionId`, la brique confirme la seule action encore ouverte
   (`GET .../messageActions`) ; plusieurs actions ouvertes font échouer l'étape, et une action déjà faite la laisse passer.
   Toute erreur de l'eBox remonte : l'étape échoue et son incident se rejoue. L'opération n'est servie qu'à un process :
-  l'API d'administration et l'API M2M la refusent. Limite connue : les champs `eboxRegistre` et `eboxMessageId` d'un
-  dossier sont modifiables ; un gestionnaire peut viser un autre message lu par ce tenant dans la même eBox, jamais celui
-  d'un autre tenant ou d'une autre eBox (suivi en issue). Écartés : « Appeler un connecteur » avec une
+  l'API d'administration et l'API M2M la refusent. Limite connue à la clôture de §150 : les champs `eboxRegistre` et
+  `eboxMessageId` d'un dossier sont modifiables. Elle est levée par §164 (D-EBOX-DOSSIER) : le message visé est celui lié
+  au dossier dans le journal. Écartés alors : « Appeler un connecteur » avec une
   requête construite (la cible viendrait de variables modifiables sans garde propre à l'eBox) et une table qui relie le
-  dossier au message (changeset de plus pour une information que les champs portent déjà).
+  dossier au message. Ce second écart est repris par §164 : les champs se sont révélés modifiables.
 - **Specs non versionnées.** Les YAML de l'ONSS (licence « e-Box » sans clause de redistribution) ne sont pas copiés
   dans le dépôt : les tests utilisent des réponses écrites à la main, conformes aux schémas, et cette fiche garde les
   liens : [index des specs](https://dev.eboxenterprise.be/docs/spec/specifications).

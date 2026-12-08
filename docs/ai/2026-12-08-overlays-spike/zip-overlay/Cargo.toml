@@ -7,7 +7,7 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 kamadak-exif = "0.6"
 quick-xml = "0.37"
 lopdf = { version = "0.34", default-features = false, features = ["nom_parser"] }

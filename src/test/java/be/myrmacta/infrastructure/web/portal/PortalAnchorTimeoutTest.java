@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 import be.myrmacta.domain.signature.model.SignatureAnchorReadTimeoutException;
+import be.myrmacta.domain.signature.model.SignaturePageTooLargeException;
 import be.myrmacta.infrastructure.security.ClientIpResolver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
@@ -27,5 +28,19 @@ class PortalAnchorTimeoutTest {
         assertThat(problem.getProperties()).containsEntry("code", SignatureAnchorReadTimeoutException.CODE);
         assertThat(problem.getDetail()).isEqualTo("La lecture du document a dépassé le délai, recommencez.");
         assertThat(problem.getDetail()).doesNotContain("budget");
+    }
+
+    @Test
+    void pageTooLargeAnswers422WithItsCodeAndWithoutAskingToResign() {
+        PortalExceptionHandler handler = new PortalExceptionHandler(new SimpleMeterRegistry(), mock(ClientIpResolver.class));
+
+        ProblemDetail problem = handler.handlePageTooLarge(new SignaturePageTooLargeException());
+
+        assertThat(problem.getStatus()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY.value());
+        assertThat(problem.getTitle()).isEqualTo("Document trop grand");
+        assertThat(problem.getProperties()).containsEntry("code", SignaturePageTooLargeException.CODE);
+        assertThat(problem.getDetail()).contains("trop grande");
+        assertThat(problem.getDetail()).doesNotContain("sans rien changer");
+        assertThat(problem.getDetail()).doesNotContain("pixel budget");
     }
 }

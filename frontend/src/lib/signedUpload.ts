@@ -25,6 +25,7 @@ export const CARD_SIGNATURE_REJECTIONS = [
   ...SIGNED_UPLOAD_REJECTIONS,
   'SIGNING_SESSION_EXPIRED',
   'SIGNATURE_ANCHOR_READ_TIMEOUT',
+  'SIGNATURE_PAGE_TOO_LARGE',
 ] as const
 
 /** Clé du message d'un refus sous `prefix` : le message du code, ou `unknown` pour un code absent ou inconnu. */

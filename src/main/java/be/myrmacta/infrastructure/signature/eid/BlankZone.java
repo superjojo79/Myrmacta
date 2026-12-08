@@ -2,19 +2,24 @@ package be.myrmacta.infrastructure.signature.eid;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.HashSet;
 import java.util.Set;
+import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSStream;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.image.PDInlineImage;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
-import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.rendering.ImageType;
-import org.apache.pdfbox.rendering.PDFRenderer;
 
 /**
  * Règle « MOYEN E » du vérificateur : la page sous une signature visible doit être vierge. Partagée entre
@@ -45,13 +50,6 @@ final class BlankZone {
     }
 
     /**
-     * Vrai si le rectangle PDF {@code {gauche, bas, droite, haut}} est vierge sur la page (à partir de 0) du document :
-     * couleur du coin haut gauche comme référence, écart de canal supérieur à 24 compté pour différent, tolérance de
-     * 0,2 % des pixels (bord anticrénelé d'un trait voisin). Le rectangle est ramené à la CropBox.
-     *
-     * @throws TooLarge si la zone, une fois ramenée à la page, dépasse {@link #MAX_PIXELS}
-     */
-    /**
      * Pixels du rendu à l'échelle 1 de la CropBox (ou de la MediaBox si elle est absente) : {@code floor} de chaque
      * côté, comme {@link PDFRenderer#renderImage}. Une rotation de 90° ou 270° échange les côtés, pas le produit.
      */
@@ -62,6 +60,13 @@ final class BlankZone {
         return widthPx * heightPx;
     }
 
+    /**
+     * Vrai si le rectangle PDF {@code {gauche, bas, droite, haut}} est vierge sur la page (à partir de 0) du document :
+     * couleur du coin haut gauche comme référence, écart de canal supérieur à 24 compté pour différent, tolérance de
+     * 0,2 % des pixels (bord anticrénelé d'un trait voisin). Le rectangle est ramené à la CropBox.
+     *
+     * @throws TooLarge si la zone, une image peinte ou la page dépasse {@link #MAX_PIXELS}
+     */
     static boolean isBlank(PDDocument document, int pageIndex, double[] rect) throws IOException {
         PDPage page = document.getPage(pageIndex);
         refuseOversizedImages(page.getResources(), new HashSet<>(), 0);
@@ -84,7 +89,7 @@ final class BlankZone {
         int originX;
         int originY;
         if (rasterPixels(page) <= MAX_PIXELS) {
-            image = new PDFRenderer(document).renderImage(pageIndex, 1f, ImageType.RGB);
+            image = new BudgetedPdfRenderer(document).renderImage(pageIndex, 1f, ImageType.RGB);
             originX = x0;
             originY = y0;
         } else {
@@ -108,7 +113,7 @@ final class BlankZone {
         float bottom = original.getUpperRightY() - (y + height);
         page.setCropBox(new PDRectangle(left, bottom, width, height));
         try {
-            return new PDFRenderer(document).renderImage(pageIndex, 1f, ImageType.RGB);
+            return new BudgetedPdfRenderer(document).renderImage(pageIndex, 1f, ImageType.RGB);
         } finally {
             page.setCropBox(original);
         }
@@ -139,7 +144,161 @@ final class BlankZone {
     }
 
     private static long imagePixels(PDImageXObject image) {
-        return (long) image.getWidth() * image.getHeight();
+        return declaredPixels(image.getCOSObject());
+    }
+
+    /**
+     * Image inline : PDFBox décode le flux dans le constructeur, avant {@code drawImage}. On lit le dictionnaire
+     * (noms courts compris) et l'en-tête JPEG sur les octets bruts.
+     */
+    static void refuseInlineImage(COSDictionary parameters, byte[] data) throws IOException {
+        if (Math.max(inlinePixels(parameters), jpegFramePixels(data)) > MAX_PIXELS) {
+            throw new TooLarge();
+        }
+    }
+
+    /**
+     * Refuse avant {@code getImage} : dimensions du dictionnaire, en-tête JPEG si le flux est plus grand, masque
+     * explicite et masque doux. Les dimensions viennent du dictionnaire, pas de {@code getWidth}, qui décode un JPX.
+     */
+    static void refuseIfImageTooLarge(PDImage image) throws IOException {
+        if (Math.max(declaredPixels(image.getCOSObject()), jpegFramePixels(image)) > MAX_PIXELS) {
+            throw new TooLarge();
+        }
+        refuseMask(image.getCOSObject().getDictionaryObject(COSName.MASK));
+        refuseMask(image.getCOSObject().getDictionaryObject(COSName.SMASK));
+    }
+
+    /** Rend les pages que la comparaison visuelle rendrait, et refuse une image trop grande avant son décodage. */
+    static void renderWithinBudget(PDDocument document, int maxPages) throws IOException {
+        int limit = maxPages > 0 ? Math.min(document.getNumberOfPages(), maxPages) : document.getNumberOfPages();
+        BudgetedPdfRenderer renderer = new BudgetedPdfRenderer(document);
+        for (int i = 0; i < limit; i++) {
+            if (rasterPixels(document.getPage(i)) > MAX_PIXELS) {
+                throw new TooLarge();
+            }
+            BufferedImage image = renderer.renderImage(i, 1f, ImageType.RGB);
+            image.flush();
+        }
+    }
+
+    private static void refuseMask(COSBase mask) throws IOException {
+        if (mask instanceof COSStream stream && Math.max(declaredPixels(stream), jpegFramePixels(stream)) > MAX_PIXELS) {
+            throw new TooLarge();
+        }
+    }
+
+    private static long inlinePixels(COSDictionary parameters) {
+        long standard = declaredPixels(parameters);
+        int width = parameters.getInt(COSName.getPDFName("W"), 0);
+        int height = parameters.getInt(COSName.getPDFName("H"), 0);
+        if (width <= 0 || height <= 0) {
+            return standard;
+        }
+        return Math.max(standard, (long) width * height);
+    }
+
+    private static long declaredPixels(COSDictionary dictionary) {
+        int width = dictionary.getInt(COSName.WIDTH, 0);
+        int height = dictionary.getInt(COSName.HEIGHT, 0);
+        if (width <= 0 || height <= 0) {
+            return 0;
+        }
+        return (long) width * height;
+    }
+
+    /** Pixels annoncés par l'en-tête JPEG (SOF), 0 si le flux n'est pas un JPEG ou si l'en-tête est absent. */
+    private static long jpegFramePixels(PDImage image) throws IOException {
+        if (!isDct(image.getCOSObject())) {
+            return 0;
+        }
+        if (image instanceof PDImageXObject xobject) {
+            try (InputStream in = xobject.getCOSObject().createRawInputStream()) {
+                return jpegFramePixels(prefix(in));
+            }
+        }
+        if (image instanceof PDInlineImage inline) {
+            byte[] data = inline.getData();
+            int length = Math.min(data.length, JPEG_HEADER_LIMIT);
+            byte[] header = new byte[length];
+            System.arraycopy(data, 0, header, 0, length);
+            return jpegFramePixels(header);
+        }
+        return 0;
+    }
+
+    private static long jpegFramePixels(COSStream stream) throws IOException {
+        if (!isDct(stream)) {
+            return 0;
+        }
+        try (InputStream in = stream.createRawInputStream()) {
+            return jpegFramePixels(prefix(in));
+        }
+    }
+
+    private static boolean isDct(COSDictionary dictionary) {
+        COSBase filter = dictionary.getDictionaryObject(COSName.FILTER);
+        if (COSName.DCT_DECODE.equals(filter)) {
+            return true;
+        }
+        if (filter instanceof COSArray array) {
+            for (int i = 0; i < array.size(); i++) {
+                if (COSName.DCT_DECODE.equals(array.getObject(i))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static final int JPEG_HEADER_LIMIT = 65_536;
+
+    private static byte[] prefix(InputStream in) throws IOException {
+        byte[] buffer = new byte[JPEG_HEADER_LIMIT];
+        int read = 0;
+        while (read < buffer.length) {
+            int n = in.read(buffer, read, buffer.length - read);
+            if (n < 0) {
+                break;
+            }
+            read += n;
+        }
+        if (read == buffer.length) {
+            return buffer;
+        }
+        byte[] exact = new byte[read];
+        System.arraycopy(buffer, 0, exact, 0, read);
+        return exact;
+    }
+
+    /** {@code 0} si aucun marqueur SOF n'est trouvé dans {@code header}. */
+    private static long jpegFramePixels(byte[] header) {
+        int i = 0;
+        while (i + 9 < header.length) {
+            if ((header[i] & 0xFF) != 0xFF) {
+                i++;
+                continue;
+            }
+            int marker = header[i + 1] & 0xFF;
+            if (marker == 0xD8 || marker == 0xD9 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) {
+                i += 2;
+                continue;
+            }
+            if (i + 4 > header.length) {
+                break;
+            }
+            int length = ((header[i + 2] & 0xFF) << 8) | (header[i + 3] & 0xFF);
+            if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
+                int height = ((header[i + 5] & 0xFF) << 8) | (header[i + 6] & 0xFF);
+                int width = ((header[i + 7] & 0xFF) << 8) | (header[i + 8] & 0xFF);
+                return (long) width * height;
+            }
+            if (length < 2) {
+                break;
+            }
+            i += 2 + length;
+        }
+        return 0;
     }
 
     private static boolean uniform(BufferedImage image, int x0, int y0, int x1, int y1) {

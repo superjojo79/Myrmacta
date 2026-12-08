@@ -78,6 +78,51 @@ class BlankZoneTest {
     }
 
     @Test
+    @DisplayName("JPEG plus grand que son dictionnaire : refus avant décodage")
+    void aJpegLargerThanItsDictionaryIsRefused() throws Exception {
+        assertRefused(OversizedImages.a4WithJpeg(8, 8, OversizedImages.HUGE, OversizedImages.HUGE));
+    }
+
+    @Test
+    @DisplayName("Masque pochoir au-delà de 9 Mpx : refus avant décodage")
+    void aStencilMaskLargerThanTheBudgetIsRefused() throws Exception {
+        assertRefused(OversizedImages.a4WithHugeMask());
+    }
+
+    @Test
+    @DisplayName("Image inline au-delà de 9 Mpx : refus avant décodage")
+    void anInlineImageLargerThanTheBudgetIsRefused() throws Exception {
+        assertRefused(OversizedImages.a4WithHugeInlineImage());
+    }
+
+    @Test
+    @DisplayName("Image d'un motif, hors des XObject de la page : refus avant décodage")
+    void anImageInsideAPatternIsRefused() throws Exception {
+        assertRefused(OversizedImages.a4WithHugeImageInPattern());
+    }
+
+    @Test
+    @DisplayName("Image d'une apparence d'annotation : refus avant décodage")
+    void anImageInsideAnAnnotationAppearanceIsRefused() throws Exception {
+        assertRefused(OversizedImages.a4WithHugeImageInAnnotation());
+    }
+
+    @Test
+    @DisplayName("Image d'un masque doux d'état graphique : refus avant décodage")
+    void anImageInsideAGraphicsStateSoftMaskIsRefused() throws Exception {
+        assertRefused(OversizedImages.a4WithHugeImageInSoftMask());
+    }
+
+    private static void assertRefused(byte[] pdf) {
+        assertThatThrownBy(() -> {
+            try (PDDocument document = Loader.loadPDF(pdf)) {
+                org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(3), () ->
+                        BlankZone.isBlank(document, 0, new double[] {30, 30, 120, 120}));
+            }
+        }).isInstanceOf(BlankZone.TooLarge.class);
+    }
+
+    @Test
     @DisplayName("Image XObject au-delà de 9 Mpx : refus sans décoder ce raster, même pour une petite zone")
     void anImageLargerThanThePixelBudgetIsRefused() throws Exception {
         byte[] pdf = pageWithOversizedImage();

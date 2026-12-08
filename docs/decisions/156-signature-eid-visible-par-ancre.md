@@ -40,7 +40,7 @@ pour Yousign et DocuSign, une ancre `{{sN|signature|85|37}}` par rang de signata
 - **Limites connues.** Une annotation qui touche seulement le bord du cadre suffit au repli (contrôle plus strict que
   DSS). Le rendu de zone vide suppose que préparation et assemblage tournent sur la même image (polices système
   identiques pour un texte non incorporé). Le plafond de pixels du rendu, des images et de la comparaison visuelle,
-  ainsi que le code du délai de lecture, sont au
+  le refus avant le code PIN (`SIGNATURE_PAGE_TOO_LARGE`) et le code du délai de lecture sont au
   [§164](164-bornes-de-la-signature-eid-visible.md) (issue [#148](https://github.com/superjojo79/Myrmacta/issues/148)).
 - **Non pris en charge.** Une ancre dont le texte est tourné par sa propre matrice (hors rotation de page) serait mal
   placée.

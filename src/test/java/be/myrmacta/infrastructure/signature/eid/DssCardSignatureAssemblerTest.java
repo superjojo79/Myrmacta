@@ -3,6 +3,7 @@ package be.myrmacta.infrastructure.signature.eid;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import be.myrmacta.domain.signature.model.SignaturePageTooLargeException;
 import be.myrmacta.domain.signature.model.SignedUploadRejection;
 import be.myrmacta.domain.signature.model.SignedUploadVerdict;
 import be.myrmacta.domain.signature.port.out.SignaturePort.CardSignatureDigest;
@@ -493,20 +494,33 @@ class DssCardSignatureAssemblerTest {
     }
 
     @Test
-    @DisplayName("MediaBox maximale : signature visible sur l'ancre blanche, acceptée par le contrôle de zone vide")
-    void maximumMediaBoxKeepsAVisibleSignatureOnABlankAnchor() throws Exception {
+    @DisplayName("Page d'environ 3 100 pt : la préparation refuse avant le condensé, sans code d'erreur de contenu modifié")
+    void aPageBeyondThePixelBudgetIsRefusedBeforeTheDigest() {
+        Signer signer = pki.qualifiedSigner(KeyType.RSA_2048);
+        byte[] document = EidTestPdfs.withBoxes(EidTestPdfs.basePdfWithAnchors(1, 0, new Anchor(0, 1, 100, 400)),
+                new PDRectangle(3_100, 3_100), new PDRectangle(3_100, 3_100));
+
+        assertThatThrownBy(() -> assembler().prepare(input(document, signer, List.of(), SIGNING_TIME)))
+                .isInstanceOf(SignaturePageTooLargeException.class)
+                .hasMessage("document page or image exceeds the pixel budget");
+        assertThat(SignaturePageTooLargeException.CODE).isEqualTo("SIGNATURE_PAGE_TOO_LARGE");
+        assertThat(SignaturePageTooLargeException.codeOf(new SignaturePageTooLargeException()))
+                .isEqualTo(SignaturePageTooLargeException.CODE);
+        assertThat(SignaturePageTooLargeException.codeOf(new IllegalStateException())).isNull();
+        assertThat(SignaturePageTooLargeException.codeOf(null)).isNull();
+    }
+
+    @Test
+    @DisplayName("MediaBox maximale : la préparation refuse, le condensé n'est pas calculé")
+    void maximumMediaBoxIsRefusedBeforeThePin() {
         Signer signer = pki.qualifiedSigner(KeyType.RSA_2048);
         byte[] document = EidTestPdfs.withBoxes(EidTestPdfs.basePdfWithAnchors(1, 0, new Anchor(0, 1, 100, 400)),
                 new PDRectangle(14_400, 14_400), new PDRectangle(14_400, 14_400));
 
-        byte[] result = signWithCard(document, signer, List.of(), false, 1);
-
-        List<float[]> widgets = visibleWidgets(result);
-        assertThat(widgets).hasSize(1);
-        assertLiteralRect(widgets.get(0), 100f, 400f);
-        try (PDDocument before = Loader.loadPDF(document); PDDocument after = Loader.loadPDF(result)) {
-            assertThat(FinalGraphWalk.refusal(before, after, result.length)).isNull();
-        }
+        assertThatThrownBy(() -> assembler().prepare(input(document, signer, List.of(), SIGNING_TIME)))
+                .isInstanceOf(SignaturePageTooLargeException.class);
+        assertThatThrownBy(() -> assembler().assemble(input(document, signer, List.of(), SIGNING_TIME), new byte[] {1, 2, 3}))
+                .isInstanceOf(SignaturePageTooLargeException.class);
     }
 
     @Test
@@ -527,10 +541,36 @@ class DssCardSignatureAssemblerTest {
         Signer signer = pki.qualifiedSigner(KeyType.RSA_2048);
         byte[] document = EidTestPdfs.withBoxes(EidTestPdfs.basePdfWithAnchors(1, 0, new Anchor(0, 1, 100, 400)),
                 new PDRectangle(14_400, 14_400), new PDRectangle(14_400, 14_400));
-        byte[] signed = signWithCard(document, signer, List.of(), false, 1);
+        byte[] signed = EidTestPdfs.sign(document, signer, EidTestPdfs.SignOptions.defaults().visibleAt(100, 100, 85, 37));
 
         SignedUploadVerdict verdict = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
                 java.time.Duration.ofSeconds(3), () -> verify(document, signed, Set.of()));
+
+        assertThat(verdict.rejection()).isEqualTo(SignedUploadRejection.CONTENT_MODIFIED);
+    }
+
+    @Test
+    @DisplayName("JPEG gris 20 000 px : la préparation refuse avant le condensé")
+    void aHugeGrayJpegIsRefusedBeforeTheDigest() {
+        Signer signer = pki.qualifiedSigner(KeyType.RSA_2048);
+        byte[] document = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(15),
+                OversizedImages::a4WithGrayJpeg20000);
+
+        assertThatThrownBy(() -> org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(5),
+                () -> assembler().prepare(input(document, signer, List.of(), SIGNING_TIME))))
+                .isInstanceOf(SignaturePageTooLargeException.class);
+    }
+
+    @Test
+    @DisplayName("Page A4, signature invisible, JPEG gris 20 000 px : refus sans décoder l'image")
+    void anInvisibleSignatureOverAHugeGrayJpegIsRefusedBeforeDecoding() {
+        Signer signer = pki.qualifiedSigner(KeyType.RSA_2048);
+        byte[] document = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(15),
+                OversizedImages::a4WithGrayJpeg20000);
+        byte[] signed = EidTestPdfs.sign(document, signer, EidTestPdfs.SignOptions.defaults());
+
+        SignedUploadVerdict verdict = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                java.time.Duration.ofSeconds(5), () -> verify(document, signed, Set.of()));
 
         assertThat(verdict.rejection()).isEqualTo(SignedUploadRejection.CONTENT_MODIFIED);
     }

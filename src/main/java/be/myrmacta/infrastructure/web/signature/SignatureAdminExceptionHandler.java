@@ -4,6 +4,7 @@ import be.myrmacta.domain.dossier.model.DossierNotFoundException;
 import be.myrmacta.domain.signature.model.HostedSignatureException;
 import be.myrmacta.domain.signature.model.InvalidCardSignatureInputException;
 import be.myrmacta.domain.signature.model.SignatureAnchorReadTimeoutException;
+import be.myrmacta.domain.signature.model.SignaturePageTooLargeException;
 import be.myrmacta.domain.signature.model.SigningSessionExpiredException;
 import be.myrmacta.domain.signature.model.SignedUploadDisabledException;
 import be.myrmacta.domain.signature.model.SignedUploadRejectedException;
@@ -61,6 +62,15 @@ class SignatureAdminExceptionHandler {
     @ExceptionHandler(InvalidCardSignatureInputException.class)
     ProblemDetail handleInvalidCardInput(InvalidCardSignatureInputException ex) {
         return problem(HttpStatus.BAD_REQUEST, "Saisie invalide", "Entrée illisible.");
+    }
+
+    /** Page ou image au-delà du plafond : pas de condensé, donc pas de saisie du PIN (TODO §164). */
+    @ExceptionHandler(SignaturePageTooLargeException.class)
+    ProblemDetail handlePageTooLarge(SignaturePageTooLargeException ex) {
+        ProblemDetail problem = problem(HttpStatus.UNPROCESSABLE_ENTITY, "Document trop grand",
+                "Ce document a une page ou une image trop grande pour être signé ici. Contactez la personne qui vous l'a envoyé.");
+        problem.setProperty("code", SignaturePageTooLargeException.codeOf(ex));
+        return problem;
     }
 
     /** Lecture du repère au-delà du délai : le signataire recommence, sans le message technique (TODO §164). */

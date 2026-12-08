@@ -1,6 +1,7 @@
 package be.myrmacta.infrastructure.signature.eid;
 
 import be.myrmacta.domain.signature.model.SignatureAnchorReadTimeoutException;
+import be.myrmacta.domain.signature.model.SignaturePageTooLargeException;
 import be.myrmacta.domain.signature.port.out.SignaturePort.CardSignatureDigest;
 import be.myrmacta.domain.signature.port.out.SignaturePort.CardSignatureInput;
 import be.myrmacta.infrastructure.signature.SignatureAnchors;
@@ -169,13 +170,24 @@ public final class DssCardSignatureAssembler implements CardSignatureAssembler {
         parameters.bLevel().setSigningDate(Date.from(signingTime));
         SignatureAnchors.Located located = new SignatureAnchors.Located(null, "absent");
         try (PDDocument document = SignatureAnchors.open(input.baseDocument())) {
+            try {
+                BlankZone.renderWithinBudget(document, document.getNumberOfPages());
+            } catch (BlankZone.TooLarge tooLarge) {
+                throw new SignaturePageTooLargeException();
+            } catch (IOException ignored) {
+                // Un rendu illisible n'est pas un dépassement : le contrôle du cadre trancherait de la même façon.
+            }
             located = SignatureAnchors.find(document, input.signerRank());
             if (located.box() != null) {
                 String frame = unusableFrame(document, located.box());
                 located = new SignatureAnchors.Located(frame == null ? located.box() : null, frame);
             }
+        } catch (BlankZone.TooLarge tooLarge) {
+            throw new SignaturePageTooLargeException();
         } catch (SignatureAnchorReadTimeoutException timeout) {
             throw timeout;
+        } catch (SignaturePageTooLargeException tooLarge) {
+            throw tooLarge;
         } catch (IOException unreadable) {
             located = new SignatureAnchors.Located(null, "absent");
         }
@@ -189,7 +201,8 @@ public final class DssCardSignatureAssembler implements CardSignatureAssembler {
      * Catégorie de repli si le cadre ne peut pas recevoir l'apparence, sinon {@code null}. DSS lève une exception
      * (hors de la page, sur une annotation existante) et le vérificateur refuse après le PIN une zone non vierge :
      * on les écarte avant, de façon déterministe, pour garder la signature invisible plutôt qu'échouer.
-     * Catégories : {@code outside page}, {@code overlap}, {@code not blank}, {@code too large}, {@code unreadable}.
+     * Catégories : {@code outside page}, {@code overlap}, {@code not blank}, {@code unreadable}. Une image ou une page
+     * au-delà du plafond de pixels n'est pas un repli : {@link SignaturePageTooLargeException}.
      */
     private static String unusableFrame(PDDocument document, AnchorBox anchor) {
         try {
@@ -221,7 +234,7 @@ public final class DssCardSignatureAssembler implements CardSignatureAssembler {
             return BlankZone.isBlank(document, anchor.pageIndex(), new double[] {left, bottom, right, top})
                     ? null : "not blank";
         } catch (BlankZone.TooLarge tooLarge) {
-            return "too large";
+            throw new SignaturePageTooLargeException();
         } catch (IOException | RuntimeException unreadable) {
             return "unreadable";
         }

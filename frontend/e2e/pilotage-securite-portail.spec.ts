@@ -543,7 +543,12 @@ test('E2E-SIG-16 internal signer sees why the signed PDF was refused', async ({ 
 })
 
 /** Lot 3b — signature dans la page par un pont de carte, depuis « Mes signatures » (extensions simulées dans la page). */
-async function mockCardSignatures(page: Page, opts: { bridges: string[]; signedUpload?: boolean; complete?: { status: number; body: unknown } }) {
+async function mockCardSignatures(page: Page, opts: {
+  bridges: string[]
+  signedUpload?: boolean
+  prepare?: { status: number; body: unknown }
+  complete?: { status: number; body: unknown }
+}) {
   const calls: string[] = []
   const bodies: Record<string, unknown> = {}
   await page.route('**/api/signatures/mine**', async (route) => {
@@ -552,11 +557,11 @@ async function mockCardSignatures(page: Page, opts: { bridges: string[]; signedU
     if (url.endsWith('/card-signature/prepare')) {
       calls.push('prepare')
       bodies.prepare = request.postDataJSON()
-      await route.fulfill({
+      const reply = opts.prepare ?? {
         status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ digest: 'RElHRVNUX1NFUlZFVVI=', hashFunction: 'SHA-256', signingTime: '2026-11-14T10:00:00Z', documentDigest: 'abc123' }),
-      })
+        body: { digest: 'RElHRVNUX1NFUlZFVVI=', hashFunction: 'SHA-256', signingTime: '2026-11-14T10:00:00Z', documentDigest: 'abc123' },
+      }
+      await route.fulfill({ status: reply.status, contentType: 'application/json', body: JSON.stringify(reply.body) })
     } else if (url.endsWith('/card-signature/complete')) {
       calls.push('complete')
       bodies.complete = request.postDataJSON()
@@ -655,6 +660,23 @@ test('E2E-SIG-22c internal signer is told to retry when reading the document too
 
   await page.getByRole('button', { name: 'Signer avec ma carte eID' }).click()
   await expect(page.getByTestId('signature-error')).toContainText('lecture du document a pris trop de temps')
+  await expect(page.getByRole('button', { name: 'Signer avec ma carte eID' })).toBeEnabled()
+})
+
+test('E2E-SIG-22d internal signer is told the page is too large before the PIN', async ({ page }) => {
+  await mockSession(page)
+  await installWebEid(page)
+  const calls = await mockCardSignatures(page, {
+    bridges: ['web-eid'],
+    prepare: { status: 422, body: { status: 422, code: 'SIGNATURE_PAGE_TOO_LARGE' } },
+  })
+  await openApp(page)
+  await page.getByRole('link', { name: 'Mes signatures' }).click()
+
+  await page.getByRole('button', { name: 'Signer avec ma carte eID' }).click()
+  await expect(page.getByTestId('signature-error')).toContainText('trop grande')
+  await expect(page.getByTestId('signature-error')).not.toContainText('sans rien changer')
+  expect(calls).toEqual(['prepare'])
   await expect(page.getByRole('button', { name: 'Signer avec ma carte eID' })).toBeEnabled()
 })
 

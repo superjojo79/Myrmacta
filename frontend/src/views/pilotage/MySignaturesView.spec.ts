@@ -491,6 +491,21 @@ describe('MySignaturesView, signature dans la page (lot 3b)', () => {
     expect(wrapper.get('[data-testid="signature-error"]').text()).toContain('Le document signé a été refusé')
   })
 
+  it('refuses a page that is too large before asking for the PIN', async () => {
+    useBridge(fakeBridge())
+    vi.mocked(api.listMySignatures).mockResolvedValue([cardItem()])
+    const wrapper = mountView()
+    await flushPromises()
+
+    vi.mocked(api.prepareMyCardSignature).mockRejectedValueOnce(rejection('SIGNATURE_PAGE_TOO_LARGE'))
+    await clickSign(wrapper)
+
+    expect(wrapper.get('[data-testid="signature-error"]').text()).toContain('trop grande')
+    expect(wrapper.get('[data-testid="signature-error"]').text()).not.toContain('sans rien changer')
+    expect(api.completeMyCardSignature).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="signature-card-sign"]').attributes('disabled')).toBeUndefined()
+  })
+
   it('reloads the list on STALE_DOCUMENT, and shows 413 and server details as before', async () => {
     useBridge(fakeBridge())
     vi.mocked(api.listMySignatures).mockResolvedValue([cardItem()])

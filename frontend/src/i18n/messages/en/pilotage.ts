@@ -160,6 +160,7 @@ const pilotage: typeof fr = {
         DUPLICATE_SIGNER: 'This card has already been used to sign this document. Each signer must use their own card.',
         SIGNING_SESSION_EXPIRED: 'The preparation of the signature has expired. Click “Sign with my eID card” to start again.',
         SIGNATURE_ANCHOR_READ_TIMEOUT: 'Reading the document took too long. Click “Sign with my eID card” to start again.',
+        SIGNATURE_PAGE_TOO_LARGE: 'This document has a page or an image that is too large to be signed here. Contact the person who sent it to you.',
         unknown: 'The signed document was refused. Download it again from this page, sign it without changing anything, then send it.',
       },
     },

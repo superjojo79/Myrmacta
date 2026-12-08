@@ -258,15 +258,17 @@ propre à Myrmacta sur le poste du signataire. Le transport est tracé au §138 
   85 × 37 points : « Signé avec la carte eID », nom lu dans le certificat, date en heure de Bruxelles, police Liberation
   Sans incluse, jamais le numéro national. Le coin haut gauche du cadre est celui du texte de l'ancre (comme Yousign) ;
   la zone doit être vide dans le document remis (ancre en blanc). Ancre absente, page tournée, cadre hors de la
-  MediaBox, cadre qui touche une annotation (dont le cadre d'un signataire précédent), zone non vide ou zone trop
-  grande pour être rendue (critère `BlankZone`, partagé avec la vérification, TODO §164) : signature invisible,
-  avertissement journalisé à la préparation avec le rang et le motif. Le repère et ce contrôle de cadre lisent le PDF
-  une seule fois. Le rendu est à l'échelle 1, par `renderImage`. Une page dont l'image tient dans 9 millions de pixels
-  est rendue entière ; sinon la CropBox est réduite le temps du rendu à la zone du cadre, puis rétablie (un groupe de
-  transparence reste visible). Une image XObject, ou son masque, au-delà de 9 millions de pixels est refusée avant
-  décodage. Au-delà de ce plafond pour la zone elle-même, refus sans allouer l'image (signature invisible à la
-  préparation, document refusé à la vérification). La comparaison visuelle du vérificateur refuse de même, avant
-  toute capture, une page dont le raster dépasse 9 millions de pixels, que la signature soit visible ou non.
+  MediaBox, cadre qui touche une annotation (dont le cadre d'un signataire précédent) ou zone non vide : signature
+  invisible, avertissement journalisé à la préparation avec le rang et le motif. Une page dont le raster dépasse
+  9 millions de pixels (environ 3 100 pt de côté), ou une image qu'il faudrait décoder au-delà de ce plafond, n'est
+  pas un repli : la préparation et l'assemblage échouent avant le condensé, donc avant la saisie du code PIN
+  (422, `SIGNATURE_PAGE_TOO_LARGE`, TODO §164). Ressigner le même fichier échoue de la même façon. Le repère et le
+  contrôle de cadre lisent le PDF une seule fois. Le rendu est à l'échelle 1, par `renderImage`, et chaque image
+  peinte (XObject, image inline, motif, apparence d'annotation, masque) est mesurée avant décodage : dictionnaire,
+  et en-tête JPEG si le flux est plus grand. Une page dont l'image tient dans 9 millions de pixels est rendue
+  entière ; sinon la CropBox est réduite le temps du rendu à la zone du cadre, puis rétablie (un groupe de
+  transparence reste visible). La comparaison visuelle du vérificateur fait le même rendu borné, avant toute capture
+  de DSS, que la signature soit visible ou non : une page ou une image au-delà du plafond refuse le téléversement.
   Lecture de l'ancre au-delà de
   20 s : échec plutôt qu'un repli, qui changerait les octets signés — 422, `SIGNATURE_ANCHOR_READ_TIMEOUT`, à la
   préparation comme à l'assemblage. L'apparence est une fonction pure
@@ -302,8 +304,9 @@ propre à Myrmacta sur le poste du signataire. Le transport est tracé au §138 
   n'est pas vérifiée. Le PIN n'est jamais envoyé au serveur ni conservé (D-EID-PIN). Le numéro de registre national
   n'est ni extrait ni conservé à part (D-EID-NRN). Le clic « Signer » est refusé : 409, `SIGNED_UPLOAD_REQUIRED`.
   Une préparation datée de plus de quinze minutes, ou dans le futur au-delà d'une minute de décalage, est refusée :
-  422, `SIGNING_SESSION_EXPIRED`. Une lecture du repère au-delà de 20 s est refusée : 422,
-  `SIGNATURE_ANCHOR_READ_TIMEOUT`.
+  422, `SIGNING_SESSION_EXPIRED`.   Une lecture du repère au-delà de 20 s est refusée : 422,
+  `SIGNATURE_ANCHOR_READ_TIMEOUT`. Une page ou une image au-delà de 9 millions de pixels est refusée : 422,
+  `SIGNATURE_PAGE_TOO_LARGE`.
 - **Routes.** Portail : `GET /api/portal/signature` (champs `signedUpload`, `cardBridges`),
   `GET /api/portal/signature/document`, `POST /api/portal/signature/signed-document`,
   `POST /api/portal/signature/card-signature/prepare` et `…/complete`. « Mes signatures » : `GET /api/signatures/mine`
@@ -322,7 +325,8 @@ propre à Myrmacta sur le poste du signataire. Le transport est tracé au §138 
   une adresse non vérifiée. Avec un pont détecté, la page signe sans quitter Myrmacta ; sans pont, elle ne propose le
   téléversement que si l'exploitant l'a activé.
 - **Tests de référence.** `CardSignatureUploadDisabledRealApiTest`, `CardSignatureUploadEnabledRealApiTest`,
-  `CardSignatureUseCaseImplTest`, `CardSignatureAnchorTimeoutTest`, `DssCardSignatureAssemblerTest`, `BlankZoneTest`,
+  `CardSignatureUseCaseImplTest`, `CardSignatureAnchorTimeoutTest`, `SignaturePageTooLargeExceptionTest`,
+  `DssCardSignatureAssemblerTest`, `BlankZoneTest`,
   `SignatureAnchorsTest`, `DssSignedPdfVerifierTest`,
   `DssSignedPdfVerifierReviewTest`, `DssSignedPdfVerifierCounterReviewTest`, `EidSignatureAdapterTest`,
   `EidTrustAnchorsTest`, `PinnedRevocationTransportTest`, `DssDocumentTimestamperTest`, `MySignaturesEidApiTest`,

@@ -14,29 +14,35 @@ instructeur.
 **Décisions.**
 
 - **D-EID-ZONE-BUDGET.** Le rendu reste à l'échelle 1 (un pixel par point), toujours par `PDFRenderer.renderImage`.
-  Jusqu'à 9 millions de pixels (au-dessus d'une page A0, environ 36 Mo en RVB), la page est rendue entière : les
-  décisions de zone vide des documents usuels ne changent pas. Au-delà, la CropBox est réduite le temps du rendu à la
-  seule zone, puis rétablie. Le dessin vers un `Graphics2D` (`renderPageToGraphics`) est écarté : sur le serveur il
-  peint un groupe de transparence comme un aplat, et la zone est alors tenue pour vierge. Si la zone elle-même
-  dépasse 9 millions de pixels, refus sans allouer l'image. Une image XObject, ou son masque, dont la largeur ×
-  hauteur dépasse ce plafond est refusée avant le décodage (le sous-échantillonnage de PDFBox est plafonné à 8 et ne
-  garantit pas la borne). À la préparation et à l'assemblage, ce refus est le repli « trop grande » : signature
-  invisible, motif journalisé avec le rang, sans donnée personnelle. Au vérificateur, le téléversement est refusé
-  (`CONTENT_MODIFIED`).
-- **Comparaison visuelle.** Avant les captures de DSS (page entière, deux fois), toute page dont le raster dépasse
-  9 millions de pixels est refusée, signature visible ou invisible. Le calcul est celui de `BlankZone.rasterPixels`
-  (CropBox, `floor`, échelle 1). La comparaison n'est pas sautée : un écart visuel sur une page qu'on ne peut pas
-  rendre ne doit pas passer.
+  Jusqu'à 9 millions de pixels (au-dessus d'une page A0, environ 36 Mo en RVB ; une page carrée d'environ 3 100 pt
+  dépasse le plafond), la page est rendue entière : les décisions de zone vide des documents usuels ne changent pas.
+  Au-delà, la CropBox est réduite le temps du rendu à la seule zone, puis rétablie. Le dessin vers un `Graphics2D`
+  (`renderPageToGraphics`) est écarté : sur le serveur il peint un groupe de transparence comme un aplat, et la zone
+  est alors tenue pour vierge. Si la zone elle-même dépasse 9 millions de pixels, refus sans allouer l'image.
+  Chaque image réellement peinte passe par un seul contrôle, avant `getImage` : dimensions du dictionnaire, en-tête
+  JPEG lu sur le flux brut si elles sont plus grandes, masque explicite et masque doux. PDFBox décode une image
+  inline dans son constructeur, donc ce cas est lu sur les octets bruts de l'opérateur `BI`. Le sous-échantillonnage
+  de PDFBox, plafonné à 8, ne sert pas de borne. Ce contrôle voit une image venue d'un XObject, d'un motif, d'une
+  apparence d'annotation ou d'un masque, sans les énumérer. À la préparation et à l'assemblage, une page ou une image
+  au-delà du plafond lève `SignaturePageTooLargeException` avant le condensé : pas de repli invisible, qui serait
+  refusé après le code PIN. Les deux API répondent 422, `code` = `SIGNATURE_PAGE_TOO_LARGE`. Le message dit de
+  joindre l'expéditeur ; il ne propose pas de resigner le même fichier.
+- **Comparaison visuelle.** Avant les captures de DSS (page entière, deux fois, image décodée à sa taille native),
+  le vérificateur rend les mêmes pages avec ce contrôle. Une page ou une image au-delà du plafond refuse le
+  téléversement (`CONTENT_MODIFIED`), signature visible ou invisible, sans allouer le raster. La comparaison n'est
+  pas sautée : un écart visuel sur une page qu'on ne peut pas rendre ne doit pas passer.
 - **Une lecture.** Le repère et le contrôle du cadre (hors page, chevauchement, zone vide) partagent le document déjà
   ouvert. L'assemblage DSS du PDF signé reste une lecture séparée.
 - **D-EID-ANCHOR-TIMEOUT.** Le délai de 20 s dépassé lève `SignatureAnchorReadTimeoutException`, à la préparation
   comme à l'assemblage. Les deux API répondent 422, `code` = `SIGNATURE_ANCHOR_READ_TIMEOUT`, sans le message
   technique. Le signataire recommence. Pas de repli invisible : il changerait les octets signés (§156).
 
-**Revue du 2026-12-08 (PR #218, constats H1, M1, M2).** Les trois points ci-dessus sur la comparaison visuelle, les
-images XObject et le rendu par `renderImage` corrigent cette revue. Les constats bas restent les issues
-[#219](https://github.com/superjojo79/Myrmacta/issues/219) à
-[#222](https://github.com/superjojo79/Myrmacta/issues/222).
+**Revue du 2026-12-08 (PR #218).** La seconde revue demandait le même plafond pour une image décodée à sa taille
+native (y compris une signature invisible) et pour les images que le parcours des XObject ne voit pas, ainsi que le
+refus d'une page trop grande avant le code PIN. C'est le contrôle unique ci-dessus, et `SIGNATURE_PAGE_TOO_LARGE`.
+L'issue [#222](https://github.com/superjojo79/Myrmacta/issues/222) est périmée : la comparaison visuelle est déjà
+bornée ici. Les constats bas [#219](https://github.com/superjojo79/Myrmacta/issues/219) à
+[#221](https://github.com/superjojo79/Myrmacta/issues/221) restent ouverts.
 
 **Impacte.** `docs/specs/30-signature-electronique.md`, `docs/decisions/identifiants.md`,
 `docs/decisions/156-signature-eid-visible-par-ancre.md`.

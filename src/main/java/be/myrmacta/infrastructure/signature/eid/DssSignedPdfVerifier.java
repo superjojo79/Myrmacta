@@ -46,8 +46,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -219,12 +217,11 @@ public final class DssSignedPdfVerifier implements SignedPdfVerifier {
                 return true;
             }
             if (limits.visualComparisonMaxPages() > 0) {
-                String oversized = oversizedForVisualComparison(baseReader.getPDDocument());
-                if (oversized == null) {
-                    oversized = oversizedForVisualComparison(finalReader.getPDDocument());
-                }
-                if (oversized != null) {
-                    log.info("eID signed upload refused: {}", oversized);
+                try {
+                    BlankZone.renderWithinBudget(baseReader.getPDDocument(), limits.visualComparisonMaxPages());
+                    BlankZone.renderWithinBudget(finalReader.getPDDocument(), limits.visualComparisonMaxPages());
+                } catch (BlankZone.TooLarge tooLarge) {
+                    log.info("eID signed upload refused: page or image exceeds the pixel budget");
                     return true;
                 }
                 if (!differences.getVisualDifferences(baseReader, finalReader).isEmpty()) {
@@ -237,21 +234,6 @@ public final class DssSignedPdfVerifier implements SignedPdfVerifier {
             log.info("eID signed upload refused: a revision cannot be read ({})", unreadable.getClass().getSimpleName());
             return true;
         }
-    }
-
-    /**
-     * La comparaison visuelle rend chaque page entière à l'échelle 1, deux fois. Même calcul que
-     * {@link BlankZone#rasterPixels} : au-delà du plafond, refus sans capture (TODO §164, D-EID-ZONE-BUDGET).
-     */
-    private static String oversizedForVisualComparison(PDDocument document) {
-        int index = 0;
-        for (PDPage page : document.getPages()) {
-            if (BlankZone.rasterPixels(page) > BlankZone.MAX_PIXELS) {
-                return "page " + index + " is too large for a visual comparison";
-            }
-            index++;
-        }
-        return null;
     }
 
     private static Set<Integer> pages(List<PdfModification> modifications) {

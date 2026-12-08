@@ -549,12 +549,15 @@ JSON** dans la variable ; booléen, nombre et texte le sont tels quels.
   $formatBase`, `$sum $count $max $min $average`, `$string $substring $substringBefore $substringAfter $lowercase
   $uppercase $length $trim $contains $split $join $pad $replace $ascii`, `$boolean $not $exists $type $keys $lookup $append
   $reverse $sort $distinct $zip $map $filter $reduce $each $sift $single $spread $merge $clone $assert $error`,
-  `$toMillis $fromMillis`. **Toute autre fonction est refusée**, y compris une fonction qu'une future version de la
+  `$toMillis $fromMillis $date $dateAdd $dateSub $dateDiff $dateTrunc $dayOfWeek $durationMillis`. **Toute autre fonction est refusée**, y compris une fonction qu'une future version de la
   bibliothèque ajouterait : `$eval`, les fonctions non déterministes (`$random`, `$shuffle`, `$now()`, `$millis()` — utiliser
   la valeur `now`), `$match` et les formats `$formatInteger`/`$parseInteger`, `$base64*` et `$encodeUrl*`/`$decodeUrl*`.
 - **Sémantique littérale.** `$replace(texte, motif, remplacement [, limite])` remplace le motif **tel quel** : ni regex, ni
   `$1` interprété, motif non vide, limite positive ; `$toMillis` et `$fromMillis` n'acceptent **pas** de format
-  (ISO 8601 uniquement) ; `$pad` est borné. `$ascii(texte)` retire les accents (décomposition Unicode), translittère
+  (ISO 8601 strict uniquement) ; `$pad` est borné. **Dates** : `AAAA-MM-JJ` (date civile) ou instant avec décalage obligatoire
+  (`2026-12-07T20:47:08Z`, `…+01:00`), jamais de nom de fuseau ; `$dateAdd(dossier.fields.recu, "P30D")`,
+  `$dateDiff(a, b, "d")`, `$dateTrunc(now, "d")` (détail : spec 40, § « fonctions de date »). Une date invalide est une
+  erreur, jamais un résultat absent. `$ascii(texte)` retire les accents (décomposition Unicode), translittère
   `ß`→`ss`, `æ`→`ae`, `œ`→`oe`, `ø`→`o`, `ł`→`l`, passe en minuscules et ne garde que `[a-z0-9.-]`. `null` reste
   absent ; un texte sans caractère de login est refusé (pas de chaîne vide). La division `a / b` est permise.
 - **Pas de littéral regex** (`/…/`) : le retour arrière d'une expression régulière Java n'est pas interruptible.

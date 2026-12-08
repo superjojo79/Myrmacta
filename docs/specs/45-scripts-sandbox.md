@@ -85,7 +85,7 @@ sans mock) dans [`ScriptQualificationSpikeTest`](../../src/test/java/be/myrmacta
 | Contrôle IBAN (modulo 97 itératif sur chiffres) | exprimable (`$map`, `$reduce`, `%`) |
 | Regroupement / agrégation d'une liste de connecteur | exprimable (opérateur de regroupement `{clé: $sum(…)}`) |
 | Fonction récursive (solde d'un prêt) | exprimable (fonction nommée récursive) |
-| Arithmétique de dates, jours ouvrés | exprimable (`$toMillis`, `$fromMillis`, intervalles, prédicats) |
+| Arithmétique de dates, jours ouvrés | exprimable (`$toMillis`, `$fromMillis`, fonctions de date §162, intervalles, prédicats) |
 | Transformation d'objet, chaînes, conditionnelles | exprimable |
 
 LC2 est un langage fonctionnel complet (fonctions d'ordre supérieur, récursion, agrégats) **déjà borné** : 2 000 caractères, 250 ms,

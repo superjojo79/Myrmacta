@@ -86,3 +86,43 @@ bornés comme l'exécution réelle ; les expressions s'écrivent via les tools q
 translittération `ß`→`ss`, `æ`→`ae`, `œ`→`oe`, `ø`→`o`, `ł`→`l`, minuscules, puis seuls les caractères
 `[a-z0-9.-]` sont conservés. `null` reste absent ; autre type refusé. Un résultat vide est une erreur (pas de login
 envoyé). Pas de regex. L'exemple onboarding l'utilise pour le login IAM (`evandenbroeck`).
+
+## Implémentation — fonctions de date (TODO §162, D-EXPR-DATE)
+
+Sémantique stricte, identique en Java (`JsonDates`) et en JavaScript (`frontend/src/expression/jsonDates.ts`), vérifiée sur
+la batterie commune `src/test/resources/expression/date-cases.json`.
+
+**Formats.** *Date* `AAAA-MM-JJ` (sans fuseau). *Instant* `AAAA-MM-JJThh:mm[:ss[.f{1,9}]](Z|±hh:mm)` : décalage
+obligatoire et au plus ±14:00, fraction tronquée à la milliseconde. Années 0000 à 9999. Refusés : `24:00`, `:60`, jour
+inexistant, minuscules, espaces, chiffres non ASCII, nom de fuseau.
+Sortie d'un instant : toujours `AAAA-MM-JJThh:mm:ss.SSSZ` (UTC). Deux sorties se comparent donc comme du texte, mais pas avec
+`now` ni une entrée sans millisecondes (`…:00Z` ≠ `…:00.000Z`) : comparer par `$toMillis(a) < $toMillis(b)`.
+
+| Fonction | Rôle |
+|---|---|
+| `$toMillis(instant)` | millisecondes depuis l'époque ; une date seule est refusée |
+| `$fromMillis(ms)` | instant UTC ; entier entre -62167219200000 et 253402300799999 |
+| `$date(x [, décalage])` | date civile d'un instant (dans le décalage, `Z` par défaut, erreur hors années 0000 à 9999) ; une date est rendue telle quelle |
+| `$dateAdd(x, durée [, décalage])`, `$dateSub(…)` | ajoute ou retranche une durée ; le résultat a le type de `x` |
+| `$dateDiff(a, b [, unité [, décalage]])` | `b − a` en unités entières, tronqué vers zéro ; `a` et `b` du même type |
+| `$dateTrunc(x, unité [, décalage])` | début du jour (`d`), du mois (`M`) ou de l'année (`y`) |
+| `$dayOfWeek(x [, décalage])` | 1 (lundi) à 7 (dimanche) |
+| `$durationMillis(durée)` | durée exacte en ms ; refuse années et mois |
+
+**Durées.** `P[nY][nM][nW][nD][T[nH][nM][n[.fff]S]]`, dans cet ordre, entiers de 0 à 100 000 (la seconde accepte 1 à 3
+décimales), au moins un élément. Ni signe, ni fraction ailleurs, ni minuscules. Années et mois s'appliquent d'abord, avec
+écrêtage au dernier jour du mois, puis semaines et jours dans le calendrier du décalage, puis la partie horaire en durée
+exacte. Sur une date, une partie horaire non nulle est une erreur.
+
+**Unités de `$dateDiff`.** `ms`, `s`, `min`, `h`, `d` (24 h exactes sur des instants), `M`, `y`. Mois et années comptent le
+plus grand nombre entier n tel que `a + n unités ≤ b` au sens de `$dateAdd` (donc 31 janvier → 28 février = 1 mois) ; le
+calcul se fait dans le décalage donné. Si `b < a`, le résultat est l'opposé de `$dateDiff(b, a)` (symétrie, pas l'inverse de `$dateSub`). Sur des dates, seules `d`, `M`, `y` existent (défaut `d`) ; sur des instants, le
+défaut est `ms`.
+
+**Erreurs.** Gabarits fixes `$fonction: …` sans valeur de donnée (par exemple `$dateAdd: argument 2 is not a valid
+duration`, `$dateDiff: argument 3 is not a valid unit`, `$dateAdd: result out of range (years 0000 to 9999)`). Un premier
+argument absent ou `null` donne un résultat absent ; un autre argument obligatoire absent est une erreur. Un décalage
+donné avec une date, ou plus d'arguments que prévu, est une erreur.
+
+**Rupture annoncée.** `$toMillis` et `$fromMillis` sont plus stricts qu'avant (voir §162). Aucun format libre :
+`$toMillis(texte, format)` et `$fromMillis(ms, format)` restent refusés.

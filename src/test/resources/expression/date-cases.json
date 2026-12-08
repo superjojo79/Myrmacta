@@ -1,0 +1,1244 @@
+{
+ "description": "Batterie partagée Java/JavaScript des fonctions de date (D-EXPR-DATE). expr + context -> result | undefined | error (message exact). Ne contient aucune donnée réelle.",
+ "cases": [
+  {
+   "expr": "$toMillis(\"1970-01-01T00:00:00Z\")",
+   "result": 0
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08Z\")",
+   "result": 1796676428000
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08.123Z\")",
+   "result": 1796676428123
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08.1Z\")",
+   "result": 1796676428100
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08.123456789Z\")",
+   "result": 1796676428123
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47Z\")",
+   "result": 1796676420000
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+01:00\")",
+   "result": 1796672828000
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08-05:30\")",
+   "result": 1796696228000
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+14:00\")",
+   "result": 1796626028000
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+00:00\")",
+   "result": 1796676428000
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08-00:00\")",
+   "result": 1796676428000
+  },
+  {
+   "expr": "$toMillis(\"0000-01-01T00:00:00Z\")",
+   "result": -62167219200000
+  },
+  {
+   "expr": "$toMillis(\"9999-12-31T23:59:59.999Z\")",
+   "result": 253402300799999
+  },
+  {
+   "expr": "$toMillis(\"2024-02-29T00:00:00Z\")",
+   "result": 1709164800000
+  },
+  {
+   "expr": "$toMillis(\"2000-02-29T00:00:00Z\")",
+   "result": 951782400000
+  },
+  {
+   "expr": "$toMillis(\"1969-12-31T23:59:59.999Z\")",
+   "result": -1
+  },
+  {
+   "expr": "$toMillis(missing)",
+   "undefined": true
+  },
+  {
+   "expr": "$toMillis(null)",
+   "undefined": true
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-02-30T00:00:00Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-13-01T00:00:00Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-00-10T00:00:00Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-00T00:00:00Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T24:00:00Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T25:00:00Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:60:00Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:60Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07t20:47:08Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07 20:47:08Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+0100\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+01\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+14:01\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+15:00\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+01:60\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08.Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08.1234567890Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08Zjunk\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\" 2026-12-07T20:47:08Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08Z \")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"not a date\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"-0001-01-01T00:00:00Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"10000-01-01T00:00:00Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"+2026-12-07T20:47:08Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-1-7T20:47:08Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T\\u0662\\u0660:47:08Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"1900-02-29T00:00:00Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2100-02-29T00:00:00Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"0000-01-01T00:00:00+01:00\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"9999-12-31T23:59:59-01:00\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(5)",
+   "error": "$toMillis: argument 1 must be text"
+  },
+  {
+   "expr": "$toMillis(true)",
+   "error": "$toMillis: argument 1 must be text"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08Z\", \"[Y0001]\")",
+   "error": "$toMillis: too many arguments"
+  },
+  {
+   "expr": "$fromMillis(0)",
+   "result": "1970-01-01T00:00:00.000Z"
+  },
+  {
+   "expr": "$fromMillis(1796676428123)",
+   "result": "2026-12-07T20:47:08.123Z"
+  },
+  {
+   "expr": "$fromMillis(-1)",
+   "result": "1969-12-31T23:59:59.999Z"
+  },
+  {
+   "expr": "$fromMillis(-62167219200000)",
+   "result": "0000-01-01T00:00:00.000Z"
+  },
+  {
+   "expr": "$fromMillis(253402300799999)",
+   "result": "9999-12-31T23:59:59.999Z"
+  },
+  {
+   "expr": "$fromMillis(951782400000)",
+   "result": "2000-02-29T00:00:00.000Z"
+  },
+  {
+   "expr": "$fromMillis(1796676428123.0)",
+   "result": "2026-12-07T20:47:08.123Z"
+  },
+  {
+   "expr": "$fromMillis(missing)",
+   "undefined": true
+  },
+  {
+   "expr": "$fromMillis(253402300800000)",
+   "error": "$fromMillis: result out of range (years 0000 to 9999)"
+  },
+  {
+   "expr": "$fromMillis(-62167219200001)",
+   "error": "$fromMillis: result out of range (years 0000 to 9999)"
+  },
+  {
+   "expr": "$fromMillis(9e15)",
+   "error": "$fromMillis: result out of range (years 0000 to 9999)"
+  },
+  {
+   "expr": "$fromMillis(1.5)",
+   "error": "$fromMillis: argument 1 must be an integer number of milliseconds"
+  },
+  {
+   "expr": "$fromMillis(\"0\")",
+   "error": "$fromMillis: argument 1 must be a number"
+  },
+  {
+   "expr": "$fromMillis(true)",
+   "error": "$fromMillis: argument 1 must be a number"
+  },
+  {
+   "expr": "$fromMillis(0, \"[Y0001]\")",
+   "error": "$fromMillis: too many arguments"
+  },
+  {
+   "expr": "$date(\"2026-12-07T20:47:08Z\")",
+   "result": "2026-12-07"
+  },
+  {
+   "expr": "$date(\"2026-12-07T23:30:00Z\", \"+01:00\")",
+   "result": "2026-12-08"
+  },
+  {
+   "expr": "$date(\"2026-12-07T00:30:00+01:00\")",
+   "result": "2026-12-06"
+  },
+  {
+   "expr": "$date(\"2026-12-07T00:30:00+01:00\", \"+01:00\")",
+   "result": "2026-12-07"
+  },
+  {
+   "expr": "$date(\"2026-12-07\")",
+   "result": "2026-12-07"
+  },
+  {
+   "expr": "$date(missing)",
+   "undefined": true
+  },
+  {
+   "expr": "$date(\"2026-12-07\", \"Z\")",
+   "error": "$date: an offset cannot apply to a date"
+  },
+  {
+   "expr": "$date(\"2026-12-07T20:47:08Z\", \"Europe/Brussels\")",
+   "error": "$date: argument 2 is not a valid offset (Z, +hh:mm or -hh:mm, at most 14:00)"
+  },
+  {
+   "expr": "$date(\"2026-12-07T20:47:08Z\", \"+15:00\")",
+   "error": "$date: argument 2 is not a valid offset (Z, +hh:mm or -hh:mm, at most 14:00)"
+  },
+  {
+   "expr": "$date(\"2026-12-07T20:47:08Z\", 1)",
+   "error": "$date: argument 2 must be text"
+  },
+  {
+   "expr": "$date(\"2026-02-30\")",
+   "error": "$date: argument 1 is not a valid instant or date"
+  },
+  {
+   "expr": "$dateAdd(\"2026-01-31\", \"P1M\")",
+   "result": "2026-02-28"
+  },
+  {
+   "expr": "$dateAdd(\"2024-01-31\", \"P1M\")",
+   "result": "2024-02-29"
+  },
+  {
+   "expr": "$dateAdd(\"2024-02-29\", \"P1Y\")",
+   "result": "2025-02-28"
+  },
+  {
+   "expr": "$dateAdd(\"2024-02-29\", \"P4Y\")",
+   "result": "2028-02-29"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07\", \"P30D\")",
+   "result": "2027-01-06"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07\", \"P2W\")",
+   "result": "2026-12-21"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-31\", \"P1D\")",
+   "result": "2027-01-01"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07\", \"P1Y2M3D\")",
+   "result": "2028-02-10"
+  },
+  {
+   "expr": "$dateAdd(\"2026-01-31\", \"P1M1D\")",
+   "result": "2026-03-01"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07\", \"P0D\")",
+   "result": "2026-12-07"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07\", \"P100000D\")",
+   "result": "2300-09-22"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T20:47:08Z\", \"PT1H\")",
+   "result": "2026-12-07T21:47:08.000Z"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T20:47:08Z\", \"P1DT1H30M15.5S\")",
+   "result": "2026-12-08T22:17:23.500Z"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T20:47:08.123Z\", \"PT0.877S\")",
+   "result": "2026-12-07T20:47:09.000Z"
+  },
+  {
+   "expr": "$dateAdd(\"2026-01-31T10:00:00Z\", \"P1M\")",
+   "result": "2026-02-28T10:00:00.000Z"
+  },
+  {
+   "expr": "$dateAdd(\"2026-01-31T23:30:00Z\", \"P1M\", \"+01:00\")",
+   "result": "2026-02-28T23:30:00.000Z"
+  },
+  {
+   "expr": "$dateAdd(\"2026-01-31T22:30:00Z\", \"P1M\", \"+01:00\")",
+   "result": "2026-02-28T22:30:00.000Z"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T20:47:08+02:00\", \"PT0S\")",
+   "result": "2026-12-07T18:47:08.000Z"
+  },
+  {
+   "expr": "$dateAdd(\"2026-03-28T12:00:00+01:00\", \"P1D\", \"+01:00\")",
+   "result": "2026-03-29T11:00:00.000Z"
+  },
+  {
+   "expr": "$dateAdd(missing, \"P1D\")",
+   "undefined": true
+  },
+  {
+   "expr": "$dateSub(\"2026-03-31\", \"P1M\")",
+   "result": "2026-02-28"
+  },
+  {
+   "expr": "$dateSub(\"2026-03-01\", \"P1D\")",
+   "result": "2026-02-28"
+  },
+  {
+   "expr": "$dateSub(\"2024-03-01\", \"P1D\")",
+   "result": "2024-02-29"
+  },
+  {
+   "expr": "$dateSub(\"2026-01-01\", \"P1Y\")",
+   "result": "2025-01-01"
+  },
+  {
+   "expr": "$dateSub(\"2026-12-07T20:47:08Z\", \"P1DT21H\")",
+   "result": "2026-12-05T23:47:08.000Z"
+  },
+  {
+   "expr": "$dateSub(\"2026-03-31T10:00:00Z\", \"P1M\")",
+   "result": "2026-02-28T10:00:00.000Z"
+  },
+  {
+   "expr": "$dateSub(\"2026-12-07T00:30:00Z\", \"P1D\", \"-01:00\")",
+   "result": "2026-12-06T00:30:00.000Z"
+  },
+  {
+   "expr": "$dateAdd(\"9999-12-31\", \"P1D\")",
+   "error": "$dateAdd: result out of range (years 0000 to 9999)"
+  },
+  {
+   "expr": "$dateAdd(\"9999-12-30\", \"P1D\")",
+   "result": "9999-12-31"
+  },
+  {
+   "expr": "$dateSub(\"0000-01-01\", \"P1D\")",
+   "error": "$dateSub: result out of range (years 0000 to 9999)"
+  },
+  {
+   "expr": "$dateSub(\"0000-01-02\", \"P1D\")",
+   "result": "0000-01-01"
+  },
+  {
+   "expr": "$dateAdd(\"9999-12-31T23:59:59.999Z\", \"PT0.001S\")",
+   "error": "$dateAdd: result out of range (years 0000 to 9999)"
+  },
+  {
+   "expr": "$dateAdd(\"9999-12-31T23:59:59.998Z\", \"PT0.001S\")",
+   "result": "9999-12-31T23:59:59.999Z"
+  },
+  {
+   "expr": "$dateSub(\"0000-01-01T00:00:00.000Z\", \"PT0.001S\")",
+   "error": "$dateSub: result out of range (years 0000 to 9999)"
+  },
+  {
+   "expr": "$dateAdd(\"9999-01-01\", \"P1Y\")",
+   "error": "$dateAdd: result out of range (years 0000 to 9999)"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07\", \"PT1H\")",
+   "error": "$dateAdd: a time part or time unit cannot apply to a date"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07\", \"P1D\", \"Z\")",
+   "error": "$dateAdd: an offset cannot apply to a date"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"PT\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"1D\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P-1D\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1.5D\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1H\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"PT1D\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1DT\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"PT1S1M\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1D1Y\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1D2D\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1Y1Y\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P100001D\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1000000D\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"PT100001H\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1DT1H1H\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"pt1h\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P 1D\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1d\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"PT1.2345S\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"PT.5S\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"PT1.S\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1.D\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"PT1,5S\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \" P1D\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1D \")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1Y2M3W4DT5H6M7S8\")",
+   "error": "$dateAdd: argument 2 is not a valid duration"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07\", 5)",
+   "error": "$dateAdd: argument 2 must be text"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07\")",
+   "error": "$dateAdd: argument 2 must be text"
+  },
+  {
+   "expr": "$dateAdd(5, \"P1D\")",
+   "error": "$dateAdd: argument 1 must be text"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1D\", \"+15:00\")",
+   "error": "$dateAdd: argument 3 is not a valid offset (Z, +hh:mm or -hh:mm, at most 14:00)"
+  },
+  {
+   "expr": "$dateAdd(\"2026-12-07T00:00:00Z\", \"P1D\", \"Z\", 1)",
+   "error": "$dateAdd: too many arguments"
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T20:47:08Z\", \"2026-12-08T20:47:08Z\")",
+   "result": 86400000
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T20:47:08Z\", \"2026-12-08T20:47:08Z\", \"ms\")",
+   "result": 86400000
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T20:47:08Z\", \"2026-12-08T20:47:08Z\", \"s\")",
+   "result": 86400
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T20:47:08Z\", \"2026-12-08T20:47:08Z\", \"min\")",
+   "result": 1440
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T20:47:08Z\", \"2026-12-08T20:47:08Z\", \"h\")",
+   "result": 24
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T20:47:08Z\", \"2026-12-08T20:47:07Z\", \"h\")",
+   "result": 23
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-08T20:47:07Z\", \"2026-12-07T20:47:08Z\", \"h\")",
+   "result": -23
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-08T20:47:07Z\", \"2026-12-07T20:47:08Z\", \"d\")",
+   "result": 0
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T20:47:08Z\", \"2026-12-08T20:47:08Z\", \"d\")",
+   "result": 1
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T20:47:08Z\", \"2026-12-06T20:47:08Z\", \"d\")",
+   "result": -1
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T20:47:08Z\", \"2026-12-07T20:47:08.999Z\", \"s\")",
+   "result": 0
+  },
+  {
+   "expr": "$dateDiff(\"2026-01-31T10:00:00Z\", \"2026-02-28T10:00:00Z\", \"M\")",
+   "result": 1
+  },
+  {
+   "expr": "$dateDiff(\"2026-01-31T10:00:00Z\", \"2026-02-28T09:59:59Z\", \"M\")",
+   "result": 0
+  },
+  {
+   "expr": "$dateDiff(\"2026-01-31T10:00:00Z\", \"2026-03-31T10:00:00Z\", \"M\")",
+   "result": 2
+  },
+  {
+   "expr": "$dateDiff(\"2026-01-31T10:00:00Z\", \"2026-03-30T10:00:00Z\", \"M\")",
+   "result": 1
+  },
+  {
+   "expr": "$dateDiff(\"2026-03-31T10:00:00Z\", \"2026-01-31T10:00:00Z\", \"M\")",
+   "result": -2
+  },
+  {
+   "expr": "$dateDiff(\"2024-02-29T00:00:00Z\", \"2025-02-28T00:00:00Z\", \"y\")",
+   "result": 1
+  },
+  {
+   "expr": "$dateDiff(\"2024-02-29T00:00:00Z\", \"2025-02-27T23:59:59Z\", \"y\")",
+   "result": 0
+  },
+  {
+   "expr": "$dateDiff(\"2024-02-29T00:00:00Z\", \"2028-02-29T00:00:00Z\", \"y\")",
+   "result": 4
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T23:30:00Z\", \"2026-12-08T00:30:00Z\", \"M\", \"+01:00\")",
+   "result": 0
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07\", \"2026-12-10\")",
+   "result": 3
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-10\", \"2026-12-07\", \"d\")",
+   "result": -3
+  },
+  {
+   "expr": "$dateDiff(\"2026-01-31\", \"2026-02-28\", \"M\")",
+   "result": 1
+  },
+  {
+   "expr": "$dateDiff(\"2026-01-31\", \"2026-02-27\", \"M\")",
+   "result": 0
+  },
+  {
+   "expr": "$dateDiff(\"2026-02-28\", \"2026-01-31\", \"M\")",
+   "result": -1
+  },
+  {
+   "expr": "$dateDiff(\"2000-02-29\", \"2026-02-28\", \"y\")",
+   "result": 26
+  },
+  {
+   "expr": "$dateDiff(\"2000-02-29\", \"2026-03-01\", \"y\")",
+   "result": 26
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07\", \"2026-12-07\")",
+   "result": 0
+  },
+  {
+   "expr": "$dateDiff(\"1999-12-31\", \"2000-01-01\", \"M\")",
+   "result": 0
+  },
+  {
+   "expr": "$dateDiff(\"0000-01-01\", \"9999-12-31\", \"d\")",
+   "result": 3652424
+  },
+  {
+   "expr": "$dateDiff(\"0000-01-01\", \"9999-12-31\", \"y\")",
+   "result": 9999
+  },
+  {
+   "expr": "$dateDiff(\"0000-01-01T00:00:00Z\", \"9999-12-31T23:59:59.999Z\", \"ms\")",
+   "result": 315569519999999
+  },
+  {
+   "expr": "$dateDiff(missing, \"2026-12-07\")",
+   "undefined": true
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07\", missing)",
+   "error": "$dateDiff: argument 2 must be text"
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07\", \"2026-12-07T00:00:00Z\")",
+   "error": "$dateDiff: arguments 1 and 2 must be both dates or both instants"
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07\", \"2026-12-08\", \"h\")",
+   "error": "$dateDiff: a time part or time unit cannot apply to a date"
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07\", \"2026-12-08\", \"d\", \"Z\")",
+   "error": "$dateDiff: an offset cannot apply to a date"
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07\", \"2026-12-08\", \"w\")",
+   "error": "$dateDiff: argument 3 is not a valid unit"
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07\", \"2026-12-08\", \"D\")",
+   "error": "$dateDiff: argument 3 is not a valid unit"
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07\", \"2026-12-08\", 1)",
+   "error": "$dateDiff: argument 3 must be text"
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T00:00:00Z\", \"2026-12-08T00:00:00Z\", \"d\", \"x\")",
+   "error": "$dateDiff: argument 4 is not a valid offset (Z, +hh:mm or -hh:mm, at most 14:00)"
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07\", \"2026-12-08\", \"d\", \"Z\", 1)",
+   "error": "$dateDiff: too many arguments"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07T20:47:08.123Z\", \"d\")",
+   "result": "2026-12-07T00:00:00.000Z"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07T20:47:08.123Z\", \"M\")",
+   "result": "2026-12-01T00:00:00.000Z"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07T20:47:08.123Z\", \"y\")",
+   "result": "2026-01-01T00:00:00.000Z"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07T23:30:00Z\", \"d\", \"+01:00\")",
+   "result": "2026-12-07T23:00:00.000Z"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07T10:00:00Z\", \"d\", \"-05:00\")",
+   "result": "2026-12-07T05:00:00.000Z"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07T10:00:00Z\", \"M\", \"-05:00\")",
+   "result": "2026-12-01T05:00:00.000Z"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-01-01T00:30:00Z\", \"y\", \"-01:00\")",
+   "result": "2025-01-01T01:00:00.000Z"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07\", \"d\")",
+   "result": "2026-12-07"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07\", \"M\")",
+   "result": "2026-12-01"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07\", \"y\")",
+   "result": "2026-01-01"
+  },
+  {
+   "expr": "$dateTrunc(\"2024-02-29\", \"M\")",
+   "result": "2024-02-01"
+  },
+  {
+   "expr": "$dateTrunc(missing, \"d\")",
+   "undefined": true
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07\", \"h\")",
+   "error": "$dateTrunc: argument 2 is not a valid unit"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07\")",
+   "error": "$dateTrunc: argument 2 must be text"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07\", \"d\", \"Z\")",
+   "error": "$dateTrunc: an offset cannot apply to a date"
+  },
+  {
+   "expr": "$dayOfWeek(\"1970-01-01\")",
+   "result": 4
+  },
+  {
+   "expr": "$dayOfWeek(\"2026-12-07\")",
+   "result": 1
+  },
+  {
+   "expr": "$dayOfWeek(\"2026-12-13\")",
+   "result": 7
+  },
+  {
+   "expr": "$dayOfWeek(\"2026-12-12\")",
+   "result": 6
+  },
+  {
+   "expr": "$dayOfWeek(\"2000-02-29\")",
+   "result": 2
+  },
+  {
+   "expr": "$dayOfWeek(\"1900-01-01\")",
+   "result": 1
+  },
+  {
+   "expr": "$dayOfWeek(\"0000-01-01\")",
+   "result": 6
+  },
+  {
+   "expr": "$dayOfWeek(\"9999-12-31\")",
+   "result": 5
+  },
+  {
+   "expr": "$dayOfWeek(\"2026-12-07T23:30:00Z\")",
+   "result": 1
+  },
+  {
+   "expr": "$dayOfWeek(\"2026-12-07T23:30:00Z\", \"+01:00\")",
+   "result": 2
+  },
+  {
+   "expr": "$dayOfWeek(\"2026-12-07T00:30:00Z\", \"-01:00\")",
+   "result": 7
+  },
+  {
+   "expr": "$dayOfWeek(missing)",
+   "undefined": true
+  },
+  {
+   "expr": "$dayOfWeek(\"2026-12-07\", \"Z\")",
+   "error": "$dayOfWeek: an offset cannot apply to a date"
+  },
+  {
+   "expr": "$durationMillis(\"PT36H\")",
+   "result": 129600000
+  },
+  {
+   "expr": "$durationMillis(\"P1D\")",
+   "result": 86400000
+  },
+  {
+   "expr": "$durationMillis(\"P1W\")",
+   "result": 604800000
+  },
+  {
+   "expr": "$durationMillis(\"P1DT1H1M1.5S\")",
+   "result": 90061500
+  },
+  {
+   "expr": "$durationMillis(\"PT0S\")",
+   "result": 0
+  },
+  {
+   "expr": "$durationMillis(\"PT0.001S\")",
+   "result": 1
+  },
+  {
+   "expr": "$durationMillis(\"PT100000H\")",
+   "result": 360000000000
+  },
+  {
+   "expr": "$durationMillis(\"P100000W\")",
+   "result": 60480000000000
+  },
+  {
+   "expr": "$durationMillis(missing)",
+   "undefined": true
+  },
+  {
+   "expr": "$durationMillis(\"P1Y\")",
+   "error": "$durationMillis: a duration with years or months has no fixed length"
+  },
+  {
+   "expr": "$durationMillis(\"P1M\")",
+   "error": "$durationMillis: a duration with years or months has no fixed length"
+  },
+  {
+   "expr": "$durationMillis(\"PT1M\")",
+   "result": 60000
+  },
+  {
+   "expr": "$durationMillis(\"P1D1M\")",
+   "error": "$durationMillis: argument 1 is not a valid duration"
+  },
+  {
+   "expr": "$durationMillis(1)",
+   "error": "$durationMillis: argument 1 must be text"
+  },
+  {
+   "expr": "$toMillis(now) - $toMillis(\"2026-09-30T10:15:00Z\")",
+   "context": {
+    "now": "2026-09-30T10:15:30Z"
+   },
+   "result": 30000
+  },
+  {
+   "expr": "$dateAdd(dossier.created, \"P30D\")",
+   "context": {
+    "dossier": {
+     "created": "2026-03-15"
+    }
+   },
+   "result": "2026-04-14"
+  },
+  {
+   "expr": "$dateDiff($date(now), dossier.due, \"d\")",
+   "context": {
+    "now": "2026-09-30T10:15:30Z",
+    "dossier": {
+     "due": "2026-10-09"
+    }
+   },
+   "result": 9
+  },
+  {
+   "expr": "$map([\"P1D\",\"P1M\"], function($d){$dateAdd(\"2026-01-31\", $d)})",
+   "result": [
+    "2026-02-01",
+    "2026-02-28"
+   ]
+  },
+  {
+   "expr": "$exists($dateAdd(missing, \"P1D\"))",
+   "result": false
+  },
+  {
+   "expr": "$dateAdd(\"2026-01-30T22:30:00Z\", \"P1M\", \"+01:00\")",
+   "result": "2026-02-28T22:30:00.000Z"
+  },
+  {
+   "expr": "$dateAdd(\"2026-01-31T00:30:00+01:00\", \"P1M\")",
+   "result": "2026-02-28T23:30:00.000Z"
+  },
+  {
+   "expr": "$dateDiff(\"2026-01-31T23:30:00Z\", \"2026-02-28T23:30:00Z\", \"M\", \"+01:00\")",
+   "result": 1
+  },
+  {
+   "expr": "$dateDiff(\"2026-01-31T23:30:00Z\", \"2026-02-28T22:30:00Z\", \"M\", \"+01:00\")",
+   "result": 0
+  },
+  {
+   "expr": "$date(\"2026-12-07T00:00:00Z\", \"Z\", \"Z\")",
+   "error": "$date: too many arguments"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07\", \"d\", \"Z\", \"Z\")",
+   "error": "$dateTrunc: too many arguments"
+  },
+  {
+   "expr": "$dayOfWeek(\"2026-12-07T00:00:00Z\", \"Z\", \"Z\")",
+   "error": "$dayOfWeek: too many arguments"
+  },
+  {
+   "expr": "$durationMillis(\"P1D\", \"Z\")",
+   "error": "$durationMillis: too many arguments"
+  },
+  {
+   "expr": "$dateSub(\"2026-12-07T00:00:00Z\", \"P1D\", \"Z\", \"Z\")",
+   "error": "$dateSub: too many arguments"
+  },
+  {
+   "expr": "$dateTrunc(\"2026-12-07T00:00:00Z\", \"d\", \"Z\", \"Z\")",
+   "error": "$dateTrunc: too many arguments"
+  },
+  {
+   "expr": "$dateSub(\"0000-01-01T00:00:00.001Z\", \"PT0.001S\")",
+   "result": "0000-01-01T00:00:00.000Z"
+  },
+  {
+   "expr": "$dateTrunc(\"0000-01-01T05:00:00Z\", \"d\")",
+   "result": "0000-01-01T00:00:00.000Z"
+  },
+  {
+   "expr": "$toMillis(\"1970-01-01T00:00:00Z\")",
+   "result": 0
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:00Z\")",
+   "result": 1796676420000
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08.000Z\")",
+   "result": 1796676428000
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08.0Z\")",
+   "result": 1796676428000
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08.9Z\")",
+   "result": 1796676428900
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+00:30\")",
+   "result": 1796674628000
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+00:59\")",
+   "result": 1796672888000
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08-00:59\")",
+   "result": 1796679968000
+  },
+  {
+   "expr": "$toMillis(\"2026/12/07T20:47:08Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12/07T20:47:08Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026/12-07T20:47:08Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"20261207T204708Z-00:00\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:0\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:0Z\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08.\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+00:60\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47+01:00x\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$durationMillis(\"PT0.9S\")",
+   "result": 900
+  },
+  {
+   "expr": "$durationMillis(\"PT0.000S\")",
+   "result": 0
+  },
+  {
+   "expr": "$durationMillis(\"PT0.09S\")",
+   "result": 90
+  },
+  {
+   "expr": "$durationMillis(\"PT0.S\")",
+   "error": "$durationMillis: argument 1 is not a valid duration"
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T10:00:00Z\", \"2026-12-07T09:00:00Z\", \"d\")",
+   "result": 0
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T10:00:00Z\", \"2026-12-09T09:00:00Z\", \"d\")",
+   "result": 1
+  },
+  {
+   "expr": "$dateDiff(\"2026-12-07T10:00:00+05:00\", \"2026-12-09T09:00:00+05:00\", \"d\", \"+05:00\")",
+   "result": 1
+  },
+  {
+   "expr": "$durationMillis(\"PT1.5\")",
+   "error": "$durationMillis: argument 1 is not a valid duration"
+  },
+  {
+   "expr": "$durationMillis(\"PT0.9\")",
+   "error": "$durationMillis: argument 1 is not a valid duration"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08.123\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08.1\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+14:00x\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+99:00\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$toMillis(\"2026-12-07T20:47:08+24:00\")",
+   "error": "$toMillis: argument 1 is not a valid instant"
+  },
+  {
+   "expr": "$date(\"0000-01-01T05:00:00Z\", \"-14:00\")",
+   "error": "$date: result out of range (years 0000 to 9999)"
+  },
+  {
+   "expr": "$date(\"0000-01-01T00:00:00Z\", \"-00:01\")",
+   "error": "$date: result out of range (years 0000 to 9999)"
+  },
+  {
+   "expr": "$date(\"9999-12-31T23:59:59Z\", \"+14:00\")",
+   "error": "$date: result out of range (years 0000 to 9999)"
+  },
+  {
+   "expr": "$date(\"0000-01-01T00:00:00Z\", \"+14:00\")",
+   "result": "0000-01-01"
+  },
+  {
+   "expr": "$date(\"9999-12-31T23:59:59Z\", \"-14:00\")",
+   "result": "9999-12-31"
+  },
+  {
+   "expr": "$map([\"2026-01-01T00:00:00Z\",\"1970-01-01T00:00:00Z\"], $toMillis)",
+   "result": [
+    1767225600000,
+    0
+   ]
+  },
+  {
+   "expr": "$map([\"2026-01-01T00:00:00Z\",\"2026-02-01T00:00:00Z\"], $date)",
+   "result": [
+    "2026-01-01",
+    "2026-02-01"
+   ]
+  },
+  {
+   "expr": "$map([0, 1], $fromMillis)",
+   "result": [
+    "1970-01-01T00:00:00.000Z",
+    "1970-01-01T00:00:00.001Z"
+   ]
+  },
+  {
+   "expr": "$filter([\"2026-01-01\",\"2026-01-02\",\"2026-01-03\"], function($d){$dayOfWeek($d) >= 5})",
+   "result": [
+    "2026-01-02",
+    "2026-01-03"
+   ]
+  },
+  {
+   "expr": "$map([\"P1D\",\"PT1H\"], $durationMillis)",
+   "result": [
+    86400000,
+    3600000
+   ]
+  },
+  {
+   "expr": "$map([\"2026-01-01\",\"2026-01-02\"], $dayOfWeek)",
+   "result": [
+    4,
+    5
+   ]
+  },
+  {
+   "expr": "$dateDiff(\"2026-01-01\",\"2026-01-02\",\"d\",\"Z\",1)",
+   "error": "$dateDiff: too many arguments"
+  },
+  {
+   "expr": "$toMillis(\"1970-01-01T00:00:00Z\", null)",
+   "result": 0
+  }
+ ]
+}

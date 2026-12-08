@@ -1,7 +1,6 @@
 package be.myrmacta.infrastructure.expression;
 
 import com.dashjoin.jsonata.AstInspector;
-import com.dashjoin.jsonata.Functions;
 import com.dashjoin.jsonata.JException;
 import com.dashjoin.jsonata.Jsonata;
 import be.myrmacta.domain.expression.model.ExpressionEvaluationException;
@@ -31,8 +30,9 @@ import org.slf4j.LoggerFactory;
  * Le moteur est donc <b>fermé par défaut</b> (revue adversariale LC2 : deux failles critiques prouvées par sonde) :
  * <ul>
  *   <li><b>liste blanche de fonctions</b> ({@link #ALLOWED_FUNCTIONS}) : toute fonction native non listée — y compris une
- *       fonction ajoutée par une montée de version — est refusée ; {@code $pad}, {@code $replace}, {@code $toMillis} et
- *       {@code $fromMillis} sont remplacées par des versions bornées (texte littéral, sans format utilisateur) ;
+ *       fonction ajoutée par une montée de version — est refusée ; {@code $pad} et {@code $replace} sont remplacées par des
+ *       versions bornées (texte littéral) ; {@code $toMillis}, {@code $fromMillis} et les fonctions de date
+ *       ({@link JsonDates}, D-EXPR-DATE) sont strictes, sans format utilisateur ni bibliothèque de dates ;
  *       {@code $ascii} est ajoutée (D-EXPR-ASCII) : elle ne fait que rétrécir le texte, sans regex ;</li>
  *   <li><b>noms réservés</b> : toute variable nommée {@code __*}, référencée ou liée, est refusée — c'est sous ces noms
  *       que la bibliothèque lit ses callbacks, qu'une affectation {@code $__evaluate_entry := nope} masquait ;</li>
@@ -154,6 +154,7 @@ public final class JsonataExpressionEngine implements ExpressionEnginePort {
     private static Set<String> forbiddenFunctions() {
         Set<String> forbidden = new TreeSet<>(AstInspector.builtinFunctionNames());
         forbidden.removeAll(ALLOWED_FUNCTIONS);
+        forbidden.removeAll(JsonDates.NAMES); // liées par le moteur ; une même fonction ajoutée un jour à la bibliothèque ne les ferait pas refuser
         return Set.copyOf(forbidden);
     }
 
@@ -337,8 +338,7 @@ public final class JsonataExpressionEngine implements ExpressionEnginePort {
     private void bindBoundedFunctions(Jsonata.Frame bindings) {
         bindings.bind("pad", Jsonata.function("pad", (Jsonata.FnVarArgs<String>) this::pad, "<s-ns?:s>"));
         bindings.bind("replace", Jsonata.function("replace", (Jsonata.FnVarArgs<String>) this::replace, "<s-ssn?:s>"));
-        bindings.bind("toMillis", Jsonata.function("toMillis", (Jsonata.FnVarArgs<Long>) this::toMillis, "<s-:n>"));
-        bindings.bind("fromMillis", Jsonata.function("fromMillis", (Jsonata.FnVarArgs<String>) this::fromMillis, "<n-:s>"));
+        JsonDates.bind(bindings); // D-EXPR-DATE : $toMillis, $fromMillis et les fonctions de date, strictes
         // j : pas de coercition en texte (un nombre ne doit pas devenir un login).
         bindings.bind("ascii", Jsonata.function("ascii", (Jsonata.FnVarArgs<String>) this::ascii, "<j-:s>"));
     }
@@ -476,28 +476,6 @@ public final class JsonataExpressionEngine implements ExpressionEnginePort {
             throw new ExpressionEvaluationException("$replace result exceeds " + limits.maxResultBytes() + " characters");
         }
         return out.toString();
-    }
-
-    private Long toMillis(List<?> args) {
-        if (args.get(0) == null) {
-            return null;
-        }
-        try {
-            return Functions.dateTimeToMillis((String) args.get(0), null);
-        } catch (java.text.ParseException | RuntimeException e) {
-            throw new ExpressionEvaluationException("$toMillis expects an ISO 8601 timestamp");
-        }
-    }
-
-    private String fromMillis(List<?> args) {
-        if (args.get(0) == null) {
-            return null;
-        }
-        try {
-            return Functions.dateTimeFromMillis((Number) args.get(0), null, null);
-        } catch (RuntimeException e) {
-            throw new ExpressionEvaluationException("$fromMillis expects a number of milliseconds");
-        }
     }
 
     // ---- divers --------------------------------------------------------------------------------------------------

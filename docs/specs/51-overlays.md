@@ -49,7 +49,7 @@ Le module est compilé en bytecode une fois au chargement (Chicory AOT ; l'inter
 
 ## Configuration
 
-`app.overlays.*` (voir `application.yml`) : `enabled`, `directory`, `trusted-keys[].id` / `.public-key` (Ed25519, X.509, base64), `revoked-keys`, `revoked-hashes`, `max-concurrent`, `max-module-bytes`, `ceiling-memory-pages`, `ceiling-timeout-millis`, `ceiling-max-input-bytes`, `ceiling-max-deposits`, `ceiling-max-deposit-bytes`, `ceiling-max-result-bytes`. Les clés de confiance en double sont refusées ; à signature valide par une clé révoquée, le refus est `KEY_REVOKED`. Activé sans répertoire (inexistant ou non dossier) ou sans clé, ou avec une clé illisible, l'instance refuse de démarrer.
+`app.overlays.*` (voir `application.yml`) : `enabled`, `directory`, `trusted-keys[].id` / `.public-key` (Ed25519, X.509, base64), `revoked-keys`, `revoked-hashes`, `max-concurrent`, `max-module-bytes`, `ceiling-memory-pages`, `ceiling-timeout-millis`, `ceiling-max-input-bytes`, `ceiling-max-deposits`, `ceiling-max-deposit-bytes`, `ceiling-max-result-bytes`. Une clé révoquée qui n'est pas une clé de confiance refuse le démarrage (coquille). Les clés de confiance en double sont refusées ; à signature valide par une clé révoquée, le refus est `KEY_REVOKED`. Activé sans répertoire (inexistant ou non dossier) ou sans clé, ou avec une clé illisible, l'instance refuse de démarrer.
 
 ## Limites connues du lot 1
 

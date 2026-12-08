@@ -17,8 +17,13 @@ class OverlayPropertiesTest {
         return new OverlayProperties(enabled, directory, keys, List.of(), List.of(), concurrent, moduleBytes, pages, 10_000, 16_777_216, 200, 67_108_864L, 65_536);
     }
 
+    @Test
+    void refusesARevokedKeyThatIsNotATrustedKey() {
+        assertThatThrownBy(() -> withRevocations(List.of("K1"), List.of())).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("revoked-keys");
+    }
+
     private static OverlayProperties withRevocations(List<String> keys, List<String> hashes) {
-        return new OverlayProperties(false, "", List.of(), keys, hashes, 2, 8_388_608, 1_024, 10_000, 16_777_216, 200, 67_108_864L, 65_536);
+        return new OverlayProperties(false, "", List.of(new TrustedKey("k1", "x")), keys, hashes, 2, 8_388_608, 1_024, 10_000, 16_777_216, 200, 67_108_864L, 65_536);
     }
 
     private static String newPublicKey() throws Exception {

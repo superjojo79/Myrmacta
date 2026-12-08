@@ -48,6 +48,11 @@ public record OverlayProperties(
         if (revokedKeys.stream().anyMatch(String::isEmpty)) {
             throw new IllegalArgumentException("app.overlays.revoked-keys: identifiers must not be blank");
         }
+        // Un identifiant révoqué qui n'est pas une clé de confiance ne révoquerait rien (coquille) : refus au démarrage.
+        java.util.Set<String> trustedIds = trustedKeys.stream().map(TrustedKey::id).collect(java.util.stream.Collectors.toSet());
+        if (!trustedIds.containsAll(revokedKeys)) {
+            throw new IllegalArgumentException("app.overlays.revoked-keys: each identifier must be one of app.overlays.trusted-keys");
+        }
         // Une empreinte révoquée mal écrite ne révoquerait rien, en silence : on normalise (minuscules) et on refuse le reste.
         revokedHashes = revokedHashes == null ? List.of() : revokedHashes.stream().map(h -> h == null ? "" : h.strip().toLowerCase(java.util.Locale.ROOT)).toList();
         if (revokedHashes.stream().anyMatch(h -> !h.matches("[0-9a-f]{64}"))) {

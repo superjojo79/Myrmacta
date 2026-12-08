@@ -151,7 +151,7 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
             loaded.put(id, new Loaded(overlay.manifest(), module, machine, declared));
         } catch (ModuleRejection r) {
             throw r;
-        } catch (RuntimeException | StackOverflowError e) {
+        } catch (RuntimeException | LinkageError | StackOverflowError e) {
             // Un module signé mais mal formé (index hors bornes, compilation impossible) est refusé, jamais propagé :
             // le chargement ne doit pas pouvoir faire échouer le démarrage de l'instance.
             throw new ModuleRejection(ModuleRejection.Code.MODULE_INVALID);

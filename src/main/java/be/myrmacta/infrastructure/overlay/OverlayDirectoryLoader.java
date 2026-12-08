@@ -73,7 +73,7 @@ public final class OverlayDirectoryLoader {
                 reject(rejected, name, r.code().name());
             } catch (ChicoryOverlayRuntime.ModuleRejection r) {
                 reject(rejected, name, r.code().name());
-            } catch (RuntimeException | StackOverflowError e) {
+            } catch (RuntimeException | LinkageError | StackOverflowError e) {
                 // Aucun paquet, même signé, ne doit pouvoir faire échouer le démarrage de l'instance.
                 reject(rejected, name, "LOAD_FAILED");
             }

@@ -1,6 +1,11 @@
 # §163 — Overlays signés : extensions installées côté serveur
 
-> **Statut :** ouvert · **Section :** [Points ouverts › Security](section-points-security.md) · issue #200 · [registre](README.md)
+> **Statut :** clos · point de premier niveau · [registre](README.md)
+
+**Décision (2026-12-08, l'auteur) : option B, avec la reformulation de la condition de §89.** Un premier lot WASM seul : pas
+d'overlay Java, pas de composants d'écran. Réserves du spike reprises dans la conception : tout ou rien tenu par l'hôte (zone de
+transit), plafond sur les flux décompressés des PDF (dans l'overlay ZIP, lot suivant), dimensions des images renvoyées pour les
+miniatures, AOT obligatoire. Comportement livré : [spec 51](../specs/51-overlays.md) ; suite : issue #200.
 
 **Énoncé.** Une flavor ne dépasse pas ce que BPMN, DMN, templates, JSONata borné et un service externe derrière un connecteur
 http-rest (§158) expriment. Un *overlay* lèverait ce plafond par du code signé, installé par un administrateur. L'orientation

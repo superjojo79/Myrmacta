@@ -1,0 +1,60 @@
+# Overlays WebAssembly signés
+
+> Extension d'une instance par du code signé, confiné dans la JVM. Décision : [§163](../decisions/163-overlays-signes-extensions-installees-cote-serveur.md) (option B), issue #200. Une flavor reste de la donnée ; un overlay lève le plafond « service externe derrière un connecteur http-rest » ([§158](../decisions/158-contrats-de-requete-et-de-reponse-http-rest.md)) **sans** le remplacer : le service externe reste la voie par défaut.
+
+## Ce que le lot 1 livre
+
+Le socle seul : paquet signé, vérification, chargement au démarrage, exécution bornée. Rien n'est encore appelable depuis un processus BPMN, une expression ou l'interface ; l'overlay ZIP de la démonstration, le point d'extension BPMN, l'import d'une flavor (`requires.overlays`) et l'API d'administration viennent dans les lots suivants (document de travail `docs/ai/2026-12-08-overlays.md`).
+
+**Désactivé par défaut** (`app.overlays.enabled=false`) : aucun fichier lu, aucun module compilé, tout appel est refusé (`NOT_LOADED`).
+
+## Paquet et confiance (D-OVERLAY-PACKAGE, D-OVERLAY-TRUST)
+
+Un overlay est un dossier `<app.overlays.directory>/<id>/` de trois fichiers :
+
+| Fichier | Contenu |
+|---|---|
+| `overlay.json` | Manifeste strict (champs connus, sans doublon, 16 Kio au plus) : `id` (`[a-z][a-z0-9-]{1,63}`, égal au nom du dossier), `version` (X.Y.Z), `apiVersion` (1), `signer`, `wasmSha256`, `description` (≤ 200), `limits` (facultatif, six champs ensemble) |
+| `overlay.wasm` | Module WebAssembly (`app.overlays.max-module-bytes`, 8 Mio par défaut, 32 Mio au plus) |
+| `overlay.sig` | Signature Ed25519 brute (64 octets) calculée sur les octets du manifeste ; le manifeste porte le SHA-256 du module, la signature couvre donc le module |
+
+Vérification, dans cet ordre, avant tout chargement : tailles ; signature par une clé de `app.overlays.trusted-keys` (le manifeste n'est lu **qu'après** : un manifeste non signé n'atteint pas l'analyseur JSON) ; clé non révoquée (`revoked-keys`) ; `signer` du manifeste égal à la clé qui a signé ; empreinte du module égale à `wasmSha256` et absente de `revoked-hashes` ; `limits` sous le plafond `ceiling-*`. Chaque refus a un code fixe (`SIGNATURE_INVALID`, `KEY_REVOKED`, `SIGNER_MISMATCH`, `HASH_MISMATCH`, `HASH_REVOKED`, `LIMITS_ABOVE_CEILING`, `MANIFEST_INVALID`, `MODULE_TOO_LARGE`) et **aucun message ne recopie le paquet**.
+
+La signature dit qui assume le code ; elle ne le confine pas. Les clés sont celles de l'instance (une instance par tenant, n° 13), posées par configuration, jamais par une requête. Un paquet refusé est journalisé (nom du dossier nettoyé des caractères de contrôle, code) sans bloquer les autres ni le démarrage.
+
+## Exécution confinée (D-OVERLAY-RUNTIME, D-OVERLAY-LIMITS, D-OVERLAY-HOST-API)
+
+Le module est compilé en bytecode une fois au chargement (Chicory AOT ; l'interpréteur est environ 100 fois plus lent, il n'est jamais utilisé). Chaque appel a **sa propre instance**, sans état entre deux appels.
+
+**Contrôles au chargement.** Le seul import admis est `env.put` ; tout autre import refuse le module (un import non fourni refuse de toute façon l'instanciation). Exports exigés, avec leur signature : `memory`, `alloc(i32)->i32`, `dealloc(i32,i32)`, `process(i32,i32)->i64`. Une mémoire déclarée au-delà du plafond de pages refuse le module **avant** toute instance : sans limite, un module qui déclare 4 Gio épuise le tas de la JVM à l'instanciation (mesuré).
+
+**Plafonds d'un appel** (`OverlayLimits`, valeurs par défaut du plafond d'instance ; maximum absolu entre parenthèses) :
+
+| Plafond | Défaut | Maximum |
+|---|---|---|
+| Mémoire (pages de 64 Kio) | 1 024 (64 Mio) | 8 192 (512 Mio) |
+| Délai | 10 s | 120 s |
+| Entrée | 16 Mio | 128 Mio |
+| Dépôts (nombre) | 200 | 1 000 |
+| Dépôts (octets, au total) | 64 Mio | 256 Mio |
+| Résultat | 64 Kio | 1 Mio |
+
+À l'échéance le fil de l'appel est interrompu (mesuré à moins d'une milliseconde) et l'appelant reçoit `TIMEOUT`. Le créneau de simultanéité (`app.overlays.max-concurrent`, 2 par défaut) n'est rendu que lorsque le fil a réellement fini ; au-delà l'appel est refusé tout de suite (`BUSY`), sans file d'attente.
+
+**Contrat de l'invité.** L'hôte copie l'entrée dans la mémoire de l'invité (`alloc`), appelle `process(adresse, longueur)` et lit le résultat `(adresse << 32) | longueur` (JSON, au plus `maxResultBytes`, lu seulement après contrôle de la longueur). L'overlay dépose ses pièces par `env.put(nom_ptr, nom_len, données_ptr, données_len)` : elles vont dans une **zone de transit** propre à l'appel.
+
+**Tout ou rien.** Les dépôts ne sont rendus que si l'appel se termine normalement. Un dépôt hors règles (nom non sûr : absolu, `..`, `.`, vide, `\`, `:`, NUL, plus de 200 caractères ; doublon ; nombre ou volume dépassé) fait échouer l'appel **entier** (`DEPOSIT_REFUSED`), même si l'overlay ignore le code de retour. Un appel interrompu, en échec ou refusé ne rend aucun dépôt. Un résultat `{"ok":false}` est un résultat, pas une exception : c'est à l'appelant de jeter la zone de transit.
+
+**Échecs** (`OverlayFailure`, message fixe par code, jamais d'entrée, de sortie ni de message de l'overlay) : `NOT_LOADED`, `BUSY`, `INPUT_TOO_LARGE`, `TIMEOUT`, `MEMORY`, `TRAP`, `DEPOSIT_REFUSED`, `RESULT_INVALID`.
+
+## Configuration
+
+`app.overlays.*` (voir `application.yml`) : `enabled`, `directory`, `trusted-keys[].id` / `.public-key` (Ed25519, X.509, base64), `revoked-keys`, `revoked-hashes`, `max-concurrent`, `max-module-bytes`, `ceiling-memory-pages`, `ceiling-timeout-millis`, `ceiling-max-input-bytes`, `ceiling-max-deposits`, `ceiling-max-deposit-bytes`, `ceiling-max-result-bytes`. Activé sans répertoire ou sans clé, ou avec une clé illisible, l'instance refuse de démarrer.
+
+## Limites connues du lot 1
+
+- **La mémoire de l'invité est du tas Java.** Le plafond d'un appel est respecté, mais `max-concurrent` × plafond de mémoire doit tenir dans le tas de la JVM de l'instance ; un `OutOfMemoryError` pendant un appel est converti en `MEMORY`, ce qui n'est pas une garantie.
+- **Pic mémoire d'environ 3 fois l'entrée** (copie dans l'invité, copies des pièces) : dimensionner le plafond en conséquence.
+- **Pas de plafond de CPU** hors le délai : un appel qui calcule jusqu'à l'échéance occupe un cœur pendant ce temps.
+- **Un appel hôte bloquant n'est pas interrompu** : l'API v1 n'en a pas (`put` copie en mémoire).
+- Pas encore de chargement à chaud ni de retrait : un changement de paquet demande un redémarrage.

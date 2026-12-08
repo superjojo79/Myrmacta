@@ -210,6 +210,22 @@ app:
     queue-poll-delay: ${APP_PRECHECK_QUEUE_POLL_DELAY:5s}
     # Relances par dossier sur 24 h ; au-delà de 80 % du plafond du jour, les relances sont refusées (réserve des workflows).
     max-reruns-per-dossier-per-day: ${APP_PRECHECK_MAX_RERUNS_PER_DOSSIER_PER_DAY:5}
+  overlays:
+    # Overlays WebAssembly signés (TODO §163, issue #200). Désactivés par défaut : aucun fichier lu, aucun module chargé.
+    # Activés : un répertoire <directory>/<id>/{overlay.json,overlay.wasm,overlay.sig} par overlay et au moins une clé de
+    # confiance Ed25519 (X.509, base64) ; la signature dit qui assume le code, le confinement vient du runtime.
+    enabled: ${APP_OVERLAYS_ENABLED:false}
+    directory: ${APP_OVERLAYS_DIRECTORY:}
+    max-concurrent: ${APP_OVERLAYS_MAX_CONCURRENT:2}
+    max-module-bytes: ${APP_OVERLAYS_MAX_MODULE_BYTES:8388608}
+    # Plafonds au-dessus desquels un manifeste est refusé (mémoire en pages de 64 Kio).
+    ceiling-memory-pages: ${APP_OVERLAYS_CEILING_MEMORY_PAGES:1024}
+    ceiling-timeout-millis: ${APP_OVERLAYS_CEILING_TIMEOUT_MILLIS:10000}
+    ceiling-max-input-bytes: ${APP_OVERLAYS_CEILING_MAX_INPUT_BYTES:16777216}
+    ceiling-max-deposits: ${APP_OVERLAYS_CEILING_MAX_DEPOSITS:200}
+    ceiling-max-deposit-bytes: ${APP_OVERLAYS_CEILING_MAX_DEPOSIT_BYTES:67108864}
+    ceiling-max-result-bytes: ${APP_OVERLAYS_CEILING_MAX_RESULT_BYTES:65536}
+    # Clés de confiance, révocations : à poser par fichier de configuration ou variables APP_OVERLAYS_TRUSTED_KEYS_0_ID, …
   inbound:
     # Connecteurs d'entrée par interrogation (e-mail IMAP, Azure Service Bus) : bornes communes.
     max-messages-per-poll: ${APP_INBOUND_MAX_MESSAGES_PER_POLL:20}

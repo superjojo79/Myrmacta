@@ -1,0 +1,62 @@
+package be.myrmacta.infrastructure.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import be.myrmacta.domain.overlay.model.OverlayLimits;
+import be.myrmacta.infrastructure.config.OverlayProperties.TrustedKey;
+import java.security.KeyPairGenerator;
+import java.util.Base64;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** TODO §163 (D-OVERLAY-TRUST) — configuration des overlays : désactivée par défaut, refus au démarrage si incohérente. */
+class OverlayPropertiesTest {
+
+    private static OverlayProperties props(boolean enabled, String directory, List<TrustedKey> keys, int concurrent, int moduleBytes, int pages) {
+        return new OverlayProperties(enabled, directory, keys, List.of(), List.of(), concurrent, moduleBytes, pages, 10_000, 16_777_216, 200, 67_108_864L, 65_536);
+    }
+
+    private static String newPublicKey() throws Exception {
+        return Base64.getEncoder().encodeToString(KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic().getEncoded());
+    }
+
+    @Test
+    void isDisabledAndEmptyByDefault() {
+        OverlayProperties p = props(false, "", List.of(), 2, 8_388_608, 1_024);
+        assertThat(p.enabled()).isFalse();
+        assertThat(p.publicKeys()).isEmpty();
+        assertThat(p.ceiling()).isEqualTo(OverlayLimits.DEFAULTS);
+    }
+
+    @Test
+    void enabledNeedsADirectoryAndAtLeastOneKey() throws Exception {
+        assertThatThrownBy(() -> props(true, "", List.of(new TrustedKey("k1", newPublicKey())), 2, 8_388_608, 1_024))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("directory");
+        assertThatThrownBy(() -> props(true, "/var/overlays", List.of(), 2, 8_388_608, 1_024))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("trusted-keys");
+        assertThat(props(true, "/var/overlays", List.of(new TrustedKey("k1", newPublicKey())), 2, 8_388_608, 1_024).publicKeys()).containsKey("k1");
+    }
+
+    @Test
+    void refusesAKeyThatIsNotEd25519OrIsDuplicated() throws Exception {
+        assertThatThrownBy(() -> props(true, "/d", List.of(new TrustedKey("k1", "bm90IGEga2V5")), 2, 8_388_608, 1_024).publicKeys())
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("k1").hasMessageNotContaining("bm90");
+        String key = newPublicKey();
+        assertThatThrownBy(() -> props(true, "/d", List.of(new TrustedKey("k1", key), new TrustedKey("k1", key)), 2, 8_388_608, 1_024).publicKeys())
+                .isInstanceOf(IllegalArgumentException.class);
+        String rsa = Base64.getEncoder().encodeToString(KeyPairGenerator.getInstance("RSA").generateKeyPair().getPublic().getEncoded());
+        assertThatThrownBy(() -> props(true, "/d", List.of(new TrustedKey("k2", rsa)), 2, 8_388_608, 1_024).publicKeys())
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void boundsConcurrencyModuleSizeAndCeilingAtNAndNPlusOne() {
+        assertThat(props(false, "", List.of(), 64, 33_554_432, 8_192).maxConcurrent()).isEqualTo(64);
+        assertThatThrownBy(() -> props(false, "", List.of(), 65, 8_388_608, 1_024)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-concurrent");
+        assertThatThrownBy(() -> props(false, "", List.of(), 0, 8_388_608, 1_024)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-concurrent");
+        assertThatThrownBy(() -> props(false, "", List.of(), 2, 33_554_433, 1_024)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-module-bytes");
+        assertThatThrownBy(() -> props(false, "", List.of(), 2, 0, 1_024)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-module-bytes");
+        assertThatThrownBy(() -> props(false, "", List.of(), 2, 8_388_608, 8_193)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("ceiling");
+    }
+}

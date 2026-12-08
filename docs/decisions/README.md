@@ -180,7 +180,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 160 | [Nettoyage des PostgreSQL embarqués orphelins](160-nettoyage-des-postgresql-embarques-orphelins.md) | clos | — |
 | 161 | [Nettoyage des PostgreSQL embarqués en fin de mesure PIT](161-nettoyage-en-fin-de-mesure-pit.md) | clos | — |
 | 162 | [Fonctions de date et de durée du JSONata borné](162-fonctions-de-date-et-de-duree.md) | clos | — |
-| 163 | [Overlays signés : extensions installées côté serveur](163-overlays-signes-extensions-installees-cote-serveur.md) | ouvert | [Points ouverts › Security](section-points-security.md) |
+| 163 | [Overlays signés : extensions installées côté serveur](163-overlays-signes-extensions-installees-cote-serveur.md) | clos | — |
 
 ## Sections de l'ancien registre
 

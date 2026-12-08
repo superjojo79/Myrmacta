@@ -1,0 +1,156 @@
+package be.myrmacta.infrastructure.overlay;
+
+import static be.myrmacta.infrastructure.overlay.OverlayTestSupport.probeWasm;
+import static be.myrmacta.infrastructure.overlay.OverlayTestSupport.sha256;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import be.myrmacta.domain.overlay.model.OverlayFailure;
+import be.myrmacta.domain.overlay.model.OverlayLimits;
+import be.myrmacta.domain.overlay.model.OverlayManifest;
+import be.myrmacta.domain.overlay.model.OverlayResult;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+
+/** TODO §163 (D-OVERLAY-RUNTIME) — exécution confinée d'un overlay : délai, mémoire, dépôts, résultat, simultanéité. */
+class ChicoryOverlayRuntimeTest {
+
+    private static final byte[] WASM = probeWasm();
+
+    private static OverlayLimits limits(int pages, long timeout, int in, int deposits, long depositBytes, int result) {
+        return new OverlayLimits(pages, timeout, in, deposits, depositBytes, result);
+    }
+
+    private static final OverlayLimits ROOMY = limits(1_024, 5_000, 1_000_000, 50, 10_000_000, 65_536);
+
+    private static VerifiedOverlay overlay(String id, OverlayLimits l) {
+        return new VerifiedOverlay(new OverlayManifest(id, "1.0.0", 1, "acme", sha256(WASM), "", l), WASM);
+    }
+
+    private static ChicoryOverlayRuntime runtime(int maxConcurrent, OverlayLimits l) {
+        ChicoryOverlayRuntime rt = new ChicoryOverlayRuntime(maxConcurrent);
+        rt.load(overlay("probe", l));
+        return rt;
+    }
+
+    private static byte[] in(String s) {
+        return s.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String text(byte[] b) {
+        return new String(b, StandardCharsets.UTF_8);
+    }
+
+    private static OverlayFailure.Code failureOf(ChicoryOverlayRuntime rt, String input) {
+        AtomicReference<OverlayFailure> failure = new AtomicReference<>();
+        assertThatThrownBy(() -> rt.invoke("probe", in(input))).isInstanceOf(OverlayFailure.class).satisfies(e -> failure.set((OverlayFailure) e));
+        return failure.get().code();
+    }
+
+    @Test
+    void echoesTheInputAsADepositAndReturnsAResult() {
+        OverlayResult r = runtime(2, ROOMY).invoke("probe", in("Ehello"));
+        assertThat(text(r.result())).isEqualTo("{\"ok\":true}");
+        assertThat(r.deposits()).hasSize(1);
+        assertThat(r.deposits().get(0).name()).isEqualTo("out/echo.txt");
+        assertThat(text(r.deposits().get(0).content())).isEqualTo("hello");
+    }
+
+    @Test
+    void anOverlayLevelRefusalIsAResultNotAnException() {
+        OverlayResult r = runtime(2, ROOMY).invoke("probe", in("?"));
+        assertThat(text(r.result())).isEqualTo("{\"ok\":false}");
+        assertThat(r.deposits()).isEmpty();
+    }
+
+    @Test
+    void listsTheInstalledManifests() {
+        ChicoryOverlayRuntime rt = runtime(2, ROOMY);
+        assertThat(rt.installed()).extracting(OverlayManifest::id).containsExactly("probe");
+        assertThat(rt.manifest("probe")).isPresent();
+        assertThat(rt.manifest("absent")).isEmpty();
+        assertThatThrownBy(() -> rt.invoke("absent", in("E"))).isInstanceOf(OverlayFailure.class)
+                .satisfies(e -> assertThat(((OverlayFailure) e).code()).isEqualTo(OverlayFailure.Code.NOT_LOADED));
+    }
+
+    @Test
+    void boundsTheInputSizeAtNAndNPlusOne() {
+        ChicoryOverlayRuntime rt = runtime(2, limits(1_024, 5_000, 100, 50, 10_000_000, 65_536));
+        assertThat(text(rt.invoke("probe", in("E" + "x".repeat(99))).result())).isEqualTo("{\"ok\":true}");
+        assertThat(failureOf(rt, "E" + "x".repeat(100))).isEqualTo(OverlayFailure.Code.INPUT_TOO_LARGE);
+    }
+
+    @Test
+    void interruptsAnInfiniteLoopAtTheDeadlineAndStaysUsable() {
+        ChicoryOverlayRuntime rt = runtime(1, limits(1_024, 300, 1_000, 50, 10_000_000, 65_536));
+        long t0 = System.nanoTime();
+        assertThat(failureOf(rt, "S")).isEqualTo(OverlayFailure.Code.TIMEOUT);
+        assertThat(Duration.ofNanos(System.nanoTime() - t0)).isLessThan(Duration.ofSeconds(5));
+        assertThat(text(rt.invoke("probe", in("Ex")).result())).isEqualTo("{\"ok\":true}");
+    }
+
+    @Test
+    void capsTheMemoryOfOneCall() {
+        ChicoryOverlayRuntime small = runtime(2, limits(64, 5_000, 1_000, 50, 10_000_000, 65_536));
+        String r = text(small.invoke("probe", in("G")).result());
+        int blocks = Integer.parseInt(r.replaceAll("\\D+(\\d+)\\D*", "$1"));
+        assertThat(blocks).isBetween(1, 3); // 64 pages = 4 Mio : au plus 3 blocs de 1 Mio après le tas initial
+        ChicoryOverlayRuntime roomy = runtime(2, limits(512, 5_000, 1_000, 50, 10_000_000, 65_536));
+        int more = Integer.parseInt(text(roomy.invoke("probe", in("G")).result()).replaceAll("\\D+(\\d+)\\D*", "$1"));
+        assertThat(more).isGreaterThan(blocks).isLessThanOrEqualTo(31);
+    }
+
+    @Test
+    void failsTheWholeCallWhenADepositBreaksTheRules() {
+        assertThat(failureOf(runtime(2, limits(1_024, 5_000, 1_000, 10, 10_000_000, 65_536)), "M")).isEqualTo(OverlayFailure.Code.DEPOSIT_REFUSED);
+        assertThat(failureOf(runtime(2, ROOMY), "N")).isEqualTo(OverlayFailure.Code.DEPOSIT_REFUSED);
+        assertThat(failureOf(runtime(2, limits(1_024, 5_000, 1_000, 50, 1_000_000, 65_536)), "R")).isEqualTo(OverlayFailure.Code.DEPOSIT_REFUSED);
+    }
+
+    @Test
+    void boundsTheNumberOfDepositsAtNAndNPlusOne() {
+        // « M » dépose 1 000 pièces et s'arrête au premier refus : exactement N acceptés, l'appel échoue au N+1.
+        assertThat(runtime(2, limits(1_024, 5_000, 1_000, 1_000, 10_000_000, 65_536)).invoke("probe", in("M")).deposits()).hasSize(1_000);
+        assertThat(failureOf(runtime(2, limits(1_024, 5_000, 1_000, 999, 10_000_000, 65_536)), "M")).isEqualTo(OverlayFailure.Code.DEPOSIT_REFUSED);
+    }
+
+    @Test
+    void boundsTheResultSizeAtNAndNPlusOne() {
+        assertThat(runtime(2, limits(1_024, 5_000, 1_000, 50, 10_000_000, 100_000)).invoke("probe", in("B")).result()).hasSize(100_000);
+        assertThat(failureOf(runtime(2, limits(1_024, 5_000, 1_000, 50, 10_000_000, 99_999)), "B")).isEqualTo(OverlayFailure.Code.RESULT_INVALID);
+    }
+
+    @Test
+    void anAbortedCallReturnsNoDepositAndNoGuestMessage() {
+        AtomicReference<OverlayFailure> failure = new AtomicReference<>();
+        assertThatThrownBy(() -> runtime(2, ROOMY).invoke("probe", in("T"))).isInstanceOf(OverlayFailure.class).satisfies(e -> failure.set((OverlayFailure) e));
+        assertThat(failure.get().code()).isEqualTo(OverlayFailure.Code.TRAP);
+        assertThat(failure.get().getCause()).isNull();
+        assertThat(failure.get().getMessage()).isEqualTo("overlay call aborted");
+    }
+
+    @Test
+    void refusesACallWhenTheConcurrencyBudgetIsSpent() throws Exception {
+        ChicoryOverlayRuntime rt = runtime(1, limits(1_024, 1_500, 1_000, 50, 10_000_000, 65_536));
+        CountDownLatch started = new CountDownLatch(1);
+        AtomicReference<OverlayFailure.Code> first = new AtomicReference<>();
+        Thread t = new Thread(() -> {
+            started.countDown();
+            try {
+                rt.invoke("probe", in("S"));
+            } catch (OverlayFailure f) {
+                first.set(f.code());
+            }
+        });
+        t.start();
+        started.await();
+        Thread.sleep(300);
+        assertThat(failureOf(rt, "E")).isEqualTo(OverlayFailure.Code.BUSY);
+        t.join(10_000);
+        assertThat(first.get()).isEqualTo(OverlayFailure.Code.TIMEOUT);
+        assertThat(text(rt.invoke("probe", in("Ex")).result())).isEqualTo("{\"ok\":true}");
+    }
+}

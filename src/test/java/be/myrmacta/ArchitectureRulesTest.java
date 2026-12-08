@@ -67,6 +67,15 @@ class ArchitectureRulesTest {
             .should().dependOnClassesThat().resideInAPackage("com.dashjoin..");
 
     /**
+     * TODO §163 (D-OVERLAY-RUNTIME) : le runtime WebAssembly n'est appelé que par l'adaptateur d'overlays — c'est lui qui porte
+     * le confinement (imports autorisés, mémoire, délai, dépôts bornés). Un second appelant exécuterait un module sans ces bornes.
+     */
+    @ArchTest
+    static final ArchRule only_the_overlay_adapter_uses_the_wasm_runtime = noClasses()
+            .that().resideOutsideOfPackage("be.myrmacta.infrastructure.overlay..")
+            .should().dependOnClassesThat().resideInAPackage("com.dylibso..");
+
+    /**
      * TODO §75 (LC2) : le moteur d'expressions ne touche ni Flowable ni aucun évaluateur UEL — une expression métier n'est
      * jamais interprétée (ni concaténée) en JUEL ; la passerelle ne lit que la variable que le delegate a posée.
      */

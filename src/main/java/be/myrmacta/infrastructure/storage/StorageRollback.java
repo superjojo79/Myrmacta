@@ -6,7 +6,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * TODO §164 (D-EBOX-PURGE) — un objet écrit dans le stockage pendant une transaction est effacé si elle est annulée. Le
+ * TODO §165 (D-EBOX-PURGE) — un objet écrit dans le stockage pendant une transaction est effacé si elle est annulée. Le
  * stockage n'est pas transactionnel : sans cela, un rollback (course eBox, pièce refusée) laisse le fichier.
  */
 final class StorageRollback {

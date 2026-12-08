@@ -751,7 +751,9 @@ Exemple complet : [`exemples/digital-mail-room/tri-courrier.bpmn20.xml`](../../e
   (facultatif) : l'action à confirmer ; vide, la brique confirme la seule action encore ouverte du message.
 - **Le message.** La brique agit sur le message lié au dossier dans le journal (D-EBOX-DOSSIER), pas sur les variables ni
   sur les champs `eboxRegistre` et `eboxMessageId`. Le lien est posé à la prise en charge du courrier et recopié sur le
-  dossier métier au routage. Modifier ces champs ne change pas la cible.
+  dossier métier au routage. Modifier ces champs ne change pas la cible. Un courrier pris en charge avant ce lien n'a
+  pas de rattachement : l'étape échoue avec le code `EBOX_UNBOUND`. Terminez-la autrement (les champs ne rétablissent
+  pas le lien).
 - **Garde.** Seul le message lié à ce dossier, lu par ce tenant dans cette eBox, peut être confirmé. Une erreur de l'eBox fait échouer l'étape :
   placez-la en asynchrone pour que l'incident se rejoue depuis l'administration.
 

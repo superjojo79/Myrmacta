@@ -94,7 +94,8 @@ class EboxActionDoneDelegateTest {
         when(journal.bindingOf(TENANT, DOSSIER)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> delegate.execute(execution)).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("no eBox message");
+                .hasMessageContaining("EBOX_UNBOUND")
+                .hasMessageContaining("ne peut plus être confirmé ni classé");
         verify(execute, never()).execute(any(), eq(TENANT), anyMap(), any());
     }
 

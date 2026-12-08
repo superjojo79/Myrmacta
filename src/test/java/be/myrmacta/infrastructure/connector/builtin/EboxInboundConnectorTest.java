@@ -731,7 +731,7 @@ class EboxInboundConnectorTest {
                 .hasMessageContaining("bound");
         assertThatThrownBy(() -> connector.execute(instance(config()), input, ConnectorCallContext.process(UUID.randomUUID())))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("bound");
+                .hasMessageContaining("EBOX_UNBOUND");
         UUID otherEnterprise = UUID.randomUUID();
         journal.bind(otherEnterprise, "0999999999", "socsec_v3", "m-1");
         assertThatThrownBy(() -> connector.execute(instance(config()), Map.of("operation", "markActionExecuted", "registry",
@@ -759,6 +759,27 @@ class EboxInboundConnectorTest {
         assertThat(purged).containsExactly("t1:t1/orphan-2.pdf");
         assertThat(journal.failureRows).isEmpty();
         assertThat(journal.taken).isEmpty();
+    }
+
+    @Test
+    void aMessageJournaledBeforeTheDossierLinkCannotBeConfirmedOrMoved() {
+        journal.taken.add(new EboxTakenMessage("t1", "0212345678", "socsec_v3", "m-old", "myrmacta", instance(config()).id(),
+                Instant.parse("2026-11-01T08:00:00Z"), null));
+        Map<String, Object> confirm = Map.of("operation", "markActionExecuted", "registry", "socsec_v3", "messageId", "m-old",
+                "actionId", "act-1");
+        Map<String, Object> move = Map.of("operation", "moveToPartition", "registry", "socsec_v3", "messageId", "m-old",
+                "targetPartition", "myrmacta-traite");
+
+        assertThatThrownBy(() -> connector.execute(instance(config()), confirm, ConnectorCallContext.process(DOSSIER)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("EBOX_UNBOUND")
+                .hasMessageContaining("ne peut plus être confirmé ni classé");
+        assertThatThrownBy(() -> connector.execute(instance(config()), move, ConnectorCallContext.process(DOSSIER)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("EBOX_UNBOUND");
+        assertThat(ebox.confirmed).isEmpty();
+        assertThat(ebox.moved).isEmpty();
+        assertThat(journal.bindings).isEmpty();
     }
 
     @Test

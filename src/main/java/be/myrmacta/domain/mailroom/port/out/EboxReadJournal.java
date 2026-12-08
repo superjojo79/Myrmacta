@@ -38,7 +38,7 @@ public interface EboxReadJournal {
     void advance(UUID connectorInstanceId, String registryId, String partition, LocalDate readUntil);
 
     /**
-     * TODO §164 (D-EBOX-DOSSIER) — le message lié à ce dossier, s'il en a un. Le lien est écrit à la prise en charge et recopié
+     * TODO §165 (D-EBOX-DOSSIER) — le message lié à ce dossier, s'il en a un. Le lien est écrit à la prise en charge et recopié
      * vers le dossier métier au routage ; il ne se lit pas dans les champs du dossier.
      */
     Optional<EboxDossierBinding> bindingOf(String tenantId, UUID dossierId);
@@ -50,7 +50,7 @@ public interface EboxReadJournal {
     void copyBinding(String tenantId, UUID sourceDossierId, UUID targetDossierId);
 
     /**
-     * TODO §164 (D-EBOX-FAILURE) — compte un échec de prise en charge de ce message pour cette instance. {@code reason} est un
+     * TODO §165 (D-EBOX-FAILURE) — compte un échec de prise en charge de ce message pour cette instance. {@code reason} est un
      * code court, pas un message libre.
      */
     void recordFailure(String tenantId, UUID connectorInstanceId, String enterpriseNumber, String registryId, String messageId,

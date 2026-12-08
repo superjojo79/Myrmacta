@@ -7,7 +7,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.util.UUID;
 
-/** TODO §164 (D-EBOX-DOSSIER) — lien dossier → message eBox (changeset 057). */
+/** TODO §165 (D-EBOX-DOSSIER) — lien dossier → message eBox (changeset 057). */
 @Entity
 @Table(name = "ebox_dossier_binding")
 class EboxDossierBindingJpaEntity {

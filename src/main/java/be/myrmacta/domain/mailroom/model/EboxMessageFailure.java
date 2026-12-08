@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.Objects;
 
 /**
- * TODO §164 (D-EBOX-FAILURE) — un message eBox que la lecture n'arrive pas à prendre en charge. {@code reason} est un code
+ * TODO §165 (D-EBOX-FAILURE) — un message eBox que la lecture n'arrive pas à prendre en charge. {@code reason} est un code
  * court ({@code HTTP_403}, nom de classe), jamais le corps du message ni celui de l'exception.
  */
 public record EboxMessageFailure(String registryId, String messageId, int failureCount, Instant lastFailureAt, String reason) {

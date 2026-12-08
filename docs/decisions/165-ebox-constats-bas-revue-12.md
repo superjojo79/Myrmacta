@@ -1,4 +1,4 @@
-# §164 — eBox : constats bas de la revue de clôture de #12
+# §165 — eBox : constats bas de la revue de clôture de #12
 
 > **Statut :** clos · point de premier niveau · [registre](README.md)
 
@@ -20,7 +20,9 @@ par un avertissement de log. Quatre cas de la lecture n'avaient pas de test.
   service n'agissent que si le dossier du process est lié à exactement ce message, pour l'eBox de l'instance. Les
   variables et les champs ne font plus foi : les modifier ne change pas la cible. Écarté : rendre les champs non
   modifiables (`managedByWorkflow`). Le routage n'a pas le droit de les écrire (D-MANAGED-WRITE), or le process métier
-  ne reçoit aucune variable. Un message inscrit avant ce changeset n'a pas de lien : l'action est refusée.
+  ne reçoit aucune variable. Le journal d'avant ce lien ne contient pas le dossier, et les champs `eboxRegistre` /
+  `eboxMessageId` sont modifiables : aucun rattrapage. Confirmer ou classer un tel dossier échoue avec le code
+  `EBOX_UNBOUND` ; le message d'incident dit de terminer l'étape autrement.
 - **D-EBOX-PURGE.** Les références des pièces écrites pendant la remise sont connues de l'appelant. Si `recordTaken`
   rend faux ou si la transaction est annulée, le connecteur les efface. Le stockage enregistre en plus un rappel
   exécuté au rollback, pour une exception survenue après l'écriture et avant le retour de la remise. La suppression

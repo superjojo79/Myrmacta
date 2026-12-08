@@ -32,7 +32,7 @@ public interface PollingTriggerConnector extends TriggerConnector {
 
         /**
          * Sort d'une remise : pièces écartées, dossier créé, références stockées à effacer si la transaction est annulée
-         * (TODO §164, D-EBOX-PURGE).
+         * (TODO §165, D-EBOX-PURGE).
          */
         record Outcome(int rejectedAttachments, UUID dossierId, List<String> storedRefs) {
             public Outcome {

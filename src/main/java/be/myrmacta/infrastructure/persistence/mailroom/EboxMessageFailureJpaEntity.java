@@ -8,7 +8,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-/** TODO §164 (D-EBOX-FAILURE) — échecs de lecture d'un message eBox (changeset 057). */
+/** TODO §165 (D-EBOX-FAILURE) — échecs de lecture d'un message eBox (changeset 057). */
 @Entity
 @Table(name = "ebox_message_failure")
 class EboxMessageFailureJpaEntity {

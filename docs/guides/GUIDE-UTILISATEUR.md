@@ -536,15 +536,21 @@ de langue dans le sélecteur recharge le catalogue. Les codes techniques des cha
 | `imap-inbound` | trigger (e-mail entrant) | `host`, `port`, `security` (SSL / STARTTLS ; PLAIN pour `localhost` en développement seulement), `username`, `authMode` (mot de passe ou OAuth2), `password`, `folder`, `processedFolder`, `rejectedFolder`, `pollSeconds`, `referencePattern`, `processKey`, `dossierTypeCode`, `mapping` |
 | `sftp-pdf-inbound` | trigger (PDF numérisés, SFTP) | `sftpHost`, `sftpPort`, `sftpUsername`, `sftpAuthType`, `sftpPassword` ou `sftpPrivateKey`, `sftpHostKeyFingerprint`, `remoteDirectory`, `processedDirectory`, `rejectedDirectory`, `indexFormat` (JSON / CSV / NONE), `csvPattern`, `csvFileColumn`, `requireIndex`, `pollSeconds`, `processKey`, `dossierTypeCode`, `mapping`, `defaultFields` |
 | `ebox-inbound` | trigger et service (eBox Enterprise : lecture des partitions dédiées ; briques « Marquer l'action eBox comme faite » et « Classer le message eBox ») | `enterpriseNumber`, `onBehalfOf`, `partitions` (obligatoire), `registryUrl`, `partitionApiUrl`, `allowedHostSuffixes`, `initialLookbackDays`, `language`, `pollSeconds`, `oauthTokenUrl`, `oauthClientId`, `oauthPrivateKey`, `oauthCertThumbprint`, `oauthScope`, `processKey`, `dossierTypeCode`, `mapping`, `defaultFields` |
+| `ebox-outbound` | service (compte expéditeur eBox de la commune ; brique « Envoyer en eBox » seulement, jamais un appel direct) | `publicationUrl`, `federationUrl`, `registeredMailUrl` (facultatif : sans lui, un recommandé est refusé), `onBehalfOf` (BCE de la commune si Myrmacta publie pour elle en prestataire), `allowedHostSuffixes` (pris parmi `socialsecurity.be`, `fgov.be`, `belgium.be`), `oauthTokenUrl`, `oauthClientId`, `oauthPrivateKey` (chiffrée au repos), `oauthCertThumbprint`, `oauthScope`, `registeredMailScope` |
+| `mail-deposit` | trigger (écran « Déposer ») | `processKey`, `dossierTypeCode`, `senderField` (défaut `expediteur`), `subjectField` (défaut `objet`), `defaultFields` |
+| `azure-service-bus` | trigger (bus Azure) | `namespaceHost`, `entityPath`, `authMode` (SAS ou OAuth2), `sasKeyName`, `sasKey`, `pollSeconds`, `processKey`, `dossierTypeCode`, `mapping` |
 
-**Messages eBox en échec (TODO §164).** Sur une instance `ebox-inbound`, le bouton **Échecs de lecture** liste les
+**Messages eBox en échec (TODO §165).** Sur une instance `ebox-inbound`, le bouton **Échecs de lecture** liste les
 messages que la lecture n'arrive pas à prendre en charge : identifiant, registre, nombre d'échecs et un code (`HTTP_403`,
 nom de l'erreur). Le contenu du message n'est pas affiché. Le compteur repart à zéro quand le message est enfin pris en
 charge. Une course entre deux instances qui lisent la même eBox n'est pas un échec : la remise en trop est annulée et
 ses pièces sont effacées.
-| `ebox-outbound` | service (compte expéditeur eBox de la commune ; brique « Envoyer en eBox » seulement, jamais un appel direct) | `publicationUrl`, `federationUrl`, `registeredMailUrl` (facultatif : sans lui, un recommandé est refusé), `onBehalfOf` (BCE de la commune si Myrmacta publie pour elle en prestataire), `allowedHostSuffixes` (pris parmi `socialsecurity.be`, `fgov.be`, `belgium.be`), `oauthTokenUrl`, `oauthClientId`, `oauthPrivateKey` (chiffrée au repos), `oauthCertThumbprint`, `oauthScope`, `registeredMailScope` |
-| `mail-deposit` | trigger (écran « Déposer ») | `processKey`, `dossierTypeCode`, `senderField` (défaut `expediteur`), `subjectField` (défaut `objet`), `defaultFields` |
-| `azure-service-bus` | trigger (bus Azure) | `namespaceHost`, `entityPath`, `authMode` (SAS ou OAuth2), `sasKeyName`, `sasKey`, `pollSeconds`, `processKey`, `dossierTypeCode`, `mapping` |
+
+**Courrier eBox déjà pris en charge avant le lien (TODO §165).** Les briques « Marquer l'action eBox comme faite » et
+« Classer le message eBox » n'agissent que sur le message lié au dossier. Un courrier inscrit au journal avant ce lien
+n'a pas de dossier enregistré, et modifier `eboxRegistre` ou `eboxMessageId` ne le rattache pas. L'étape échoue avec le
+code `EBOX_UNBOUND` : terminez-la autrement (l'action reste à confirmer ou le message à classer hors de ces briques).
+Rejouer l'incident refait le même refus.
 
 **Appeler une application depuis un processus : instance « service seul » et URL de base (TODO §112, issue #260).** Pour un
 connecteur `http-rest` qui ne sert qu'à appeler une API (SIRH, IAM, ITSM, ERP…) :

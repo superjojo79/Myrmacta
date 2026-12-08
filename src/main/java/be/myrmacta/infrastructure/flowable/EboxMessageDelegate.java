@@ -5,6 +5,7 @@ import be.myrmacta.domain.connector.model.ConnectorInstanceData;
 import be.myrmacta.domain.connector.port.in.ExecuteConnectorUseCase;
 import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
 import be.myrmacta.domain.mailroom.model.EboxDossierBinding;
+import be.myrmacta.domain.mailroom.model.EboxUnbound;
 import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
 import be.myrmacta.domain.workflow.WorkflowVariables;
 import be.myrmacta.infrastructure.config.TenantProperties;
@@ -16,7 +17,7 @@ import org.flowable.engine.delegate.DelegateExecution;
 import org.flowable.engine.delegate.JavaDelegate;
 
 /**
- * TODO §150, §151 et §164 (D-EBOX-ACTION, D-EBOX-MOVE, D-EBOX-DOSSIER) — socle des briques eBox. Le connecteur
+ * TODO §150, §151 et §165 (D-EBOX-ACTION, D-EBOX-MOVE, D-EBOX-DOSSIER) — socle des briques eBox. Le connecteur
  * ({@code connectorInstanceId}) est un attribut littéral du BPMN, jamais une variable, et doit être de type
  * {@code ebox-inbound}. Le message est celui lié au dossier dans le journal, pas les variables ni les champs
  * {@code eboxRegistre} et {@code eboxMessageId} : un gestionnaire qui les modifie ne peut pas viser un autre message. Une
@@ -56,7 +57,7 @@ abstract class EboxMessageDelegate implements JavaDelegate {
         UUID dossierId = dossierId(execution);
         EboxDossierBinding binding = dossierId == null ? null : journal.bindingOf(tenantId, dossierId).orElse(null);
         if (binding == null) {
-            throw new IllegalStateException("no eBox message bound to this dossier");
+            throw new IllegalStateException(EboxUnbound.MESSAGE);
         }
         Map<String, Object> input = new LinkedHashMap<>();
         input.putAll(extra);

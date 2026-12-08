@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** TODO §164 (D-EBOX-PURGE) — un fichier écrit pendant une transaction disparaît si elle est annulée. */
+/** TODO §165 (D-EBOX-PURGE) — un fichier écrit pendant une transaction disparaît si elle est annulée. */
 class StorageRollbackTest {
 
     @Test

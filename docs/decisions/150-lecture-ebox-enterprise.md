@@ -51,10 +51,10 @@ d'acceptation n'est pas accessible pendant le développement.
   (`GET .../messageActions`) ; plusieurs actions ouvertes font échouer l'étape, et une action déjà faite la laisse passer.
   Toute erreur de l'eBox remonte : l'étape échoue et son incident se rejoue. L'opération n'est servie qu'à un process :
   l'API d'administration et l'API M2M la refusent. Limite connue à la clôture de §150 : les champs `eboxRegistre` et
-  `eboxMessageId` d'un dossier sont modifiables. Elle est levée par §164 (D-EBOX-DOSSIER) : le message visé est celui lié
+  `eboxMessageId` d'un dossier sont modifiables. Elle est levée par §165 (D-EBOX-DOSSIER) : le message visé est celui lié
   au dossier dans le journal. Écartés alors : « Appeler un connecteur » avec une
   requête construite (la cible viendrait de variables modifiables sans garde propre à l'eBox) et une table qui relie le
-  dossier au message. Ce second écart est repris par §164 : les champs se sont révélés modifiables.
+  dossier au message. Ce second écart est repris par §165 : les champs se sont révélés modifiables.
 - **Specs non versionnées.** Les YAML de l'ONSS (licence « e-Box » sans clause de redistribution) ne sont pas copiés
   dans le dépôt : les tests utilisent des réponses écrites à la main, conformes aux schémas, et cette fiche garde les
   liens : [index des specs](https://dev.eboxenterprise.be/docs/spec/specifications).

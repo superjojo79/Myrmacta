@@ -18,7 +18,7 @@ public interface ConnectorTriggerRuntime {
     Delivery deliver(ConnectorInstanceData instance, WorkflowTriggerEvent event);
 
     /**
-     * Sort d'une remise : le dossier, les pièces écartées, et les références stockées (revue de clôture de #217 ; TODO §164,
+     * Sort d'une remise : le dossier, les pièces écartées, et les références stockées (revue de clôture de #217 ; TODO §165,
      * D-EBOX-PURGE).
      */
     record Delivery(UUID dossierId, int rejectedAttachments, List<String> storedRefs) {

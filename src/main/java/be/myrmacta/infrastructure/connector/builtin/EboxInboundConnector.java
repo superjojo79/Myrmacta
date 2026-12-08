@@ -14,6 +14,7 @@ import be.myrmacta.domain.connector.model.WorkflowTriggerEvent;
 import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
 import be.myrmacta.domain.document.port.out.DocumentStoragePort;
 import be.myrmacta.domain.mailroom.model.EboxDossierBinding;
+import be.myrmacta.domain.mailroom.model.EboxUnbound;
 import be.myrmacta.domain.mailroom.model.EboxTakenMessage;
 import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
 import be.myrmacta.infrastructure.config.ConnectorProperties;
@@ -339,7 +340,7 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
             throw new IllegalStateException(invalid.getMessage());
         }
         EboxDossierBinding binding = journal.bindingOf(instance.tenantId(), dossierId)
-                .orElseThrow(() -> new IllegalArgumentException(TYPE + ": the message is not bound to this dossier"));
+                .orElseThrow(() -> new IllegalArgumentException(EboxUnbound.MESSAGE));
         if (!binding.enterpriseNumber().equals(run.enterpriseNumber) || !binding.registryId().equals(registryId)
                 || !binding.messageId().equals(messageId)) {
             throw new IllegalArgumentException(TYPE + ": the message is not bound to this dossier");

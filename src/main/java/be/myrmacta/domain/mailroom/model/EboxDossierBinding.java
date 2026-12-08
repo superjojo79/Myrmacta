@@ -4,7 +4,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * TODO §164 (D-EBOX-DOSSIER) — lien immuable entre un dossier et le message eBox qu'il a reçu. Le courrier et le dossier
+ * TODO §165 (D-EBOX-DOSSIER) — lien immuable entre un dossier et le message eBox qu'il a reçu. Le courrier et le dossier
  * métier ouvert par le routage portent le même message. Ce lien, et non les champs du dossier, désigne la cible d'une action.
  */
 public record EboxDossierBinding(

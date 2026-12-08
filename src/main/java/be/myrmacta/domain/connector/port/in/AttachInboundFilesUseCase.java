@@ -12,7 +12,7 @@ public interface AttachInboundFilesUseCase {
 
     /**
      * @param storedRefs références des pièces réellement écrites, à effacer si la transaction de remise est annulée
-     *                   (TODO §164, D-EBOX-PURGE)
+     *                   (TODO §165, D-EBOX-PURGE)
      */
     record Report(int attached, List<String> rejections, List<String> storedRefs) {
         public Report {

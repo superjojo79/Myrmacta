@@ -3,7 +3,7 @@ databaseChangeLog:
       id: 057-ebox-dossier-binding-and-failures
       author: myrmacta
       comment: >-
-        TODO §164 (D-EBOX-DOSSIER, D-EBOX-FAILURE) — le message pris en charge est lié au dossier de courrier ; un dossier
+        TODO §165 (D-EBOX-DOSSIER, D-EBOX-FAILURE) — le message pris en charge est lié au dossier de courrier ; un dossier
         métier reçoit une copie de ce lien au routage. Les échecs de lecture sont comptés par message et par instance.
       changes:
         - addColumn:

@@ -86,7 +86,7 @@ public class ConnectorAdminController {
     }
 
     /**
-     * TODO §164 (D-EBOX-FAILURE) — messages eBox que cette instance n'arrive pas à prendre en charge. Réservé à
+     * TODO §165 (D-EBOX-FAILURE) — messages eBox que cette instance n'arrive pas à prendre en charge. Réservé à
      * l'administration ; le motif est un code, pas le contenu du message.
      */
     @GetMapping("/{id}/ebox-failures")

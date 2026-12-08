@@ -3,7 +3,7 @@ import axios from 'axios'
 import { listMyTasks, completeTask } from './tasks'
 import { listDossierTypes, grantDossierTypeAcl } from './dossierTypes'
 import { getWorkflowDiagram, listWorkflowTypeConfigs } from './workflows'
-import { listConnectors, listDocumentTemplates } from './admin'
+import { listConnectors, listDocumentTemplates, listEboxFailures } from './admin'
 import { downloadElementContent, elementContentUrl } from './elements'
 import { previewHtml, previewPdf } from './documents'
 import { toProblemDetail, configureHttpClient, resolveApiBaseUrl } from './http'
@@ -42,7 +42,13 @@ describe('api modules', () => {
   it('admin and elements clients', async () => {
     vi.mocked(axios.get).mockResolvedValue({ data: asPage([]) })
     await listConnectors()
+    expect(Object.keys(vi.mocked(axios.get).mock.calls.at(-1)![1].params as object)).toEqual([])
+    await listConnectors({ page: 0, size: 0 })
+    expect(vi.mocked(axios.get).mock.calls.at(-1)![1].params).toEqual({ page: 0, size: 0 })
     await listDocumentTemplates()
+    vi.mocked(axios.get).mockResolvedValue({ data: [{ messageId: 'm/1', failureCount: 2 }] })
+    await expect(listEboxFailures('m/1')).resolves.toEqual([{ messageId: 'm/1', failureCount: 2 }])
+    expect(axios.get).toHaveBeenCalledWith('/api/connectors/m%2F1/ebox-failures')
     vi.mocked(axios.get).mockResolvedValue({ data: new Blob() })
     await downloadElementContent('e1')
     expect(elementContentUrl('e1')).toContain('/api/dossier-elements/e1/content')

@@ -1,0 +1,7 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
+<groupId>spike</groupId><artifactId>spike</artifactId><version>1</version>
+<properties><maven.compiler.release>21</maven.compiler.release><chicory.version>1.7.5</chicory.version></properties>
+<dependencies>
+<dependency><groupId>com.dylibso.chicory</groupId><artifactId>runtime</artifactId><version>${chicory.version}</version></dependency>
+<dependency><groupId>com.dylibso.chicory</groupId><artifactId>compiler</artifactId><version>${chicory.version}</version></dependency>
+</dependencies></project>

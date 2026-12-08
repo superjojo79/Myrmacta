@@ -1,0 +1,20 @@
+[package]
+name = "zipoverlay"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+zip = { version = "2", default-features = false, features = ["deflate"] }
+kamadak-exif = "0.6"
+quick-xml = "0.37"
+lopdf = { version = "0.34", default-features = false, features = ["nom_parser"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

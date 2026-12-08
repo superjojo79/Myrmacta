@@ -38,6 +38,15 @@ fn deposit(name: &str, data: &[u8]) -> i32 {
 /// B big  : résultat de 100 Ko
 /// T trap : abandon (unreachable)
 /// R refus: dépôt de 3 Mio, résultat = code de retour de l'hôte
+/// P put brut : octets 1..17 = nom_ptr, nom_len, données_ptr, données_len (u32 petit-boutiste) transmis à l'hôte ;
+///   un pointeur à 0 est remplacé par l'adresse d'un nom valide (« ok.txt », 6 octets) ou d'un contenu valide (1 octet)
+/// D doublon : deux dépôts sous le même nom « out/dup.txt »
+/// C compteur : variable statique incrémentée à chaque appel (une instance neuve par appel donne toujours 1)
+/// K collision : dépôts « out/A.txt » puis « out/a.txt » (même dépôt sur un système insensible à la casse)
+/// L longueur : dépôt sous un nom de n caractères « a » (n = octet 1)
+/// Z taille : dépôt d'un contenu de n octets (n = u32 petit-boutiste, octets 1..5)
+/// X adresse : résultat dont l'adresse est hors de la mémoire
+/// U nom UTF-8 invalide : dépôt sous le nom d'octets 0xFF 0xFE
 #[no_mangle]
 pub extern "C" fn process(ptr: *const u8, len: usize) -> u64 {
     let input = unsafe { std::slice::from_raw_parts(ptr, len) };
@@ -58,6 +67,20 @@ pub extern "C" fn process(ptr: *const u8, len: usize) -> u64 {
         Some(b'M') => { let mut last = 0; for i in 0..1000 { last = deposit(&format!("out/{:04}.txt", i), b"x"); if last != 0 { break; } } out(&format!("{{\"ok\":true,\"last\":{}}}", last)) }
         Some(b'N') => { let rc = deposit("../evil", b"x"); out(&format!("{{\"ok\":true,\"rc\":{}}}", rc)) }
         Some(b'B') => out(&"x".repeat(100_000)),
+        Some(b'P') => {
+            let w = |i: usize| u32::from_le_bytes([input[i], input[i + 1], input[i + 2], input[i + 3]]) as usize;
+            let np = if w(1) == 0 { b"ok.txt".as_ptr() as usize } else { w(1) };
+            let dp = if w(9) == 0 { b"x".as_ptr() as usize } else { w(9) };
+            let rc = unsafe { put(np as *const u8, w(5), dp as *const u8, w(13)) };
+            out(&format!("{{\"ok\":true,\"rc\":{}}}", rc))
+        }
+        Some(b'D') => { deposit("out/dup.txt", b"1"); let rc = deposit("out/dup.txt", b"2"); out(&format!("{{\"ok\":true,\"rc\":{}}}", rc)) }
+        Some(b'C') => { static mut COUNT: u32 = 0; let n = unsafe { COUNT += 1; COUNT }; out(&format!("{{\"ok\":true,\"count\":{}}}", n)) }
+        Some(b'K') => { deposit("out/A.txt", b"1"); let rc = deposit("out/a.txt", b"2"); out(&format!("{{\"ok\":true,\"rc\":{}}}", rc)) }
+        Some(b'L') => { let name = "a".repeat(input[1] as usize); let rc = deposit(&name, b"x"); out(&format!("{{\"ok\":true,\"rc\":{}}}", rc)) }
+        Some(b'Z') => { let n = u32::from_le_bytes([input[1], input[2], input[3], input[4]]) as usize; let data = vec![1u8; n]; let rc = deposit("out/size.bin", &data); out(&format!("{{\"ok\":true,\"rc\":{}}}", rc)) }
+        Some(b'X') => (0x7FFF_FFF0u64 << 32) | 10,
+        Some(b'U') => { let name = [0xFFu8, 0xFE]; let rc = unsafe { put(name.as_ptr(), 2, b"x".as_ptr(), 1) }; out(&format!("{{\"ok\":true,\"rc\":{}}}", rc)) }
         Some(b'T') => std::process::abort(),
         Some(b'R') => { let big = vec![7u8; 3 << 20]; let rc = deposit("out/big.bin", &big); out(&format!("{{\"ok\":true,\"rc\":{}}}", rc)) }
         _ => out("{\"ok\":false}"),

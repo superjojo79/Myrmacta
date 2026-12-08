@@ -59,6 +59,21 @@ class ChicoryOverlayModuleChecksTest {
     }
 
     @Test
+    void boundsTablesAtNAndNPlusOneBecauseTheyEscapeTheMemoryCeiling() {
+        new ChicoryOverlayRuntime(1).load(overlay("mod", WasmTestModules.withTable(65_536, 65_536)));
+        assertRejected(WasmTestModules.withTable(65_537, 65_537), ModuleRejection.Code.TABLE_TOO_LARGE);
+        // une table sans maximum, ou dont le maximum dépasse la borne, peut grandir à l'exécution
+        assertRejected(WasmTestModules.withTable(1, -1), ModuleRejection.Code.TABLE_TOO_LARGE);
+        assertRejected(WasmTestModules.withTable(1, 65_537), ModuleRejection.Code.TABLE_TOO_LARGE);
+    }
+
+    @Test
+    void boundsGlobalsAtNAndNPlusOne() {
+        new ChicoryOverlayRuntime(1).load(overlay("mod", WasmTestModules.withGlobals(1_000)));
+        assertRejected(WasmTestModules.withGlobals(1_001), ModuleRejection.Code.TOO_MANY_GLOBALS);
+    }
+
+    @Test
     void refusesAModuleThatIsNotWebAssembly() {
         assertRejected(new byte[] {1, 2, 3}, ModuleRejection.Code.MODULE_INVALID);
         assertRejected(new byte[0], ModuleRejection.Code.MODULE_INVALID);

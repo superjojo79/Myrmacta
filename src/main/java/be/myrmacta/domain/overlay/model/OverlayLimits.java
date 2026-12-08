@@ -24,17 +24,23 @@ public record OverlayLimits(
             new OverlayLimits(1_024, 10_000L, 16 * 1024 * 1024, 200, 64L * 1024 * 1024, 64 * 1024);
 
     public OverlayLimits {
-        require(memoryPages, 8_192, "memoryPages");
-        require(timeoutMillis, 120_000L, "timeoutMillis");
-        require(maxInputBytes, 128 * 1024 * 1024, "maxInputBytes");
-        require(maxDeposits, 1_000, "maxDeposits");
-        require(maxDepositBytes, 256L * 1024 * 1024, "maxDepositBytes");
-        require(maxResultBytes, 1024 * 1024, "maxResultBytes");
+        require(memoryPages, 1, 8_192, "memoryPages");
+        require(timeoutMillis, MIN_TIMEOUT_MILLIS, 120_000L, "timeoutMillis");
+        require(maxInputBytes, 1, 128 * 1024 * 1024, "maxInputBytes");
+        require(maxDeposits, 1, 1_000, "maxDeposits");
+        require(maxDepositBytes, 1, 256L * 1024 * 1024, "maxDepositBytes");
+        require(maxResultBytes, 1, 1024 * 1024, "maxResultBytes");
     }
 
-    private static void require(long value, long max, String name) {
-        if (value < 1 || value > max) {
-            throw new IllegalArgumentException(name + " must be between 1 and " + max);
+    /**
+     * Plancher du délai : en dessous, un appel peut expirer avant même que son fil ait démarré (démarrage à froid d'un
+     * module), ce qui rend l'overlay inutilisable ; il n'apporte aucune protection en échange.
+     */
+    public static final long MIN_TIMEOUT_MILLIS = 50L;
+
+    private static void require(long value, long min, long max, String name) {
+        if (value < min || value > max) {
+            throw new IllegalArgumentException(name + " must be between " + min + " and " + max);
         }
     }
 

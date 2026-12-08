@@ -23,7 +23,12 @@ final class OverlayTestSupport {
         }
     }
 
-    static byte[] sign(KeyPair key, byte[] message) {
+    /** Signe un manifeste comme le fait l'outillage : préfixe de domaine puis manifeste. */
+    static byte[] sign(KeyPair key, byte[] manifest) {
+        return signRaw(key, OverlayPackageVerifier.signedMessage(manifest));
+    }
+
+    static byte[] signRaw(KeyPair key, byte[] message) {
         try {
             Signature s = Signature.getInstance("Ed25519");
             s.initSign(key.getPrivate());

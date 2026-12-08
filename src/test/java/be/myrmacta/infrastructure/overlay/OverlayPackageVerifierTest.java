@@ -5,6 +5,7 @@ import static be.myrmacta.infrastructure.overlay.OverlayTestSupport.newKey;
 import static be.myrmacta.infrastructure.overlay.OverlayTestSupport.probeWasm;
 import static be.myrmacta.infrastructure.overlay.OverlayTestSupport.sha256;
 import static be.myrmacta.infrastructure.overlay.OverlayTestSupport.sign;
+import static be.myrmacta.infrastructure.overlay.OverlayTestSupport.signRaw;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -31,14 +32,14 @@ class OverlayPackageVerifierTest {
         return verifier(Set.of(), Set.of());
     }
 
-    private OverlayPackage signed(KeyPair key, String signerInManifest, byte[] manifestBytes, byte[] module) {
+    private OverlayPackage signed(KeyPair key, byte[] manifestBytes, byte[] module) {
         return new OverlayPackage(manifestBytes, module, sign(key, manifestBytes));
     }
 
     @Test
     void acceptsAValidSignedPackage() {
         byte[] m = manifest("probe", "acme", sha256(wasm), ",\"description\":\"essai\"");
-        VerifiedOverlay v = verifier().verify(signed(acme, "acme", m, wasm));
+        VerifiedOverlay v = verifier().verify(signed(acme, m, wasm));
         assertThat(v.manifest().id()).isEqualTo("probe");
         assertThat(v.manifest().signer()).isEqualTo("acme");
         assertThat(v.manifest().description()).isEqualTo("essai");
@@ -50,14 +51,14 @@ class OverlayPackageVerifierTest {
     void readsExplicitLimits() {
         byte[] m = manifest("probe", "acme", sha256(wasm),
                 ",\"limits\":{\"memoryPages\":64,\"timeoutMillis\":500,\"maxInputBytes\":1000,\"maxDeposits\":2,\"maxDepositBytes\":2000,\"maxResultBytes\":300}");
-        assertThat(verifier().verify(signed(acme, "acme", m, wasm)).manifest().limits())
+        assertThat(verifier().verify(signed(acme, m, wasm)).manifest().limits())
                 .isEqualTo(new OverlayLimits(64, 500, 1000, 2, 2000, 300));
     }
 
     @Test
     void refusesATamperedManifest() {
         byte[] m = manifest("probe", "acme", sha256(wasm));
-        OverlayPackage p = signed(acme, "acme", m, wasm);
+        OverlayPackage p = signed(acme, m, wasm);
         byte[] tampered = manifest("probe2", "acme", sha256(wasm));
         assertRejected(new OverlayPackage(tampered, wasm, p.signature()), Rejection.Code.SIGNATURE_INVALID);
     }
@@ -73,39 +74,39 @@ class OverlayPackageVerifierTest {
     @Test
     void refusesAKeyOutsideTheTrustStore() {
         byte[] m = manifest("probe", "acme", sha256(wasm));
-        assertRejected(signed(newKey(), "acme", m, wasm), Rejection.Code.SIGNATURE_INVALID);
+        assertRejected(signed(newKey(), m, wasm), Rejection.Code.SIGNATURE_INVALID);
     }
 
     @Test
     void refusesAManifestThatNamesAnotherSignerThanTheKeyThatSigned() {
         byte[] m = manifest("probe", "other", sha256(wasm));
-        assertRejected(signed(acme, "other", m, wasm), Rejection.Code.SIGNER_MISMATCH);
+        assertRejected(signed(acme, m, wasm), Rejection.Code.SIGNER_MISMATCH);
     }
 
     @Test
     void refusesARevokedKeyEvenWithAValidSignature() {
         byte[] m = manifest("probe", "acme", sha256(wasm));
-        assertRejected(verifier(Set.of("acme"), Set.of()), signed(acme, "acme", m, wasm), Rejection.Code.KEY_REVOKED);
+        assertRejected(verifier(Set.of("acme"), Set.of()), signed(acme, m, wasm), Rejection.Code.KEY_REVOKED);
     }
 
     @Test
     void refusesARevokedModuleHash() {
         byte[] m = manifest("probe", "acme", sha256(wasm));
-        assertRejected(verifier(Set.of(), Set.of(sha256(wasm))), signed(acme, "acme", m, wasm), Rejection.Code.HASH_REVOKED);
+        assertRejected(verifier(Set.of(), Set.of(sha256(wasm))), signed(acme, m, wasm), Rejection.Code.HASH_REVOKED);
     }
 
     @Test
     void refusesLimitsAboveTheOperatorCeiling() {
         byte[] m = manifest("probe", "acme", sha256(wasm),
                 ",\"limits\":{\"memoryPages\":1025,\"timeoutMillis\":500,\"maxInputBytes\":1000,\"maxDeposits\":2,\"maxDepositBytes\":2000,\"maxResultBytes\":300}");
-        assertRejected(signed(acme, "acme", m, wasm), Rejection.Code.LIMITS_ABOVE_CEILING);
+        assertRejected(signed(acme, m, wasm), Rejection.Code.LIMITS_ABOVE_CEILING);
     }
 
     @Test
     void acceptsLimitsAtTheCeiling() {
         byte[] m = manifest("probe", "acme", sha256(wasm),
                 ",\"limits\":{\"memoryPages\":1024,\"timeoutMillis\":10000,\"maxInputBytes\":16777216,\"maxDeposits\":200,\"maxDepositBytes\":67108864,\"maxResultBytes\":65536}");
-        assertThat(verifier().verify(signed(acme, "acme", m, wasm)).manifest().limits()).isEqualTo(OverlayLimits.DEFAULTS);
+        assertThat(verifier().verify(signed(acme, m, wasm)).manifest().limits()).isEqualTo(OverlayLimits.DEFAULTS);
     }
 
     @Test
@@ -120,7 +121,7 @@ class OverlayPackageVerifierTest {
             "{\"id\":\"probe\",\"version\":\"1.0.0\",\"apiVersion\":2,\"signer\":\"acme\",\"wasmSha256\":\"" + sha256(wasm) + "\"}",
         }) {
             byte[] m = json.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            assertRejected(signed(acme, "acme", m, wasm), Rejection.Code.MANIFEST_INVALID);
+            assertRejected(signed(acme, m, wasm), Rejection.Code.MANIFEST_INVALID);
         }
     }
 
@@ -129,13 +130,13 @@ class OverlayPackageVerifierTest {
         OverlayPackageVerifier small = new OverlayPackageVerifier(
                 Map.of("acme", acme.getPublic()), Set.of(), Set.of(), OverlayLimits.DEFAULTS, wasm.length);
         byte[] m = manifest("probe", "acme", sha256(wasm));
-        assertThat(small.verify(signed(acme, "acme", m, wasm)).wasm()).hasSize(wasm.length);
+        assertThat(small.verify(signed(acme, m, wasm)).wasm()).hasSize(wasm.length);
         byte[] bigger = java.util.Arrays.copyOf(wasm, wasm.length + 1);
         byte[] m2 = manifest("probe", "acme", sha256(bigger));
-        assertRejected(small, signed(acme, "acme", m2, bigger), Rejection.Code.MODULE_TOO_LARGE);
+        assertRejected(small, signed(acme, m2, bigger), Rejection.Code.MODULE_TOO_LARGE);
 
         byte[] hugeManifest = manifest("probe", "acme", sha256(wasm), ",\"description\":\"" + "d".repeat(OverlayPackageVerifier.MAX_MANIFEST_BYTES) + "\"");
-        assertRejected(signed(acme, "acme", hugeManifest, wasm), Rejection.Code.MANIFEST_INVALID);
+        assertRejected(signed(acme, hugeManifest, wasm), Rejection.Code.MANIFEST_INVALID);
     }
 
     @Test
@@ -160,5 +161,86 @@ class OverlayPackageVerifierTest {
 
     private void assertRejected(OverlayPackageVerifier v, OverlayPackage p, Rejection.Code code) {
         assertThatThrownBy(() -> v.verify(p)).isInstanceOf(Rejection.class).satisfies(e -> assertThat(((Rejection) e).code()).isEqualTo(code));
+    }
+
+    @Test
+    void refusesASignatureMadeWithoutTheDomainPrefix() {
+        byte[] m = manifest("probe", "acme", sha256(wasm));
+        assertRejected(new OverlayPackage(m, wasm, signRaw(acme, m)), Rejection.Code.SIGNATURE_INVALID);
+    }
+
+    @Test
+    void anUnsignedMalformedManifestIsRefusedAsASignatureFailureBeforeBeingParsed() {
+        byte[] m = "not json at all".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        assertRejected(new OverlayPackage(m, wasm, new byte[64]), Rejection.Code.SIGNATURE_INVALID);
+        assertRejected(new OverlayPackage(m, wasm, sign(newKey(), m)), Rejection.Code.SIGNATURE_INVALID);
+    }
+
+    @Test
+    void acceptsASignatureFromAnyTrustedKeyAndPinsTheSignerToIt() {
+        byte[] m = manifest("probe", "other", sha256(wasm));
+        assertThat(verifier().verify(signed(other, m, wasm)).manifest().signer()).isEqualTo("other");
+    }
+
+    @Test
+    void refusesTheSamePublicKeyUnderTwoIdentifiers() {
+        assertThatThrownBy(() -> new OverlayPackageVerifier(
+                Map.of("a", acme.getPublic(), "b", acme.getPublic()), Set.of(), Set.of(), OverlayLimits.DEFAULTS, 1024))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aRevokedKeyIsNeverUsedEvenWhenAnotherTrustedKeyExists() {
+        byte[] m = manifest("probe", "acme", sha256(wasm));
+        assertRejected(verifier(Set.of("acme"), Set.of()), signed(acme, m, wasm), Rejection.Code.KEY_REVOKED);
+        byte[] m2 = manifest("probe", "other", sha256(wasm));
+        assertThat(verifier(Set.of("acme"), Set.of()).verify(signed(other, m2, wasm)).manifest().signer()).isEqualTo("other");
+    }
+
+    @Test
+    void refusesEachLimitAboveTheCeilingOnItsOwn() {
+        String[] fields = {"memoryPages", "timeoutMillis", "maxInputBytes", "maxDeposits", "maxDepositBytes", "maxResultBytes"};
+        long[] atCeiling = {1_024, 10_000, 16_777_216, 200, 67_108_864, 65_536};
+        for (int over = 0; over < fields.length; over++) {
+            StringBuilder limits = new StringBuilder(",\"limits\":{");
+            for (int i = 0; i < fields.length; i++) {
+                limits.append(i == 0 ? "" : ",").append('"').append(fields[i]).append("\":").append(atCeiling[i] + (i == over ? 1 : 0));
+            }
+            byte[] m = manifest("probe", "acme", sha256(wasm), limits.append('}').toString());
+            assertRejected(signed(acme, m, wasm), Rejection.Code.LIMITS_ABOVE_CEILING);
+        }
+    }
+
+    @Test
+    void refusesPartialOrMistypedLimitsAndMistypedFields() {
+        String sha = sha256(wasm);
+        for (String extra : new String[] {
+            ",\"limits\":{\"memoryPages\":64}",
+            ",\"limits\":[]",
+            ",\"limits\":{\"memoryPages\":\"64\",\"timeoutMillis\":500,\"maxInputBytes\":1000,\"maxDeposits\":2,\"maxDepositBytes\":2000,\"maxResultBytes\":300}",
+            ",\"limits\":{\"memoryPages\":64.5,\"timeoutMillis\":500,\"maxInputBytes\":1000,\"maxDeposits\":2,\"maxDepositBytes\":2000,\"maxResultBytes\":300}",
+            ",\"limits\":{\"memoryPages\":0,\"timeoutMillis\":500,\"maxInputBytes\":1000,\"maxDeposits\":2,\"maxDepositBytes\":2000,\"maxResultBytes\":300}",
+            ",\"limits\":{\"memoryPages\":64,\"timeoutMillis\":500,\"maxInputBytes\":1000,\"maxDeposits\":2,\"maxDepositBytes\":2000,\"maxResultBytes\":300,\"extra\":1}",
+            ",\"description\":5",
+        }) {
+            assertRejected(signed(acme, manifest("probe", "acme", sha, extra), wasm), Rejection.Code.MANIFEST_INVALID);
+        }
+    }
+
+    @Test
+    void boundsTheManifestSizeAtNAndNPlusOne() {
+        byte[] base = manifest("probe", "acme", sha256(wasm));
+        byte[] atMax = java.util.Arrays.copyOf(base, OverlayPackageVerifier.MAX_MANIFEST_BYTES);
+        java.util.Arrays.fill(atMax, base.length, atMax.length, (byte) ' ');
+        assertThat(verifier().verify(signed(acme, atMax, wasm)).manifest().id()).isEqualTo("probe");
+        byte[] over = java.util.Arrays.copyOf(base, OverlayPackageVerifier.MAX_MANIFEST_BYTES + 1);
+        java.util.Arrays.fill(over, base.length, over.length, (byte) ' ');
+        assertRejected(signed(acme, over, wasm), Rejection.Code.MANIFEST_INVALID);
+    }
+
+    @Test
+    void refusesASignatureOfTheWrongLength() {
+        byte[] m = manifest("probe", "acme", sha256(wasm));
+        assertRejected(new OverlayPackage(m, wasm, new byte[65]), Rejection.Code.SIGNATURE_INVALID);
     }
 }

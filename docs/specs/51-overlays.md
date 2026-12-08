@@ -16,7 +16,7 @@ Un overlay est un dossier `<app.overlays.directory>/<id>/` de trois fichiers :
 |---|---|
 | `overlay.json` | Manifeste strict (champs connus, sans doublon, 16 Kio au plus) : `id` (`[a-z][a-z0-9-]{1,63}`, égal au nom du dossier), `version` (X.Y.Z), `apiVersion` (1), `signer`, `wasmSha256`, `description` (≤ 200), `limits` (facultatif, six champs ensemble) |
 | `overlay.wasm` | Module WebAssembly (`app.overlays.max-module-bytes`, 8 Mio par défaut, 32 Mio au plus) |
-| `overlay.sig` | Signature Ed25519 brute (64 octets) calculée sur les octets du manifeste ; le manifeste porte le SHA-256 du module, la signature couvre donc le module |
+| `overlay.sig` | Signature Ed25519 brute (64 octets) calculée sur `"myrmacta-overlay-v1\0"` suivi des octets du manifeste (séparation de domaine : cette signature ne vaut pour aucun autre usage de la même clé) ; le manifeste porte le SHA-256 du module, la signature couvre donc le module |
 
 Vérification, dans cet ordre, avant tout chargement : tailles ; signature par une clé de `app.overlays.trusted-keys` (le manifeste n'est lu **qu'après** : un manifeste non signé n'atteint pas l'analyseur JSON) ; clé non révoquée (`revoked-keys`) ; `signer` du manifeste égal à la clé qui a signé ; empreinte du module égale à `wasmSha256` et absente de `revoked-hashes` ; `limits` sous le plafond `ceiling-*`. Chaque refus a un code fixe (`SIGNATURE_INVALID`, `KEY_REVOKED`, `SIGNER_MISMATCH`, `HASH_MISMATCH`, `HASH_REVOKED`, `LIMITS_ABOVE_CEILING`, `MANIFEST_INVALID`, `MODULE_TOO_LARGE`) et **aucun message ne recopie le paquet**.
 
@@ -26,7 +26,7 @@ La signature dit qui assume le code ; elle ne le confine pas. Les clés sont cel
 
 Le module est compilé en bytecode une fois au chargement (Chicory AOT ; l'interpréteur est environ 100 fois plus lent, il n'est jamais utilisé). Chaque appel a **sa propre instance**, sans état entre deux appels.
 
-**Contrôles au chargement.** Le seul import admis est `env.put` ; tout autre import refuse le module (un import non fourni refuse de toute façon l'instanciation). Exports exigés, avec leur signature : `memory`, `alloc(i32)->i32`, `dealloc(i32,i32)`, `process(i32,i32)->i64`. Une mémoire déclarée au-delà du plafond de pages refuse le module **avant** toute instance : sans limite, un module qui déclare 4 Gio épuise le tas de la JVM à l'instanciation (mesuré).
+**Contrôles au chargement.** Le seul import admis est `env.put` ; une table au-delà de 65 536 entrées ou plus de 1 000 globales refuse le module ; tout autre import refuse le module (un import non fourni refuse de toute façon l'instanciation). Exports exigés, avec leur signature : `memory`, `alloc(i32)->i32`, `dealloc(i32,i32)`, `process(i32,i32)->i64`. Une mémoire déclarée au-delà du plafond de pages refuse le module **avant** toute instance : sans limite, un module qui déclare 4 Gio épuise le tas de la JVM à l'instanciation (mesuré).
 
 **Plafonds d'un appel** (`OverlayLimits`, valeurs par défaut du plafond d'instance ; maximum absolu entre parenthèses) :
 
@@ -43,13 +43,13 @@ Le module est compilé en bytecode une fois au chargement (Chicory AOT ; l'inter
 
 **Contrat de l'invité.** L'hôte copie l'entrée dans la mémoire de l'invité (`alloc`), appelle `process(adresse, longueur)` et lit le résultat `(adresse << 32) | longueur` (JSON, au plus `maxResultBytes`, lu seulement après contrôle de la longueur). L'overlay dépose ses pièces par `env.put(nom_ptr, nom_len, données_ptr, données_len)` : elles vont dans une **zone de transit** propre à l'appel.
 
-**Tout ou rien.** Les dépôts ne sont rendus que si l'appel se termine normalement. Un dépôt hors règles (nom non sûr : absolu, `..`, `.`, vide, `\`, `:`, NUL, plus de 200 caractères ; doublon ; nombre ou volume dépassé) fait échouer l'appel **entier** (`DEPOSIT_REFUSED`), même si l'overlay ignore le code de retour. Un appel interrompu, en échec ou refusé ne rend aucun dépôt. Un résultat `{"ok":false}` est un résultat, pas une exception : c'est à l'appelant de jeter la zone de transit.
+**Tout ou rien.** Les dépôts ne sont rendus que si l'appel se termine normalement. Un dépôt hors règles (nom non sûr : absolu, `..`, `.`, vide, `\`, `:`, caractère de contrôle, de format, séparateur de ligne, non attribué, substitut ou à usage privé, segment finissant par `.` ou espace, segment de plus de 100 ou nom de plus de 200 caractères ; doublon, y compris à la casse ou à la normalisation Unicode près ; doublon ; nombre ou volume dépassé) fait échouer l'appel **entier** (`DEPOSIT_REFUSED`) **immédiatement**, même si l'overlay ignore le code de retour. Un appel interrompu, en échec ou refusé ne rend aucun dépôt. Un résultat `{"ok":false}` est un résultat, pas une exception : c'est à l'appelant de jeter la zone de transit.
 
 **Échecs** (`OverlayFailure`, message fixe par code, jamais d'entrée, de sortie ni de message de l'overlay) : `NOT_LOADED`, `BUSY`, `INPUT_TOO_LARGE`, `TIMEOUT`, `MEMORY`, `TRAP`, `DEPOSIT_REFUSED`, `RESULT_INVALID`.
 
 ## Configuration
 
-`app.overlays.*` (voir `application.yml`) : `enabled`, `directory`, `trusted-keys[].id` / `.public-key` (Ed25519, X.509, base64), `revoked-keys`, `revoked-hashes`, `max-concurrent`, `max-module-bytes`, `ceiling-memory-pages`, `ceiling-timeout-millis`, `ceiling-max-input-bytes`, `ceiling-max-deposits`, `ceiling-max-deposit-bytes`, `ceiling-max-result-bytes`. Activé sans répertoire ou sans clé, ou avec une clé illisible, l'instance refuse de démarrer.
+`app.overlays.*` (voir `application.yml`) : `enabled`, `directory`, `trusted-keys[].id` / `.public-key` (Ed25519, X.509, base64), `revoked-keys`, `revoked-hashes`, `max-concurrent`, `max-module-bytes`, `ceiling-memory-pages`, `ceiling-timeout-millis`, `ceiling-max-input-bytes`, `ceiling-max-deposits`, `ceiling-max-deposit-bytes`, `ceiling-max-result-bytes`. Les clés de confiance en double sont refusées ; à signature valide par une clé révoquée, le refus est `KEY_REVOKED`. Activé sans répertoire (inexistant ou non dossier) ou sans clé, ou avec une clé illisible, l'instance refuse de démarrer.
 
 ## Limites connues du lot 1
 

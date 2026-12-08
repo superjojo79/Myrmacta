@@ -17,6 +17,10 @@ class OverlayPropertiesTest {
         return new OverlayProperties(enabled, directory, keys, List.of(), List.of(), concurrent, moduleBytes, pages, 10_000, 16_777_216, 200, 67_108_864L, 65_536);
     }
 
+    private static OverlayProperties withRevocations(List<String> keys, List<String> hashes) {
+        return new OverlayProperties(false, "", List.of(), keys, hashes, 2, 8_388_608, 1_024, 10_000, 16_777_216, 200, 67_108_864L, 65_536);
+    }
+
     private static String newPublicKey() throws Exception {
         return Base64.getEncoder().encodeToString(KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic().getEncoded());
     }
@@ -58,5 +62,16 @@ class OverlayPropertiesTest {
         assertThatThrownBy(() -> props(false, "", List.of(), 2, 33_554_433, 1_024)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-module-bytes");
         assertThatThrownBy(() -> props(false, "", List.of(), 2, 0, 1_024)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-module-bytes");
         assertThatThrownBy(() -> props(false, "", List.of(), 2, 8_388_608, 8_193)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("ceiling");
+    }
+
+    @Test
+    void normalizesRevokedHashesAndRefusesMalformedOnesInsteadOfIgnoringThem() {
+        String upper = "ABCDEF0123456789".repeat(4);
+        assertThat(withRevocations(List.of(" k1 "), List.of(" " + upper + " ")).revokedHashSet()).containsExactly(upper.toLowerCase(java.util.Locale.ROOT));
+        assertThat(withRevocations(List.of(" k1 "), List.of()).revokedKeySet()).containsExactly("k1");
+        for (String bad : new String[] {"", "abc", "g".repeat(64), "a".repeat(63), "a".repeat(65)}) {
+            assertThatThrownBy(() -> withRevocations(List.of(), List.of(bad))).as(bad).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("revoked-hashes");
+        }
+        assertThatThrownBy(() -> withRevocations(List.of(" "), List.of())).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("revoked-keys");
     }
 }

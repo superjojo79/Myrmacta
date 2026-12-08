@@ -12,6 +12,8 @@ import be.myrmacta.domain.overlay.model.OverlayResult;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
@@ -147,10 +149,100 @@ class ChicoryOverlayRuntimeTest {
         });
         t.start();
         started.await();
-        Thread.sleep(300);
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (rt.availableSlots() > 0 && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertThat(rt.availableSlots()).isZero();
         assertThat(failureOf(rt, "E")).isEqualTo(OverlayFailure.Code.BUSY);
         t.join(10_000);
         assertThat(first.get()).isEqualTo(OverlayFailure.Code.TIMEOUT);
         assertThat(text(rt.invoke("probe", in("Ex")).result())).isEqualTo("{\"ok\":true}");
+    }
+
+    private static byte[] raw(char command, long a, long b, long c, long d) {
+        java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(17).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        buf.put((byte) command).putInt((int) a).putInt((int) b).putInt((int) c).putInt((int) d);
+        return buf.array();
+    }
+
+    @Test
+    void refusesHostCallsWhoseAddressesOrLengthsAreOutOfRangeOrUnsigned() {
+        ChicoryOverlayRuntime rt = runtime(2, ROOMY);
+        // contrôle positif : mêmes pointeurs par défaut, valeurs valides → accepté (sinon les refus ci-dessous ne prouveraient rien)
+        assertThat(rt.invoke("probe", raw('P', 0, 6, 0, 1)).deposits()).extracting(d -> d.name()).containsExactly("ok.txt");
+        long[][] bad = {
+            {0xFFFFFFF0L, 6, 0, 1}, // nom hors mémoire (adresse haute, non signée)
+            {0xFFFFFFFFL, 2, 0, 1}, // adresse + longueur déborde 32 bits
+            {0, 801, 0, 1}, // nom de plus de 800 octets
+            {0, 6, 0x7FFFFFF0L, 0x100}, // données hors mémoire
+            {0, 6, 0, 0x80000000L}, // longueur de données négative si lue en signé
+            {0, 6, 0xFFFFFFFFL, 1}, // données à la dernière adresse
+        };
+        for (long[] b : bad) {
+            assertThatThrownBy(() -> rt.invoke("probe", raw('P', b[0], b[1], b[2], b[3])))
+                    .as("put(%d, %d, %d, %d)", b[0], b[1], b[2], b[3])
+                    .isInstanceOf(OverlayFailure.class)
+                    .satisfies(e -> assertThat(((OverlayFailure) e).code()).isEqualTo(OverlayFailure.Code.DEPOSIT_REFUSED));
+        }
+    }
+
+    @Test
+    void refusesDuplicateNamesIncludingCaseAndInvalidUtf8() {
+        ChicoryOverlayRuntime rt = runtime(2, ROOMY);
+        for (String cmd : new String[] {"D", "K", "U"}) {
+            assertThat(failureOf(rt, cmd)).as(cmd).isEqualTo(OverlayFailure.Code.DEPOSIT_REFUSED);
+        }
+    }
+
+    @Test
+    void boundsTheNameLengthAndTheDepositVolumeAtNAndNPlusOne() {
+        ChicoryOverlayRuntime rt = runtime(2, limits(1_024, 5_000, 1_000, 50, 1_000, 65_536));
+        // un segment de 100 caractères passe, de 101 est refusé
+        assertThat(failureOf(rt, new String(new char[] {'L', (char) 101}))).isEqualTo(OverlayFailure.Code.DEPOSIT_REFUSED);
+        assertThat(rt.invoke("probe", in(new String(new char[] {'L', (char) 100}))).deposits()).hasSize(1);
+        byte[] atLimit = {'Z', (byte) 0xE8, 0x03, 0, 0}; // 1 000 octets
+        byte[] over = {'Z', (byte) 0xE9, 0x03, 0, 0}; // 1 001 octets
+        assertThat(rt.invoke("probe", atLimit).deposits().get(0).size()).isEqualTo(1_000);
+        assertThatThrownBy(() -> rt.invoke("probe", over)).isInstanceOf(OverlayFailure.class)
+                .satisfies(e -> assertThat(((OverlayFailure) e).code()).isEqualTo(OverlayFailure.Code.DEPOSIT_REFUSED));
+    }
+
+    @Test
+    void refusesAResultWhoseAddressIsOutsideTheMemory() {
+        assertThat(failureOf(runtime(2, ROOMY), "X")).isEqualTo(OverlayFailure.Code.RESULT_INVALID);
+    }
+
+    @Test
+    void everyCallGetsAFreshInstanceWithoutStateFromThePreviousOne() {
+        ChicoryOverlayRuntime rt = runtime(2, ROOMY);
+        assertThat(text(rt.invoke("probe", in("C")).result())).contains("\"count\":1");
+        assertThat(text(rt.invoke("probe", in("C")).result())).contains("\"count\":1");
+    }
+
+    @Test
+    void aCallCancelledBeforeItsThreadStartsGivesItsSlotBack() throws Exception {
+        // Le fil de l'appel ne démarre pas avant l'échéance (pool occupé) : le créneau ne doit pas être perdu pour toujours.
+        ExecutorService busy = Executors.newSingleThreadExecutor();
+        CountDownLatch release = new CountDownLatch(1);
+        busy.submit(() -> {
+            release.await();
+            return null;
+        });
+        ChicoryOverlayRuntime rt = new ChicoryOverlayRuntime(1, busy);
+        rt.load(overlay("probe", limits(1_024, 100, 1_000, 50, 10_000_000, 65_536)));
+        assertThat(failureOf(rt, "E")).isEqualTo(OverlayFailure.Code.TIMEOUT);
+        assertThat(rt.availableSlots()).isEqualTo(1);
+        release.countDown();
+        assertThat(text(rt.invoke("probe", in("Ex")).result())).isEqualTo("{\"ok\":true}");
+        busy.shutdownNow();
+    }
+
+    @Test
+    void closingTheRuntimeStopsItsWorkers() {
+        ChicoryOverlayRuntime rt = runtime(1, limits(1_024, 5_000, 1_000, 50, 10_000_000, 65_536));
+        rt.invoke("probe", in("Ex"));
+        rt.close();
+        assertThat(failureOf(rt, "E")).isEqualTo(OverlayFailure.Code.BUSY);
     }
 }

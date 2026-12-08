@@ -33,6 +33,13 @@ class OverlayLimitsTest {
     }
 
     @Test
+    void boundsTheTimeoutFloorAtNAndNMinusOne() {
+        assertThat(of(1, OverlayLimits.MIN_TIMEOUT_MILLIS, 1, 1, 1, 1).timeoutMillis()).isEqualTo(50L);
+        assertThatThrownBy(() -> of(1, OverlayLimits.MIN_TIMEOUT_MILLIS - 1, 1, 1, 1, 1))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("timeoutMillis");
+    }
+
+    @Test
     void refusesZeroAndNegativeValues() {
         assertThatThrownBy(() -> of(0, 1_000, 1, 1, 1, 1)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("memoryPages");
         assertThatThrownBy(() -> of(1, 0, 1, 1, 1, 1)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("timeoutMillis");

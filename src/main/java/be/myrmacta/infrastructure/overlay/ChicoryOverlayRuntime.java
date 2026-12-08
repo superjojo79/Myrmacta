@@ -35,6 +35,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 /**
@@ -48,13 +49,14 @@ import java.util.function.Function;
  * et en nom. Le nombre d'appels simultanés est borné ; au-delà, l'appel est refusé tout de suite ({@code BUSY}).
  *
  * <p>Tout ou rien : les dépôts ne sont rendus que si l'appel se termine normalement. Un dépôt hors règles (nom, nombre,
- * volume, doublon) fait échouer l'appel entier, même si l'overlay ignore le code de retour.
+ * volume, doublon, y compris par la casse ou la normalisation Unicode) abandonne l'appel à l'instant même ({@code
+ * DEPOSIT_REFUSED}) : un invité ne peut ni ignorer le refus, ni continuer à calculer pour rien.
  *
  * <p>Contrat de l'invité (API hôte v1) : exports {@code memory}, {@code alloc(i32)->i32}, {@code dealloc(i32,i32)} et
  * {@code process(i32,i32)->i64} ; le résultat est {@code (adresse << 32) | longueur}. Import unique
- * {@code env.put(nom_ptr, nom_len, données_ptr, données_len)->i32} (0 = accepté).
+ * {@code env.put(nom_ptr, nom_len, données_ptr, données_len)->i32} (rend 0 ; un refus n'est pas rendu, il abandonne l'appel).
  */
-public final class ChicoryOverlayRuntime implements OverlayRuntimePort {
+public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoCloseable {
 
     static final String HOST_MODULE = "env";
     static final String PUT = "put";
@@ -73,6 +75,8 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort {
             IMPORT_NOT_ALLOWED,
             EXPORT_MISSING,
             MEMORY_DECLARED_TOO_LARGE,
+            TABLE_TOO_LARGE,
+            TOO_MANY_GLOBALS,
             ALREADY_LOADED
         }
 
@@ -90,48 +94,86 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort {
 
     private record Loaded(OverlayManifest manifest, WasmModule module, Function<Instance, Machine> machine, int declaredPages) {}
 
+    /** Une table ou une variable globale n'est pas de la mémoire linéaire : elle échappe au plafond de pages, donc elle a le sien. */
+    static final int MAX_TABLE_ENTRIES = 65_536;
+
+    static final int MAX_GLOBALS = 1_000;
+
     private final Map<String, Loaded> loaded = new ConcurrentHashMap<>();
     private final Semaphore slots;
-    private final ExecutorService workers = Executors.newCachedThreadPool(runnable -> {
-        Thread t = new Thread(runnable, "overlay-call");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ExecutorService workers;
 
     /** @param maxConcurrent nombre maximal d'appels simultanés, tous overlays confondus */
     public ChicoryOverlayRuntime(int maxConcurrent) {
+        this(maxConcurrent, Executors.newCachedThreadPool(runnable -> {
+            Thread t = new Thread(runnable, "overlay-call");
+            t.setDaemon(true);
+            return t;
+        }));
+    }
+
+    /** Variante des tests : le pool de fils d'appel est fourni (pour le rendre lent, occupé ou fermé). */
+    ChicoryOverlayRuntime(int maxConcurrent, ExecutorService workers) {
         if (maxConcurrent < 1 || maxConcurrent > 64) {
             throw new IllegalArgumentException("maxConcurrent must be between 1 and 64");
         }
         this.slots = new Semaphore(maxConcurrent);
+        this.workers = workers;
+    }
+
+    /** Créneaux d'appel libres à cet instant. */
+    int availableSlots() {
+        return slots.availablePermits();
+    }
+
+    /** Arrête les fils d'appel (interrompt ceux en cours) ; plus aucun appel n'est accepté ensuite. */
+    @Override
+    public void close() {
+        workers.shutdownNow();
     }
 
     /** Contrôle le module, le compile en bytecode et l'installe ; ne le remplace jamais en place. */
-    public void load(VerifiedOverlay overlay) {
+    public synchronized void load(VerifiedOverlay overlay) {
         String id = overlay.manifest().id();
         if (loaded.containsKey(id)) {
             throw new ModuleRejection(ModuleRejection.Code.ALREADY_LOADED);
         }
-        WasmModule module;
         try {
-            module = Parser.parse(overlay.wasm());
-        } catch (RuntimeException e) {
+            WasmModule module = Parser.parse(overlay.wasm());
+            checkImports(module);
+            checkExports(module);
+            checkTablesAndGlobals(module);
+            int declared = declaredMemoryPages(module);
+            if (declared > overlay.manifest().limits().memoryPages()) {
+                throw new ModuleRejection(ModuleRejection.Code.MEMORY_DECLARED_TOO_LARGE);
+            }
+            Function<Instance, Machine> machine = MachineFactoryCompiler.compile(module);
+            loaded.put(id, new Loaded(overlay.manifest(), module, machine, declared));
+        } catch (ModuleRejection r) {
+            throw r;
+        } catch (RuntimeException | StackOverflowError e) {
+            // Un module signé mais mal formé (index hors bornes, compilation impossible) est refusé, jamais propagé :
+            // le chargement ne doit pas pouvoir faire échouer le démarrage de l'instance.
             throw new ModuleRejection(ModuleRejection.Code.MODULE_INVALID);
         }
-        checkImports(module);
-        checkExports(module);
-        int declared = declaredMemoryPages(module);
-        if (declared > overlay.manifest().limits().memoryPages()) {
-            throw new ModuleRejection(ModuleRejection.Code.MEMORY_DECLARED_TOO_LARGE);
+    }
+
+    private static void checkTablesAndGlobals(WasmModule module) {
+        var tables = module.tableSection();
+        long entries = 0;
+        if (tables != null) {
+            for (int i = 0; i < tables.tableCount(); i++) {
+                var limits = tables.getTable(i).limits();
+                // le maximum compte : une table peut grandir jusqu'à lui à l'exécution (table.grow)
+                entries += Math.max(limits.min(), limits.max());
+                if (limits.max() < limits.min() || entries > MAX_TABLE_ENTRIES) {
+                    throw new ModuleRejection(ModuleRejection.Code.TABLE_TOO_LARGE);
+                }
+            }
         }
-        Function<Instance, Machine> machine;
-        try {
-            machine = MachineFactoryCompiler.compile(module);
-        } catch (RuntimeException e) {
-            throw new ModuleRejection(ModuleRejection.Code.MODULE_INVALID);
-        }
-        if (loaded.putIfAbsent(id, new Loaded(overlay.manifest(), module, machine, declared)) != null) {
-            throw new ModuleRejection(ModuleRejection.Code.ALREADY_LOADED);
+        var globals = module.globalSection();
+        if (globals != null && globals.globalCount() > MAX_GLOBALS) {
+            throw new ModuleRejection(ModuleRejection.Code.TOO_MANY_GLOBALS);
         }
     }
 
@@ -220,11 +262,17 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort {
         if (!slots.tryAcquire()) {
             throw new OverlayFailure(OverlayFailure.Code.BUSY);
         }
+        // Le créneau est rendu quand le fil de l'appel a vraiment fini, pas à l'échéance : un invité qui tarde à
+        // s'arrêter ne permet donc jamais de dépasser le nombre d'appels simultanés prévu. Si l'appel est annulé avant que
+        // son fil ait démarré (pool occupé, démarrage à froid), le fil n'exécutera jamais son « finally » : c'est alors
+        // l'appelant qui rend le créneau. Le drapeau désigne, une seule fois, qui le rend.
+        AtomicBoolean claimed = new AtomicBoolean();
         Future<OverlayResult> call;
         try {
-            // Le créneau est rendu quand le fil de l'appel a vraiment fini, pas à l'échéance : un invité qui tarde à
-            // s'arrêter ne permet donc jamais de dépasser le nombre d'appels simultanés prévu.
             call = workers.submit(() -> {
+                if (!claimed.compareAndSet(false, true)) {
+                    return null;
+                }
                 try {
                     return run(overlay, limits, input);
                 } finally {
@@ -238,10 +286,10 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort {
         try {
             return call.get(limits.timeoutMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
-            call.cancel(true);
+            cancel(call, claimed);
             throw new OverlayFailure(OverlayFailure.Code.TIMEOUT);
         } catch (InterruptedException e) {
-            call.cancel(true);
+            cancel(call, claimed);
             Thread.currentThread().interrupt();
             throw new OverlayFailure(OverlayFailure.Code.TIMEOUT);
         } catch (ExecutionException e) {
@@ -249,15 +297,27 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort {
         }
     }
 
+    private void cancel(Future<OverlayResult> call, AtomicBoolean claimed) {
+        call.cancel(true);
+        if (claimed.compareAndSet(false, true)) {
+            slots.release();
+        }
+    }
+
     private static OverlayFailure map(Throwable cause) {
-        if (cause instanceof OverlayFailure f) {
-            return f;
-        }
-        if (cause instanceof OutOfMemoryError) {
-            return new OverlayFailure(OverlayFailure.Code.MEMORY);
-        }
-        if (cause instanceof com.dylibso.chicory.runtime.ChicoryInterruptedException) {
-            return new OverlayFailure(OverlayFailure.Code.TIMEOUT);
+        for (Throwable t = cause; t != null; t = t.getCause()) {
+            if (t instanceof OverlayFailure f) {
+                return f;
+            }
+            if (t instanceof OutOfMemoryError) {
+                return new OverlayFailure(OverlayFailure.Code.MEMORY);
+            }
+            if (t instanceof com.dylibso.chicory.runtime.ChicoryInterruptedException) {
+                return new OverlayFailure(OverlayFailure.Code.TIMEOUT);
+            }
+            if (t.getCause() == t) {
+                break;
+            }
         }
         return new OverlayFailure(OverlayFailure.Code.TRAP);
     }
@@ -265,8 +325,8 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort {
     private OverlayResult run(Loaded overlay, OverlayLimits limits, byte[] input) {
         Deposits deposits = new Deposits(limits);
         HostFunction put = new HostFunction(HOST_MODULE, PUT, PUT_TYPE, (instance, args) -> {
-            int rc = deposits.accept(instance.memory(), (int) args[0], (int) args[1], (int) args[2], (int) args[3]);
-            return new long[] {rc};
+            deposits.accept(instance.memory(), (int) args[0], (int) args[1], (int) args[2], (int) args[3]);
+            return new long[] {0};
         });
         Instance instance = Instance.builder(overlay.module())
                 .withImportValues(ImportValues.builder().addFunction(put).build())
@@ -283,9 +343,6 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort {
             throw new OverlayFailure(OverlayFailure.Code.RESULT_INVALID);
         }
         byte[] result = instance.memory().readBytes((int) address, (int) length);
-        if (deposits.refused()) {
-            throw new OverlayFailure(OverlayFailure.Code.DEPOSIT_REFUSED);
-        }
         return new OverlayResult(result, deposits.collected());
     }
 
@@ -295,38 +352,36 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort {
         private final List<OverlayDeposit> items = new ArrayList<>();
         private final Set<String> names = new HashSet<>();
         private long bytes;
-        private boolean refused;
 
         Deposits(OverlayLimits limits) {
             this.limits = limits;
         }
 
-        int accept(com.dylibso.chicory.runtime.Memory memory, int namePtr, int nameLen, int dataPtr, int dataLen) {
+        /** Accepte le dépôt ou abandonne l'appel entier : un invité qui ignore un refus ne continue pas à calculer pour rien. */
+        void accept(com.dylibso.chicory.runtime.Memory memory, int namePtr, int nameLen, int dataPtr, int dataLen) {
             long memoryBytes = (long) memory.pages() * 65_536L;
             long nameEnd = (namePtr & 0xFFFFFFFFL) + (nameLen & 0xFFFFFFFFL);
             long dataEnd = (dataPtr & 0xFFFFFFFFL) + (dataLen & 0xFFFFFFFFL);
             long dataSize = dataLen & 0xFFFFFFFFL;
-            if (refused
-                    || (nameLen & 0xFFFFFFFFL) > OverlayNames.MAX_LENGTH * 4L
+            if ((nameLen & 0xFFFFFFFFL) > OverlayNames.MAX_LENGTH * 4L
                     || nameEnd > memoryBytes
                     || dataEnd > memoryBytes
                     || items.size() >= limits.maxDeposits()
                     || bytes + dataSize > limits.maxDepositBytes()) {
-                refused = true;
-                return 1;
+                throw new OverlayFailure(OverlayFailure.Code.DEPOSIT_REFUSED);
             }
-            String name = new String(memory.readBytes(namePtr, nameLen), StandardCharsets.UTF_8);
-            if (!OverlayNames.isSafeDepositName(name) || !names.add(name)) {
-                refused = true;
-                return 1;
+            // décodage strict : un nom en UTF-8 invalide est refusé, pas « réparé » par des U+FFFD
+            String name;
+            try {
+                name = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(memory.readBytes(namePtr, nameLen))).toString();
+            } catch (java.nio.charset.CharacterCodingException e) {
+                throw new OverlayFailure(OverlayFailure.Code.DEPOSIT_REFUSED);
+            }
+            if (!OverlayNames.isSafeDepositName(name) || !names.add(OverlayNames.collisionKey(name))) {
+                throw new OverlayFailure(OverlayFailure.Code.DEPOSIT_REFUSED);
             }
             items.add(new OverlayDeposit(name, memory.readBytes(dataPtr, dataLen)));
             bytes += dataSize;
-            return 0;
-        }
-
-        boolean refused() {
-            return refused;
         }
 
         List<OverlayDeposit> collected() {

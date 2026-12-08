@@ -76,6 +76,16 @@ class ArchitectureRulesTest {
             .should().dependOnClassesThat().resideInAPackage("com.dylibso..");
 
     /**
+     * TODO §163 (D-OVERLAY-TRUST) : seul le vérificateur de paquets construit un {@code VerifiedOverlay}, seul type que le runtime
+     * accepte de charger. Un autre constructeur contournerait la vérification de la signature.
+     */
+    @ArchTest
+    static final ArchRule only_the_package_verifier_builds_verified_overlays = noClasses()
+            .that().doNotHaveFullyQualifiedName("be.myrmacta.infrastructure.overlay.OverlayPackageVerifier")
+            .should().callConstructor(be.myrmacta.infrastructure.overlay.VerifiedOverlay.class,
+                    be.myrmacta.domain.overlay.model.OverlayManifest.class, byte[].class);
+
+    /**
      * TODO §75 (LC2) : le moteur d'expressions ne touche ni Flowable ni aucun évaluateur UEL — une expression métier n'est
      * jamais interprétée (ni concaténée) en JUEL ; la passerelle ne lit que la variable que le delegate a posée.
      */

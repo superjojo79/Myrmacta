@@ -26,7 +26,7 @@ class OverlayDirectoryLoaderTest {
 
     private OverlayDirectoryLoader loader(ChicoryOverlayRuntime rt) {
         OverlayPackageVerifier v = new OverlayPackageVerifier(Map.of("acme", acme.getPublic()), Set.of(), Set.of(), OverlayLimits.DEFAULTS, 1024 * 1024);
-        return new OverlayDirectoryLoader(v, rt, 1024 * 1024);
+        return new OverlayDirectoryLoader(v, rt::load, 1024 * 1024);
     }
 
     private void install(Path root, String dir, String id, KeyPair signer) throws IOException {
@@ -74,13 +74,67 @@ class OverlayDirectoryLoaderTest {
     @Test
     void doesNotFollowSymbolicLinks(@TempDir Path root, @TempDir Path outside) throws IOException {
         install(outside, "probe", "probe", acme);
-        try {
-            Files.createSymbolicLink(root.resolve("probe"), outside.resolve("probe"));
-        } catch (UnsupportedOperationException | IOException e) {
-            return; // système de fichiers sans liens symboliques : rien à vérifier
-        }
+        createLinkOrSkip(root.resolve("probe"), outside.resolve("probe"));
         Report report = loader(new ChicoryOverlayRuntime(1)).loadAll(root);
         assertThat(report.loaded()).isEmpty();
+    }
+
+    @Test
+    void doesNotFollowALinkedPackageFile(@TempDir Path root, @TempDir Path outside) throws IOException {
+        install(root, "probe", "probe", acme);
+        Files.write(outside.resolve("real.wasm"), wasm);
+        Files.delete(root.resolve("probe/overlay.wasm"));
+        createLinkOrSkip(root.resolve("probe/overlay.wasm"), outside.resolve("real.wasm"));
+        assertThat(loader(new ChicoryOverlayRuntime(1)).loadAll(root).rejected()).containsEntry("probe", "FILE_MISSING");
+    }
+
+    @Test
+    void followsALinkedRootBecauseConfigurationMountsAreLinks(@TempDir Path real, @TempDir Path parent) throws IOException {
+        install(real, "probe", "probe", acme);
+        Path link = parent.resolve("overlays");
+        createLinkOrSkip(link, real);
+        assertThat(loader(new ChicoryOverlayRuntime(1)).loadAll(link).loaded()).containsExactly("probe");
+    }
+
+    private static void createLinkOrSkip(Path link, Path target) {
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (UnsupportedOperationException | IOException e) {
+            org.junit.jupiter.api.Assumptions.abort("système de fichiers sans liens symboliques");
+        }
+    }
+
+    @Test
+    void boundsEachFileAtNAndNPlusOne(@TempDir Path root) throws IOException {
+        install(root, "probe", "probe", acme);
+        Files.write(root.resolve("probe/overlay.sig"), new byte[65]);
+        assertThat(loader(new ChicoryOverlayRuntime(1)).loadAll(root).rejected()).containsEntry("probe", "FILE_TOO_LARGE");
+        Files.write(root.resolve("probe/overlay.sig"), new byte[64]);
+        assertThat(loader(new ChicoryOverlayRuntime(1)).loadAll(root).rejected()).containsEntry("probe", "SIGNATURE_INVALID");
+        install(root, "probe", "probe", acme);
+        Files.write(root.resolve("probe/overlay.wasm"), new byte[1024 * 1024]);
+        assertThat(loader(new ChicoryOverlayRuntime(1)).loadAll(root).rejected().get("probe")).isNotEqualTo("FILE_TOO_LARGE");
+    }
+
+    @Test
+    void anUnexpectedFailureWhileInstallingRejectsOnlyThatPackage(@TempDir Path root) throws IOException {
+        install(root, "probe", "probe", acme);
+        install(root, "second", "second", acme);
+        OverlayPackageVerifier v = new OverlayPackageVerifier(Map.of("acme", acme.getPublic()), Set.of(), Set.of(), OverlayLimits.DEFAULTS, 1024 * 1024);
+        java.util.List<String> installed = new java.util.ArrayList<>();
+        Report report = new OverlayDirectoryLoader(v, o -> {
+            if (o.manifest().id().equals("probe")) {
+                throw new ArrayIndexOutOfBoundsException();
+            }
+            installed.add(o.manifest().id());
+        }, 1024 * 1024).loadAll(root);
+        assertThat(report.rejected()).containsEntry("probe", "LOAD_FAILED");
+        assertThat(report.loaded()).containsExactly("second");
+        assertThat(installed).containsExactly("second");
+        Report stack = new OverlayDirectoryLoader(v, o -> {
+            throw new StackOverflowError();
+        }, 1024 * 1024).loadAll(root);
+        assertThat(stack.rejected()).containsEntry("probe", "LOAD_FAILED").containsEntry("second", "LOAD_FAILED");
     }
 
     @Test
@@ -98,6 +152,7 @@ class OverlayDirectoryLoaderTest {
     @Test
     void neverWritesControlCharactersOrLongNamesToTheLog() {
         assertThat(OverlayDirectoryLoader.safeForLog("a\nFORGED line\r\t")).isEqualTo("a?FORGED line??");
+        assertThat(OverlayDirectoryLoader.safeForLog("a\u0085b\u2028c\u2029d")).isEqualTo("a?b?c?d");
         assertThat(OverlayDirectoryLoader.safeForLog("x".repeat(80))).hasSize(80);
         assertThat(OverlayDirectoryLoader.safeForLog("x".repeat(81))).hasSize(81).endsWith("…");
     }

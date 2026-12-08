@@ -8,14 +8,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * TODO §163 (D-OVERLAY-PACKAGE) — installe au démarrage les overlays d'un répertoire d'administration :
  * {@code <répertoire>/<id>/overlay.json}, {@code overlay.wasm}, {@code overlay.sig}. Le nom du dossier doit être
- * l'identifiant du manifeste. Les liens symboliques ne sont pas suivis, la taille d'un fichier est contrôlée avant sa
- * lecture, et un paquet refusé ne bloque ni les autres ni le démarrage (il est journalisé par son nom de dossier et son
+ * l'identifiant du manifeste. La racine peut être un lien (montage de configuration), mais ni les dossiers ni les fichiers
+ * d'un paquet ; la lecture d'un fichier est bornée, et un paquet refusé ne bloque ni les autres ni le démarrage (il est journalisé par son nom de dossier et son
  * code, jamais par son contenu). Un overlay non chargé fait échouer à l'import les flavors qui en dépendent.
  */
 public final class OverlayDirectoryLoader {
@@ -26,19 +27,21 @@ public final class OverlayDirectoryLoader {
     public record Report(List<String> loaded, Map<String, String> rejected) {}
 
     private final OverlayPackageVerifier verifier;
-    private final ChicoryOverlayRuntime runtime;
+    private final Consumer<VerifiedOverlay> installer;
     private final int maxModuleBytes;
 
-    public OverlayDirectoryLoader(OverlayPackageVerifier verifier, ChicoryOverlayRuntime runtime, int maxModuleBytes) {
+    /** @param installer reçoit chaque paquet vérifié ; typiquement {@code ChicoryOverlayRuntime::load} */
+    public OverlayDirectoryLoader(OverlayPackageVerifier verifier, Consumer<VerifiedOverlay> installer, int maxModuleBytes) {
         this.verifier = verifier;
-        this.runtime = runtime;
+        this.installer = installer;
         this.maxModuleBytes = maxModuleBytes;
     }
 
     public Report loadAll(Path root) {
         List<String> loaded = new ArrayList<>();
         Map<String, String> rejected = new TreeMap<>();
-        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
+        // La racine peut être un lien (montage Kubernetes) : on la suit ; les dossiers et fichiers de paquet, non.
+        if (!Files.isDirectory(root)) {
             return new Report(loaded, rejected);
         }
         List<Path> entries;
@@ -62,7 +65,7 @@ public final class OverlayDirectoryLoader {
                 if (!verified.manifest().id().equals(name)) {
                     throw new Failure("DIRECTORY_NAME_MISMATCH");
                 }
-                runtime.load(verified);
+                installer.accept(verified);
                 loaded.add(name);
             } catch (Failure f) {
                 reject(rejected, name, f.code);
@@ -70,6 +73,9 @@ public final class OverlayDirectoryLoader {
                 reject(rejected, name, r.code().name());
             } catch (ChicoryOverlayRuntime.ModuleRejection r) {
                 reject(rejected, name, r.code().name());
+            } catch (RuntimeException | StackOverflowError e) {
+                // Aucun paquet, même signé, ne doit pouvoir faire échouer le démarrage de l'instance.
+                reject(rejected, name, "LOAD_FAILED");
             }
         }
         return new Report(loaded, rejected);
@@ -82,7 +88,7 @@ public final class OverlayDirectoryLoader {
 
     /** Un nom de dossier vient du système de fichiers : ses caractères de contrôle ne doivent pas fabriquer de fausses lignes de journal. */
     static String safeForLog(String name) {
-        String cleaned = name.replaceAll("\\p{Cntrl}", "?");
+        String cleaned = name.replaceAll("[\\p{C}\\p{Zl}\\p{Zp}]", "?");
         return cleaned.length() > 80 ? cleaned.substring(0, 80) + "…" : cleaned;
     }
 
@@ -91,10 +97,14 @@ public final class OverlayDirectoryLoader {
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
                 throw new Failure("FILE_MISSING");
             }
-            if (Files.size(file) > maxBytes) {
-                throw new Failure("FILE_TOO_LARGE");
+            // lecture bornée : un fichier qui grossit entre un contrôle de taille et la lecture ne peut pas dépasser la borne
+            try (var in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                byte[] data = in.readNBytes(maxBytes + 1);
+                if (data.length > maxBytes) {
+                    throw new Failure("FILE_TOO_LARGE");
+                }
+                return data;
             }
-            return Files.readAllBytes(file);
         } catch (IOException e) {
             throw new Failure("FILE_UNREADABLE");
         }

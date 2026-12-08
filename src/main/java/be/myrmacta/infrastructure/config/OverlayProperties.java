@@ -44,8 +44,15 @@ public record OverlayProperties(
     public OverlayProperties {
         directory = directory == null ? "" : directory.strip();
         trustedKeys = trustedKeys == null ? List.of() : List.copyOf(trustedKeys);
-        revokedKeys = revokedKeys == null ? List.of() : List.copyOf(revokedKeys);
-        revokedHashes = revokedHashes == null ? List.of() : List.copyOf(revokedHashes);
+        revokedKeys = revokedKeys == null ? List.of() : revokedKeys.stream().map(k -> k == null ? "" : k.strip()).toList();
+        if (revokedKeys.stream().anyMatch(String::isEmpty)) {
+            throw new IllegalArgumentException("app.overlays.revoked-keys: identifiers must not be blank");
+        }
+        // Une empreinte révoquée mal écrite ne révoquerait rien, en silence : on normalise (minuscules) et on refuse le reste.
+        revokedHashes = revokedHashes == null ? List.of() : revokedHashes.stream().map(h -> h == null ? "" : h.strip().toLowerCase(java.util.Locale.ROOT)).toList();
+        if (revokedHashes.stream().anyMatch(h -> !h.matches("[0-9a-f]{64}"))) {
+            throw new IllegalArgumentException("app.overlays.revoked-hashes: each entry must be a SHA-256 in 64 hexadecimal characters");
+        }
         if (maxConcurrent < 1 || maxConcurrent > 64) {
             throw new IllegalArgumentException("app.overlays.max-concurrent must be between 1 and 64");
         }

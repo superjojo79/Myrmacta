@@ -17,7 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * TODO §163 (D-OVERLAY-TRUST) — vérifie un paquet d'overlay avant tout chargement : tailles bornées, signature Ed25519 d'une
- * clé du magasin de confiance de l'instance (clé non révoquée), manifeste strict (champs connus, sans doublon), signataire
+ * clé du magasin de confiance de l'instance (clé non révoquée ; la signature couvre un préfixe de domaine puis le manifeste), manifeste strict (champs connus, sans doublon), signataire
  * du manifeste égal à la clé qui a signé, empreinte du module égale à celle du manifeste et non révoquée, plafonds sous
  * le plafond de l'opérateur. La signature dit qui assume le code ; elle ne le confine pas (le confinement est le rôle du runtime).
  *
@@ -29,6 +29,8 @@ public final class OverlayPackageVerifier {
     public static final int MAX_MANIFEST_BYTES = 16 * 1024;
 
     private static final int SIGNATURE_BYTES = 64;
+    /** Séparation de domaine : la signature d'un manifeste ne peut pas être celle d'un autre message signé par la même clé. */
+    private static final byte[] DOMAIN = "myrmacta-overlay-v1\0".getBytes(StandardCharsets.UTF_8);
     private static final Set<String> MANIFEST_FIELDS =
             Set.of("id", "version", "apiVersion", "signer", "wasmSha256", "description", "limits");
     private static final Set<String> LIMIT_FIELDS =
@@ -43,7 +45,13 @@ public final class OverlayPackageVerifier {
 
     public OverlayPackageVerifier(
             Map<String, PublicKey> trustedKeys, Set<String> revokedKeys, Set<String> revokedHashes, OverlayLimits ceiling, int maxModuleBytes) {
-        this.trustedKeys = Map.copyOf(trustedKeys);
+        Set<java.nio.ByteBuffer> seen = new java.util.HashSet<>();
+        for (PublicKey key : trustedKeys.values()) {
+            if (!seen.add(java.nio.ByteBuffer.wrap(key.getEncoded()))) {
+                throw new IllegalArgumentException("the same public key is registered under two identifiers");
+            }
+        }
+        this.trustedKeys = new java.util.TreeMap<>(trustedKeys);
         this.revokedKeys = Set.copyOf(revokedKeys);
         this.revokedHashes = Set.copyOf(revokedHashes);
         this.ceiling = ceiling;
@@ -85,9 +93,6 @@ public final class OverlayPackageVerifier {
             throw new Rejection(Rejection.Code.MANIFEST_INVALID);
         }
         String signingKey = findSigningKey(pkg);
-        if (revokedKeys.contains(signingKey)) {
-            throw new Rejection(Rejection.Code.KEY_REVOKED);
-        }
         OverlayManifest manifest = parse(pkg.manifest());
         if (!manifest.signer().equals(signingKey)) {
             throw new Rejection(Rejection.Code.SIGNER_MISMATCH);
@@ -109,18 +114,31 @@ public final class OverlayPackageVerifier {
             throw new Rejection(Rejection.Code.SIGNATURE_INVALID);
         }
         for (Map.Entry<String, PublicKey> key : trustedKeys.entrySet()) {
-            if (verifies(key.getValue(), pkg.manifest(), pkg.signature())) {
+            if (!revokedKeys.contains(key.getKey()) && verifies(key.getValue(), pkg.manifest(), pkg.signature())) {
                 return key.getKey();
+            }
+        }
+        // Une clé révoquée n'installe rien, mais on dit pourquoi : la signature est valide, c'est la confiance qui est retirée.
+        for (Map.Entry<String, PublicKey> key : trustedKeys.entrySet()) {
+            if (revokedKeys.contains(key.getKey()) && verifies(key.getValue(), pkg.manifest(), pkg.signature())) {
+                throw new Rejection(Rejection.Code.KEY_REVOKED);
             }
         }
         throw new Rejection(Rejection.Code.SIGNATURE_INVALID);
     }
 
-    private static boolean verifies(PublicKey key, byte[] message, byte[] signature) {
+    /** Octets réellement signés : préfixe de domaine puis manifeste. Les outils de signature doivent signer exactement ceci. */
+    public static byte[] signedMessage(byte[] manifest) {
+        byte[] message = java.util.Arrays.copyOf(DOMAIN, DOMAIN.length + manifest.length);
+        System.arraycopy(manifest, 0, message, DOMAIN.length, manifest.length);
+        return message;
+    }
+
+    private static boolean verifies(PublicKey key, byte[] manifest, byte[] signature) {
         try {
             Signature s = Signature.getInstance("Ed25519");
             s.initVerify(key);
-            s.update(message);
+            s.update(signedMessage(manifest));
             return s.verify(signature);
         } catch (GeneralSecurityException e) {
             return false;

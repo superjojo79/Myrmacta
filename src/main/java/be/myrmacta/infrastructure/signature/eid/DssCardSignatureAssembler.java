@@ -1,5 +1,6 @@
 package be.myrmacta.infrastructure.signature.eid;
 
+import be.myrmacta.domain.signature.model.SignatureAnchorReadTimeoutException;
 import be.myrmacta.domain.signature.port.out.SignaturePort.CardSignatureDigest;
 import be.myrmacta.domain.signature.port.out.SignaturePort.CardSignatureInput;
 import be.myrmacta.infrastructure.signature.SignatureAnchors;
@@ -44,8 +45,6 @@ import java.util.Objects;
 import java.util.TimeZone;
 import org.apache.fontbox.ttf.TTFParser;
 import org.apache.fontbox.ttf.TrueTypeFont;
-import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.io.MemoryUsageSetting;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -93,7 +92,6 @@ public final class DssCardSignatureAssembler implements CardSignatureAssembler {
     private static final String SIGNATURE_SUFFIX = " (Signature)";
     private static final ZoneId DISPLAY_ZONE = ZoneId.of("Europe/Brussels");
     private static final DateTimeFormatter DISPLAY_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", Locale.ROOT);
-    private static final long MAX_PARSE_MEMORY_BYTES = 64L * 1024 * 1024;
     private static final double EPSILON = 0.01;
 
     private final TrustedChainGate authorities;
@@ -169,26 +167,32 @@ public final class DssCardSignatureAssembler implements CardSignatureAssembler {
         parameters.setSigningTimeZone(TimeZone.getTimeZone("UTC"));
         Instant signingTime = input.signingTime().truncatedTo(ChronoUnit.SECONDS);
         parameters.bLevel().setSigningDate(Date.from(signingTime));
-        SignatureAnchors.Located located = SignatureAnchors.find(input.baseDocument(), input.signerRank());
-        String fallback = located.fallbackReason();
-        if (located.box() != null) {
-            fallback = unusableFrame(input.baseDocument(), located.box());
-            if (fallback == null) {
-                parameters.setImageParameters(appearance(located.box(), input.certificate(), signingTime));
+        SignatureAnchors.Located located = new SignatureAnchors.Located(null, "absent");
+        try (PDDocument document = SignatureAnchors.open(input.baseDocument())) {
+            located = SignatureAnchors.find(document, input.signerRank());
+            if (located.box() != null) {
+                String frame = unusableFrame(document, located.box());
+                located = new SignatureAnchors.Located(frame == null ? located.box() : null, frame);
             }
+        } catch (SignatureAnchorReadTimeoutException timeout) {
+            throw timeout;
+        } catch (IOException unreadable) {
+            located = new SignatureAnchors.Located(null, "absent");
         }
-        return new Prepared(new InMemoryDocument(input.baseDocument()), parameters, algorithm, fallback);
+        if (located.box() != null) {
+            parameters.setImageParameters(appearance(located.box(), input.certificate(), signingTime));
+        }
+        return new Prepared(new InMemoryDocument(input.baseDocument()), parameters, algorithm, located.fallbackReason());
     }
 
     /**
      * Catégorie de repli si le cadre ne peut pas recevoir l'apparence, sinon {@code null}. DSS lève une exception
      * (hors de la page, sur une annotation existante) et le vérificateur refuse après le PIN une zone non vierge :
      * on les écarte avant, de façon déterministe, pour garder la signature invisible plutôt qu'échouer.
-     * Catégories : {@code outside page}, {@code overlap}, {@code not blank}, {@code unreadable}.
+     * Catégories : {@code outside page}, {@code overlap}, {@code not blank}, {@code too large}, {@code unreadable}.
      */
-    private static String unusableFrame(byte[] pdf, AnchorBox anchor) {
-        try (PDDocument document = Loader.loadPDF(new RandomAccessReadBuffer(pdf), "", null, null,
-                MemoryUsageSetting.setupMainMemoryOnly(MAX_PARSE_MEMORY_BYTES).streamCache)) {
+    private static String unusableFrame(PDDocument document, AnchorBox anchor) {
+        try {
             PDPage page = document.getPage(anchor.pageIndex());
             PDRectangle media = page.getMediaBox();
             double left = media.getLowerLeftX() + anchor.originX();
@@ -216,6 +220,8 @@ public final class DssCardSignatureAssembler implements CardSignatureAssembler {
             }
             return BlankZone.isBlank(document, anchor.pageIndex(), new double[] {left, bottom, right, top})
                     ? null : "not blank";
+        } catch (BlankZone.TooLarge tooLarge) {
+            return "too large";
         } catch (IOException | RuntimeException unreadable) {
             return "unreadable";
         }

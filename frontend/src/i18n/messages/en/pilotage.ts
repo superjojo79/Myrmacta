@@ -159,6 +159,7 @@ const pilotage: typeof fr = {
         REVOCATION_UNAVAILABLE: 'We could not check that your card is still valid. Try again in a few minutes.',
         DUPLICATE_SIGNER: 'This card has already been used to sign this document. Each signer must use their own card.',
         SIGNING_SESSION_EXPIRED: 'The preparation of the signature has expired. Click “Sign with my eID card” to start again.',
+        SIGNATURE_ANCHOR_READ_TIMEOUT: 'Reading the document took too long. Click “Sign with my eID card” to start again.',
         unknown: 'The signed document was refused. Download it again from this page, sign it without changing anything, then send it.',
       },
     },

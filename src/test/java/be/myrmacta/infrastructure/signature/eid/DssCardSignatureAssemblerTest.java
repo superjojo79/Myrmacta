@@ -477,6 +477,51 @@ class DssCardSignatureAssemblerTest {
     }
 
     @Test
+    @DisplayName("Repère et cadre : une seule lecture du PDF, à la préparation comme à l'assemblage")
+    void anchorAndFrameShareOneDocumentRead() throws Exception {
+        Signer signer = pki.qualifiedSigner(KeyType.RSA_2048);
+        byte[] document = EidTestPdfs.basePdfWithAnchors(1, 0, new Anchor(0, 1, 100, 300));
+        CardSignatureInput given = input(document, signer, List.of(), SIGNING_TIME);
+
+        SignatureAnchors.documentReads = 0;
+        CardSignatureDigest digest = assembler().prepare(given);
+        assertThat(SignatureAnchors.documentReads).isEqualTo(1);
+
+        SignatureAnchors.documentReads = 0;
+        assembler().assemble(given, cardSign(signer, digest, false));
+        assertThat(SignatureAnchors.documentReads).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("MediaBox maximale : signature visible sur l'ancre blanche, acceptée par le contrôle de zone vide")
+    void maximumMediaBoxKeepsAVisibleSignatureOnABlankAnchor() throws Exception {
+        Signer signer = pki.qualifiedSigner(KeyType.RSA_2048);
+        byte[] document = EidTestPdfs.withBoxes(EidTestPdfs.basePdfWithAnchors(1, 0, new Anchor(0, 1, 100, 400)),
+                new PDRectangle(14_400, 14_400), new PDRectangle(14_400, 14_400));
+
+        byte[] result = signWithCard(document, signer, List.of(), false, 1);
+
+        List<float[]> widgets = visibleWidgets(result);
+        assertThat(widgets).hasSize(1);
+        assertLiteralRect(widgets.get(0), 100f, 400f);
+        try (PDDocument before = Loader.loadPDF(document); PDDocument after = Loader.loadPDF(result)) {
+            assertThat(FinalGraphWalk.refusal(before, after, result.length)).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("Zone visible plus grande que le plafond : le vérificateur refuse sans rendre cette zone")
+    void aSignatureZoneOverThePixelBudgetIsRefused() {
+        Signer signer = pki.qualifiedSigner(KeyType.RSA_2048);
+        byte[] document = EidTestPdfs.withBoxes(EidTestPdfs.basePdf(),
+                new PDRectangle(14_400, 14_400), new PDRectangle(14_400, 14_400));
+        byte[] signed = EidTestPdfs.sign(document, signer,
+                EidTestPdfs.SignOptions.defaults().visibleAt(10, 10, 3_001, 3_000));
+
+        assertThat(verify(document, signed, Set.of()).rejection()).isEqualTo(SignedUploadRejection.CONTENT_MODIFIED);
+    }
+
+    @Test
     @DisplayName("MediaBox et CropBox décalées sur les deux axes : rectangle aux coordonnées littérales, accepté")
     void offsetMediaAndCropBoxes() throws Exception {
         Signer signer = pki.qualifiedSigner(KeyType.RSA_2048);

@@ -337,6 +337,14 @@ test('E2E-SIG-22 external signer sees why the server refused the card signature 
   await page.getByRole('button', { name: 'Signer avec ma carte eID' }).click()
   await expect(page.getByRole('alert')).toContainText('préparation de la signature a expiré')
   expect(calls).toEqual(['prepare', 'complete'])
+
+  await page.unroute('**/api/portal/signature**')
+  await mockSignatureApi(page, {
+    context: CARD_CONTEXT,
+    complete: { status: 422, contentType: 'application/problem+json', body: { status: 422, code: 'SIGNATURE_ANCHOR_READ_TIMEOUT' } },
+  })
+  await page.getByRole('button', { name: 'Signer avec ma carte eID' }).click()
+  await expect(page.getByRole('alert')).toContainText('lecture du document a pris trop de temps')
 })
 
 test('E2E-SIG-23 a card error from the bridge is explained without calling the server again', async ({ page }) => {

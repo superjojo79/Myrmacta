@@ -478,6 +478,10 @@ describe('MySignaturesView, signature dans la page (lot 3b)', () => {
     await clickSign(wrapper)
     expect(wrapper.get('[data-testid="signature-error"]').text()).toContain('préparation de la signature a expiré')
 
+    vi.mocked(api.completeMyCardSignature).mockRejectedValueOnce(rejection('SIGNATURE_ANCHOR_READ_TIMEOUT'))
+    await clickSign(wrapper)
+    expect(wrapper.get('[data-testid="signature-error"]').text()).toContain('lecture du document a pris trop de temps')
+
     vi.mocked(api.completeMyCardSignature).mockRejectedValueOnce(rejection('CERTIFICATE_NOT_QUALIFIED'))
     await clickSign(wrapper)
     expect(wrapper.get('[data-testid="signature-error"]').text()).toContain('pas valable')

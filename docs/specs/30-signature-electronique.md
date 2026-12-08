@@ -258,9 +258,14 @@ propre à Myrmacta sur le poste du signataire. Le transport est tracé au §138 
   85 × 37 points : « Signé avec la carte eID », nom lu dans le certificat, date en heure de Bruxelles, police Liberation
   Sans incluse, jamais le numéro national. Le coin haut gauche du cadre est celui du texte de l'ancre (comme Yousign) ;
   la zone doit être vide dans le document remis (ancre en blanc). Ancre absente, page tournée, cadre hors de la
-  MediaBox, cadre qui touche une annotation (dont le cadre d'un signataire précédent) ou zone non vide (critère
-  `BlankZone`, partagé avec la vérification) : signature invisible, avertissement journalisé à la préparation avec le
-  rang et le motif. Lecture de l'ancre au-delà de 20 s : échec plutôt qu'un repli, qui changerait les octets signés. L'apparence est une fonction pure
+  MediaBox, cadre qui touche une annotation (dont le cadre d'un signataire précédent), zone non vide ou zone trop
+  grande pour être rendue (critère `BlankZone`, partagé avec la vérification, TODO §164) : signature invisible,
+  avertissement journalisé à la préparation avec le rang et le motif. Le repère et ce contrôle de cadre lisent le PDF
+  une seule fois. Le rendu est à l'échelle 1 ; une page dont l'image tient dans 9 millions de pixels est rendue
+  entière, sinon seule la zone du cadre l'est. Au-delà de ce plafond pour la zone elle-même, refus sans allouer
+  l'image (signature invisible à la préparation, document refusé à la vérification). Lecture de l'ancre au-delà de
+  20 s : échec plutôt qu'un repli, qui changerait les octets signés — 422, `SIGNATURE_ANCHOR_READ_TIMEOUT`, à la
+  préparation comme à l'assemblage. L'apparence est une fonction pure
   du document, du certificat, de l'heure et du rang, donc `prepare` et `assemble` restent déterministes. Plusieurs
   signataires : chacun à son ancre, par mises à jour incrémentales successives.
 - **Deux fenêtres Web eID.** Avec Web eID, la page appelle `get-signing-certificate` (le logiciel natif fait choisir le
@@ -293,7 +298,8 @@ propre à Myrmacta sur le poste du signataire. Le transport est tracé au §138 
   n'est pas vérifiée. Le PIN n'est jamais envoyé au serveur ni conservé (D-EID-PIN). Le numéro de registre national
   n'est ni extrait ni conservé à part (D-EID-NRN). Le clic « Signer » est refusé : 409, `SIGNED_UPLOAD_REQUIRED`.
   Une préparation datée de plus de quinze minutes, ou dans le futur au-delà d'une minute de décalage, est refusée :
-  422, `SIGNING_SESSION_EXPIRED`.
+  422, `SIGNING_SESSION_EXPIRED`. Une lecture du repère au-delà de 20 s est refusée : 422,
+  `SIGNATURE_ANCHOR_READ_TIMEOUT`.
 - **Routes.** Portail : `GET /api/portal/signature` (champs `signedUpload`, `cardBridges`),
   `GET /api/portal/signature/document`, `POST /api/portal/signature/signed-document`,
   `POST /api/portal/signature/card-signature/prepare` et `…/complete`. « Mes signatures » : `GET /api/signatures/mine`
@@ -312,7 +318,8 @@ propre à Myrmacta sur le poste du signataire. Le transport est tracé au §138 
   une adresse non vérifiée. Avec un pont détecté, la page signe sans quitter Myrmacta ; sans pont, elle ne propose le
   téléversement que si l'exploitant l'a activé.
 - **Tests de référence.** `CardSignatureUploadDisabledRealApiTest`, `CardSignatureUploadEnabledRealApiTest`,
-  `CardSignatureUseCaseImplTest`, `DssCardSignatureAssemblerTest`, `SignatureAnchorsTest`, `DssSignedPdfVerifierTest`,
+  `CardSignatureUseCaseImplTest`, `CardSignatureAnchorTimeoutTest`, `DssCardSignatureAssemblerTest`, `BlankZoneTest`,
+  `SignatureAnchorsTest`, `DssSignedPdfVerifierTest`,
   `DssSignedPdfVerifierReviewTest`, `DssSignedPdfVerifierCounterReviewTest`, `EidSignatureAdapterTest`,
   `EidTrustAnchorsTest`, `PinnedRevocationTransportTest`, `DssDocumentTimestamperTest`, `MySignaturesEidApiTest`,
   `SignaturePortalEidApiTest`, `SignaturePropertiesTest`.

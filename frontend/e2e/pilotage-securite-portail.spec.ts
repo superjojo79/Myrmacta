@@ -643,6 +643,21 @@ test('E2E-SIG-22b internal signer sees why the server refused the card signature
   await expect(page.getByTestId('signatures-active')).toContainText('Contrat')
 })
 
+test('E2E-SIG-22c internal signer is told to retry when reading the document took too long', async ({ page }) => {
+  await mockSession(page)
+  await installWebEid(page)
+  await mockCardSignatures(page, {
+    bridges: ['web-eid'],
+    complete: { status: 422, body: { status: 422, code: 'SIGNATURE_ANCHOR_READ_TIMEOUT' } },
+  })
+  await openApp(page)
+  await page.getByRole('link', { name: 'Mes signatures' }).click()
+
+  await page.getByRole('button', { name: 'Signer avec ma carte eID' }).click()
+  await expect(page.getByTestId('signature-error')).toContainText('lecture du document a pris trop de temps')
+  await expect(page.getByRole('button', { name: 'Signer avec ma carte eID' })).toBeEnabled()
+})
+
 test('E2E-SIG-24b internal signer picks the second reader with the keyboard and types the PIN for that certificate', async ({ page }) => {
   const PIN = '112233'
   await mockSession(page)

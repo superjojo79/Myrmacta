@@ -120,6 +120,8 @@ export default {
         REVOCATION_UNAVAILABLE: 'Nous n’avons pas pu vérifier que votre carte est toujours valable. Réessayez dans quelques minutes.',
         DUPLICATE_SIGNER: 'Cette carte a déjà servi à signer ce document. Chaque signataire doit utiliser sa propre carte.',
         SIGNING_SESSION_EXPIRED: 'La préparation de la signature a expiré. Cliquez sur « Signer avec ma carte eID » pour recommencer.',
+        SIGNATURE_ANCHOR_READ_TIMEOUT: 'La lecture du document a pris trop de temps. Cliquez sur « Signer avec ma carte eID » pour recommencer.',
+        SIGNATURE_PAGE_TOO_LARGE: 'Ce document a une page ou une image trop grande pour être signé ici. Contactez la personne qui vous l’a envoyé.',
         unknown: 'Le document signé a été refusé. Téléchargez-le de nouveau sur cette page, signez-le sans rien modifier, puis envoyez-le.',
       },
     },

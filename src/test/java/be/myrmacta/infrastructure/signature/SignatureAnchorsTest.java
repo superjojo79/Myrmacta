@@ -3,6 +3,7 @@ package be.myrmacta.infrastructure.signature;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
+import be.myrmacta.domain.signature.model.SignatureAnchorReadTimeoutException;
 import be.myrmacta.infrastructure.signature.SignatureAnchors.AnchorBox;
 import be.myrmacta.infrastructure.signature.eid.EidTestPdfs;
 import be.myrmacta.infrastructure.signature.eid.EidTestPdfs.Anchor;
@@ -67,12 +68,15 @@ class SignatureAnchorsTest {
     }
 
     @Test
-    @DisplayName("Délai de lecture dépassé : échec (IllegalStateException), jamais « repère absent »")
+    @DisplayName("Délai de lecture dépassé : échec dédié, jamais « repère absent »")
     void timeoutFailsClosed() {
         byte[] pdf = EidTestPdfs.basePdfWithAnchors(1, 0, new Anchor(0, 1, 100, 300));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> SignatureAnchors.locate(pdf, 1, java.time.Duration.ofNanos(-1)))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(SignatureAnchorReadTimeoutException.class)
+                .hasMessage("signature anchor read exceeded its time budget")
+                .hasCauseInstanceOf(java.io.IOException.class);
+        assertThat(SignatureAnchorReadTimeoutException.CODE).isEqualTo("SIGNATURE_ANCHOR_READ_TIMEOUT");
     }
 
     @Test

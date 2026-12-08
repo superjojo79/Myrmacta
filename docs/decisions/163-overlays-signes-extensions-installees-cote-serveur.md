@@ -47,11 +47,32 @@ cohérente est de ne pas le lancer ; l'issue #200 n'en cite aucun.
 5. *`requires.overlays` dans la flavor est cohérent* avec « la flavor reste de la donnée » et peut précéder l'overlay : l'import
    vérifierait une dépendance déclarée, avec le même mécanisme que `requires` pour les connecteurs.
 
+**Cas d'usage de démonstration (validé par l'auteur le 2026-12-08) : lot de ZIP non fiables.** Un lot de ZIP (un Word, un JSON de
+métadonnées, des images, parfois un PDF texte) est déposé par le connecteur FS. Un overlay WASM, fonction pure sans réseau ni disque,
+extrait le ZIP (zip-slip, bombes), lit les EXIF et extrait le texte du DOCX (sans XXE) et des PDF texte avec un indicateur de
+qualité ; il dépose les pièces dans un espace de travail de l'hôte et ne renvoie que des références. Restent hors de l'overlay : la
+validation du JSON de métadonnées (JSON Schema, hôte), le choix entre créer un dossier et compléter un dossier existant (DMN) et le
+repli vers docling, déployé chez le client et piloté par BPMN et DMN par http-rest (jamais pour un document sensible). Détail,
+mesures sur 16 ZIP et limites : document de travail `docs/ai/2026-12-08-overlays.md`.
+
+- Ce que le spike établit : zip-slip, bombes ZIP (y compris aux en-têtes mensongers), DOCX piégé (XXE, XML de 30 Mo), EXIF, PDF
+  texte et page image sont traités ou rejetés comme prévu, en 70 à 650 ms par ZIP de 3 à 5 Mo en AOT (59 s en interprété :
+  inutilisable). Module de 573 Ko.
+- Ce qu'il infirme ou ne prouve pas : (1) le tout ou rien doit être tenu par l'hôte (zone de transit), l'overlay avait déposé des
+  pièces avant de rejeter ; (2) la bombe de décompression d'image n'existe pas ici, l'overlay ne décode aucun pixel : le risque passe
+  aux miniatures de l'hôte ; (3) un PDF à flux Flate de 300 Mo est accepté, seul le délai l'arrête ; (4) l'indicateur de qualité ne
+  voit pas une troncature ; (5) aucun PDF ni DOCX réel n'a été essayé ; (6) pic mémoire d'environ 3 fois l'entrée.
+- **Pourquoi un overlay plutôt qu'un connecteur Java** : pas la capacité (`ZipFile`, `metadata-extractor` et PDFBox le feraient en
+  moins de code) mais l'isolation d'analyseurs de formats non fiables, avec un plafond de mémoire et un délai par appel que la JVM
+  ne donne pas à un seul traitement. L'argument tient surtout pour les PDF ; pour ZIP et EXIF, Java suffirait avec les mêmes bornes.
+  Ce cas remplit donc la condition de §89 reformulée ainsi (proposition, à valider) : *hors de portée de LC2 et d'un service
+  externe, pour une raison de propriété du code, de sortie des données ou d'isolation d'un analyseur non fiable*.
+
 **Options pour l'auteur.**
 
-- **A (recommandée)** — ne pas lancer d'overlay tant qu'aucun cas réel ne remplit la condition de §89 ; consigner ce cas là où
-  §89 le demande ; garder le spike comme préparation. Coût nul, aucune surface ajoutée.
-- **B** — lancer un premier lot WASM seul (pas de Java, pas d'écran) : API hôte v1 minimale, vérification de signature par clé
+- **A** — ne pas lancer d'overlay tant qu'aucun cas réel ne remplit la condition de §89. Le cas ZIP ci-dessus est un cas de
+  démonstration, pas un besoin client : il ne la remplit qu'avec la reformulation proposée.
+- **B (recommandée depuis le cas ZIP, si la reformulation est acceptée)** — lancer un premier lot WASM seul (pas de Java, pas d'écran) : API hôte v1 minimale, vérification de signature par clé
   publique épinglée par instance, plafonds de mémoire, de temps et de pile, refus des modules déclarant trop de mémoire, un seul
   point d'extension (fonction JSONata ou tâche de service). Prérequis : spike QuickJS et AOT (lot 1), puis revue de sécurité
   indépendante.

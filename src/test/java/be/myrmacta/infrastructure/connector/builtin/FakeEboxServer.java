@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -30,6 +31,10 @@ final class FakeEboxServer implements AutoCloseable {
     final List<String> authorizations = new CopyOnWriteArrayList<>();
     /** Actions confirmées, {@code messageId/actionId}. */
     final List<String> executedActions = new CopyOnWriteArrayList<>();
+    /** Déplacements {@code changePartition}, {@code messageId->partition}. */
+    final List<String> moved = new CopyOnWriteArrayList<>();
+    /** Identifiants connus de l'API Partition. */
+    final List<String> knownPartitions = new CopyOnWriteArrayList<>(List.of("myrmacta"));
 
     FakeEboxServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -47,6 +52,10 @@ final class FakeEboxServer implements AutoCloseable {
 
     String tokenUrl() {
         return base() + "/REST/oauth/v5/token";
+    }
+
+    String partitionApiUrl() {
+        return base() + "/REST/ebox/enterprise/partition/v1";
     }
 
     void add(Message message) {
@@ -79,7 +88,32 @@ final class FakeEboxServer implements AutoCloseable {
                     Map.of("fr", "Registre ONSS"), "endpoints", List.of(endpoint))), "totalItems", 1));
             return;
         }
+        if ("GET".equals(exchange.getRequestMethod()) && path.contains("/partitions")) {
+            List<Map<String, String>> items = new ArrayList<>();
+            for (String id : knownPartitions) {
+                items.add(Map.of("id", id, "name", id));
+            }
+            json(exchange, Map.of("items", items, "totalItems", items.size()));
+            return;
+        }
         String prefix = "/REST/ebox/enterprise/messageRegistry/v3/ebox/messages";
+        if ("POST".equals(exchange.getRequestMethod()) && path.equals(prefix + "/changePartition")) {
+            JsonNode body = JSON.readTree(exchange.getRequestBody().readAllBytes());
+            String target = body.path("targetRecipientPartitionId").asString("");
+            for (JsonNode idNode : body.path("messageIds")) {
+                String id = idNode.asString("");
+                for (int i = 0; i < messages.size(); i++) {
+                    Message message = messages.get(i);
+                    if (message.id().equals(id)) {
+                        messages.set(i, new Message(message.id(), target, message.subject(), message.sender(), message.receipt(),
+                                message.fileName(), message.pdf(), message.body()));
+                        moved.add(id + "->" + target);
+                    }
+                }
+            }
+            send(exchange, 204, "application/json", new byte[0]);
+            return;
+        }
         if (path.equals(prefix)) {
             Map<String, String> params = params(query);
             List<Map<String, Object>> items = new ArrayList<>();

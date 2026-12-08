@@ -12,7 +12,9 @@ import be.myrmacta.domain.connector.model.PollingTriggerConnector;
 import be.myrmacta.domain.connector.model.ServiceConnector;
 import be.myrmacta.domain.connector.model.WorkflowTriggerEvent;
 import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
+import be.myrmacta.domain.mailroom.model.EboxPartitionCheck;
 import be.myrmacta.domain.mailroom.model.EboxTakenMessage;
+import be.myrmacta.domain.mailroom.port.out.EboxPartitionNotices;
 import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
 import be.myrmacta.infrastructure.config.ConnectorProperties;
 import be.myrmacta.infrastructure.config.InboundConnectorProperties;
@@ -58,11 +60,13 @@ import tools.jackson.databind.ObjectMapper;
  * Provider Registry et le jeton ne part que vers des hôtes autorisés (D-EBOX-REGISTRY-HOSTS). Un message est inscrit au journal
  * dans la transaction qui crée le courrier (D-EBOX-JOURNAL) ; la lecture reprend à la veille du dernier jour lu entièrement
  * (D-EBOX-WINDOW). La lecture ne modifie rien dans l'eBox, sinon l'état « lu » que l'API pose au téléchargement de la pièce
- * principale. Avec {@code partitionApiUrl}, les partitions configurées sont vérifiées avant d'être lues (D-EBOX-PARTITION-CHECK).
+ * principale. Avec {@code partitionApiUrl}, les partitions configurées sont vérifiées avant d'être lues (D-EBOX-PARTITION-CHECK) ;
+ * une partition absente ou un 403 de l'API Partition est inscrit sur l'instance (D-EBOX-PARTITION-NOTICE).
  *
  * <p>Côté SERVICE, deux opérations, servies à un process seulement, sur un message que ce tenant a pris dans cette eBox :
  * {@code markActionExecuted} confirme l'action demandée par l'expéditeur (D-EBOX-ACTION) et {@code moveToPartition} classe le
- * message dans une partition qu'aucune instance active ne lit (D-EBOX-MOVE).
+ * message dans une partition qu'aucune instance active ne lit (D-EBOX-MOVE). Avec {@code partitionApiUrl}, la cible est
+ * vérifiée avant {@code changePartition} (D-EBOX-TARGET-EXISTS).
  */
 @Component
 public class EboxInboundConnector implements ConnectorDefinition, PollingTriggerConnector, ServiceConnector {
@@ -98,6 +102,7 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
 
     private final EboxClient client;
     private final EboxReadJournal journal;
+    private final EboxPartitionNotices notices;
     private final ConnectorInstanceRepository instances;
     private final SimpleJsonPathMapper mapper;
     private final ObjectMapper objectMapper;
@@ -108,20 +113,21 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
     private final Clock clock;
 
     @Autowired
-    public EboxInboundConnector(EboxClient client, EboxReadJournal journal, @Lazy ConnectorInstanceRepository instances,
-            SimpleJsonPathMapper mapper, ObjectMapper objectMapper, OutboundUrlGuard guard, ConnectorProperties connectorProperties,
-            InboundConnectorProperties inbound, PlatformTransactionManager transactionManager) {
+    public EboxInboundConnector(EboxClient client, EboxReadJournal journal, EboxPartitionNotices notices,
+            @Lazy ConnectorInstanceRepository instances, SimpleJsonPathMapper mapper, ObjectMapper objectMapper, OutboundUrlGuard guard,
+            ConnectorProperties connectorProperties, InboundConnectorProperties inbound, PlatformTransactionManager transactionManager) {
         // @Lazy : le dépôt d'instances chiffre par le catalogue des connecteurs, qui contient celui-ci.
-        this(client, journal, instances, mapper, objectMapper, guard, inbound,
+        this(client, journal, notices, instances, mapper, objectMapper, guard, inbound,
                 new OAuth2TokenProvider(guard, objectMapper, connectorProperties, PinnedHttpClient.sender(), Clock.systemUTC()),
                 new TransactionTemplate(transactionManager), Clock.systemUTC());
     }
 
-    EboxInboundConnector(EboxClient client, EboxReadJournal journal, ConnectorInstanceRepository instances, SimpleJsonPathMapper mapper,
-            ObjectMapper objectMapper, OutboundUrlGuard guard, InboundConnectorProperties inbound, OAuth2TokenProvider tokenProvider,
-            TransactionOperations transactions, Clock clock) {
+    EboxInboundConnector(EboxClient client, EboxReadJournal journal, EboxPartitionNotices notices, ConnectorInstanceRepository instances,
+            SimpleJsonPathMapper mapper, ObjectMapper objectMapper, OutboundUrlGuard guard, InboundConnectorProperties inbound,
+            OAuth2TokenProvider tokenProvider, TransactionOperations transactions, Clock clock) {
         this.client = Objects.requireNonNull(client, "client");
         this.journal = Objects.requireNonNull(journal, "journal");
+        this.notices = Objects.requireNonNull(notices, "notices");
         this.instances = Objects.requireNonNull(instances, "instances");
         this.mapper = Objects.requireNonNull(mapper, "mapper");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
@@ -161,7 +167,8 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
                         "https, ex. https://services.socialsecurity.be/REST/ebox/enterprise/federation/documentProviderRegistry/v1"),
                 new ConfigField("partitionApiUrl", "API Partition (vérification)", ConfigFieldType.URL, false, null, List.of(),
                         "Facultatif, https, ex. https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1. Une partition "
-                                + "configurée absente de l'eBox est signalée et n'est pas lue"),
+                                + "configurée absente de l'eBox, ou un refus 403 de cette API, est affiché sur le connecteur ; "
+                                + "la partition absente n'est pas lue. « Classer le message eBox » vérifie alors que la cible existe"),
                 new ConfigField("allowedHostSuffixes", "Domaines autorisés", ConfigFieldType.STRING, false, DEFAULT_SUFFIXES, List.of(),
                         "Le jeton n'est envoyé qu'aux hôtes qui finissent par l'un de ces domaines (registre, registres de messages, "
                                 + "jeton)"),
@@ -244,37 +251,104 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
     }
 
     /**
-     * TODO §151 (D-EBOX-PARTITION-CHECK) — les partitions configurées que l'eBox connaît (API Partition 1.3, lecture seule).
-     * Une partition inconnue est signalée et n'est pas lue. Une liste illisible, de forme inattendue, incomplète ou vide n'est pas
-     * vérifiable : rien n'est retiré, la vérification ne bloque jamais la lecture.
+     * TODO §151 et §164 (D-EBOX-PARTITION-CHECK, D-EBOX-PARTITION-NOTICE) — les partitions configurées que l'eBox connaît
+     * (API Partition 1.3, lecture seule). Une partition inconnue est inscrite sur l'instance (une fois, pas à chaque passage) et
+     * n'est pas lue. Un 403 est inscrit de la même façon et ne retire rien. Une liste illisible, de forme inattendue, incomplète
+     * ou vide n'est pas vérifiable : rien n'est retiré, le contrôle précédent est laissé tel quel, la lecture n'est jamais bloquée.
      */
     private List<String> existingPartitions(Run run) {
-        String api = param(run.config, "partitionApiUrl");
-        if (api.isEmpty()) {
-            return run.partitions;
-        }
-        Set<String> known;
-        try {
-            known = new LinkedHashSet<>(run.authorized(() -> client.partitions(api, run.access, run.enterpriseNumber)));
-        } catch (RuntimeException unavailable) {
-            log.warn("{}: instance {} could not check its partitions ({}), all configured partitions are read", TYPE,
-                    run.instance.id(), unavailable.getClass().getSimpleName());
-            return run.partitions;
-        }
-        if (known.isEmpty()) {
-            // Une eBox qui a des partitions dédiées n'en rend pas zéro : la réponse ne permet pas de vérifier.
-            log.warn("{}: instance {} received an empty partition list, all configured partitions are read", TYPE, run.instance.id());
+        PartitionView view = partitionView(run);
+        if (view.accessRefused() || view.ids() == null) {
             return run.partitions;
         }
         List<String> existing = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
         for (String partition : run.partitions) {
-            if (known.contains(partition)) {
+            if (view.ids().contains(partition)) {
                 existing.add(partition);
             } else {
-                log.warn("{}: instance {} skips partition {}: the eBox has no such partition", TYPE, run.instance.id(), partition);
+                missing.add(partition);
             }
         }
+        if (missing.isEmpty()) {
+            forgetNotice(run);
+        } else {
+            remember(run, EboxPartitionCheck.MISSING, String.join(", ", missing));
+        }
         return existing;
+    }
+
+    /**
+     * TODO §164 (D-EBOX-TARGET-EXISTS, D-EBOX-PARTITION-NOTICE) — lecture de l'API Partition. {@code known} nul : pas d'URL, ou
+     * liste non vérifiable. {@code forbidden} : HTTP 403, inscrit sur l'instance.
+     */
+    private PartitionView partitionView(Run run) {
+        String api = param(run.config, "partitionApiUrl");
+        if (api.isEmpty()) {
+            forgetNotice(run);
+            return PartitionView.unchecked();
+        }
+        try {
+            Set<String> known = new LinkedHashSet<>(run.authorized(() -> client.partitions(api, run.access, run.enterpriseNumber)));
+            if (known.isEmpty()) {
+                // Une eBox qui a des partitions dédiées n'en rend pas zéro : la réponse ne permet pas de vérifier.
+                log.warn("{}: instance {} received an empty partition list, all configured partitions are read", TYPE, run.instance.id());
+                return PartitionView.unchecked();
+            }
+            return PartitionView.of(known);
+        } catch (EboxResourceException refused) {
+            if (refused.status == 403) {
+                remember(run, EboxPartitionCheck.FORBIDDEN, "");
+                return PartitionView.refused();
+            }
+            warnUnverifiable(run, refused);
+            return PartitionView.unchecked();
+        } catch (RuntimeException unavailable) {
+            warnUnverifiable(run, unavailable);
+            return PartitionView.unchecked();
+        }
+    }
+
+    private void warnUnverifiable(Run run, RuntimeException unavailable) {
+        log.warn("{}: instance {} could not check its partitions ({}), all configured partitions are read", TYPE,
+                run.instance.id(), unavailable.getClass().getSimpleName());
+    }
+
+    /** N'écrit et ne journalise que lorsque le constat change : un passage suivant identique ne répète pas le warn. */
+    private void remember(Run run, String code, String detail) {
+        EboxPartitionCheck next = new EboxPartitionCheck(code, detail);
+        if (notices.find(run.instance.id()).filter(next::equals).isPresent()) {
+            return;
+        }
+        notices.save(run.instance.id(), next);
+        if (EboxPartitionCheck.FORBIDDEN.equals(code)) {
+            log.warn("{}: instance {} Partition API refused the check (HTTP 403); the tenant admin sees it on the connector",
+                    TYPE, run.instance.id());
+        } else {
+            log.warn("{}: instance {} skips partition(s) absent from the eBox: {}", TYPE, run.instance.id(), detail);
+        }
+    }
+
+    private void forgetNotice(Run run) {
+        if (notices.find(run.instance.id()).isEmpty()) {
+            return;
+        }
+        notices.clear(run.instance.id());
+    }
+
+    /** {@code ids} nul quand la liste n'est pas vérifiable ou que l'API n'est pas configurée. */
+    private record PartitionView(boolean accessRefused, Set<String> ids) {
+        static PartitionView unchecked() {
+            return new PartitionView(false, null);
+        }
+
+        static PartitionView refused() {
+            return new PartitionView(true, null);
+        }
+
+        static PartitionView of(Set<String> ids) {
+            return new PartitionView(false, Set.copyOf(ids));
+        }
     }
 
     /**
@@ -410,6 +484,7 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
      * cible (incident rejoué après un premier déplacement réussi), l'étape passe avec {@code eboxDejaClasse}.
      */
     private Map<String, Object> move(Run run, Endpoint endpoint, String messageId, String target) {
+        requireTargetExists(run, target);
         try {
             run.authorized(() -> {
                 client.moveToPartition(endpoint.url(), run.access, messageId, target);
@@ -437,6 +512,23 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
         }
         log.info("{}: instance {} moved a message of registry {} to partition {}", TYPE, run.instance.id(), endpoint.registryId(), target);
         return Map.of("eboxClasse", true, "eboxDejaClasse", false, "eboxPartitionCible", target);
+    }
+
+    /**
+     * TODO §164 (D-EBOX-TARGET-EXISTS) — avec {@code partitionApiUrl}, la cible est lue avant {@code changePartition}. Absente :
+     * l'étape échoue sans appel. Un 403 échoue aussi, le contrôle n'a pas pu avoir lieu. Une liste non vérifiable laisse l'eBox
+     * répondre elle-même.
+     */
+    private void requireTargetExists(Run run, String target) {
+        PartitionView view = partitionView(run);
+        if (view.accessRefused()) {
+            throw new IllegalStateException(TYPE + ": the Partition API refused the check (HTTP 403); target partition " + target
+                    + " was not verified. Grant this access the partition scope");
+        }
+        if (view.ids() != null && !view.ids().contains(target)) {
+            throw new IllegalStateException(TYPE + ": target partition " + target
+                    + " does not exist in this eBox; create it on the portal");
+        }
     }
 
     private static String moveRefusal(int status, String target, boolean messageStillThere) {

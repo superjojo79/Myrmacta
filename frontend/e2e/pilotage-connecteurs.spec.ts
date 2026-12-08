@@ -235,3 +235,43 @@ test('E2E-CONN-I18N catalogue labels are French and Accept-Language is sent (#10
   )
   await expect.poll(() => acceptLanguage).toMatch(/^fr\b/)
 })
+
+test('E2E-CONN-6 admin sees a missing eBox partition on the connector', async ({ page }) => {
+  await mockSession(page)
+  await page.route(/\/api\/connectors(?:\?|$)/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        envelope([
+          {
+            id: 'c-ebox',
+            tenantId: 'tenant_dev',
+            name: 'eBox commune',
+            connectorType: 'ebox-inbound',
+            enabled: true,
+            config: {},
+            secretConfigured: {},
+            partitionCheck: { code: 'MISSING', detail: 'myrmacta-fantome' },
+          },
+          {
+            id: 'c-forbidden',
+            tenantId: 'tenant_dev',
+            name: 'eBox refusée',
+            connectorType: 'ebox-inbound',
+            enabled: true,
+            config: {},
+            secretConfigured: {},
+            partitionCheck: { code: 'FORBIDDEN', detail: '' },
+          },
+        ]),
+      ),
+    })
+  })
+  await openApp(page)
+  await page.getByRole('link', { name: 'Connecteurs' }).click()
+  const notices = page.getByTestId('ebox-partition-check')
+  await expect(notices).toHaveCount(2)
+  await expect(notices.nth(0)).toContainText('myrmacta-fantome')
+  await expect(notices.nth(1)).toContainText('403')
+})

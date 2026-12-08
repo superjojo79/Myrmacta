@@ -269,4 +269,31 @@ describe('ConnectorsAdminView generated config form', () => {
       `POST ${globalThis.location.origin}/acme/api/webhooks/c1`,
     )
   })
+
+  it('shows a missing eBox partition and a refused Partition API to the tenant admin', async () => {
+    vi.mocked(adminApi.listConnectorDefinitions).mockResolvedValue([])
+    const ebox = (name: string, check: { code: string; detail: string } | null) => ({
+      id: name,
+      tenantId: 'tenant_dev',
+      name,
+      connectorType: 'ebox-inbound',
+      enabled: true,
+      config: {},
+      secretConfigured: {},
+      partitionCheck: check,
+    })
+    vi.mocked(adminApi.listConnectors).mockResolvedValue(
+      asPage([
+        ebox('absente', { code: 'MISSING', detail: 'myrmacta-fantome' }),
+        ebox('interdite', { code: 'FORBIDDEN', detail: '' }),
+        ebox('nette', null),
+      ]),
+    )
+    const wrapper = await mountView()
+    await flushPromises()
+    const notices = wrapper.findAll('[data-testid="ebox-partition-check"]')
+    expect(notices).toHaveLength(2)
+    expect(notices[0].text()).toContain('myrmacta-fantome')
+    expect(notices[1].text()).toContain('403')
+  })
 })

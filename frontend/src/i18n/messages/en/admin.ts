@@ -101,6 +101,8 @@ const admin: typeof fr = {
     enabled: 'enabled',
     disabled: 'disabled',
     secrets: 'secrets: {names}',
+    partitionMissing: 'Partition missing from the eBox: {names}. It is not read.',
+    partitionForbidden: 'The Partition API refuses access (HTTP 403). The partition check cannot confirm the configuration.',
     toggle: 'Toggle',
     remove: 'Delete',
     ingress: { callback: 'Callback URL', webhook: 'Webhook URL', copyAria: 'Copy {title}', copy: 'Copy', copied: 'Copied' },

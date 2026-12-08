@@ -3,6 +3,8 @@ package be.myrmacta.infrastructure.web.connector;
 import be.myrmacta.domain.connector.model.ConnectorInstanceData;
 import be.myrmacta.domain.connector.port.in.ManageConnectorInstanceUseCase;
 import be.myrmacta.domain.connector.port.out.ConnectorCatalog;
+import be.myrmacta.domain.mailroom.model.EboxPartitionCheck;
+import be.myrmacta.domain.mailroom.port.out.EboxPartitionNotices;
 import be.myrmacta.infrastructure.config.TenantProperties;
 import be.myrmacta.infrastructure.web.ListSorts;
 import be.myrmacta.infrastructure.web.PageQueryParser;
@@ -34,16 +36,19 @@ public class ConnectorAdminController {
     private final ManageConnectorInstanceUseCase manageUseCase;
     private final ConnectorCatalog connectorCatalog;
     private final AccessContextFactory accessContextFactory;
+    private final EboxPartitionNotices partitionNotices;
 
     public ConnectorAdminController(
             TenantProperties tenantProperties,
             ManageConnectorInstanceUseCase manageUseCase,
             ConnectorCatalog connectorCatalog,
-            AccessContextFactory accessContextFactory) {
+            AccessContextFactory accessContextFactory,
+            EboxPartitionNotices partitionNotices) {
         this.tenantProperties = tenantProperties;
         this.manageUseCase = manageUseCase;
         this.connectorCatalog = connectorCatalog;
         this.accessContextFactory = accessContextFactory;
+        this.partitionNotices = partitionNotices;
     }
 
     @PostMapping
@@ -59,7 +64,7 @@ public class ConnectorAdminController {
                 accessContextFactory.user(authentication));
         return ResponseEntity
                 .created(URI.create("/api/connectors/" + created.id()))
-                .body(ConnectorResponse.from(created, connectorCatalog));
+                .body(respond(created));
     }
 
     @GetMapping
@@ -68,19 +73,18 @@ public class ConnectorAdminController {
             @RequestParam(required = false) Integer size,
             @RequestParam(required = false) String sort,
             Authentication authentication) {
-        return PageResponse.from(manageUseCase
-                .list(
-                        tenantProperties.id(),
-                        PageQueryParser.parse(page, size, sort, ListSorts.CONNECTORS),
-                        accessContextFactory.user(authentication))
-                .map(data -> ConnectorResponse.from(data, connectorCatalog)));
+        var instances = manageUseCase.list(
+                tenantProperties.id(),
+                PageQueryParser.parse(page, size, sort, ListSorts.CONNECTORS),
+                accessContextFactory.user(authentication));
+        Map<UUID, EboxPartitionCheck> checks = partitionNotices.findByInstanceIds(
+                instances.content().stream().map(ConnectorInstanceData::id).toList());
+        return PageResponse.from(instances.map(data -> ConnectorResponse.from(data, connectorCatalog, checks.get(data.id()))));
     }
 
     @GetMapping("/{id}")
     public ConnectorResponse get(@PathVariable UUID id, Authentication authentication) {
-        return ConnectorResponse.from(
-                manageUseCase.get(id, tenantProperties.id(), accessContextFactory.user(authentication)),
-                connectorCatalog);
+        return respond(manageUseCase.get(id, tenantProperties.id(), accessContextFactory.user(authentication)));
     }
 
     @PatchMapping("/{id}")
@@ -98,7 +102,11 @@ public class ConnectorAdminController {
                         request.config(),
                         Boolean.TRUE.equals(request.restore())),
                 accessContextFactory.user(authentication));
-        return ConnectorResponse.from(updated, connectorCatalog);
+        return respond(updated);
+    }
+
+    private ConnectorResponse respond(ConnectorInstanceData data) {
+        return ConnectorResponse.from(data, connectorCatalog, partitionNotices.find(data.id()).orElse(null));
     }
 
     @DeleteMapping("/{id}")

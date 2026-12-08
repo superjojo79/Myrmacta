@@ -20,3 +20,13 @@ updates:
       - dependency-name: "io.zonky.test.postgres:embedded-postgres-binaries-bom"
         versions:
           - ">= 18"
+
+  # Les actions des workflows sont épinglées par SHA de commit (commentaire de version à côté) :
+  # Dependabot propose la mise à jour du SHA et du commentaire.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"

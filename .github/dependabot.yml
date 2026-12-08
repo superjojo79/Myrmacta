@@ -20,3 +20,11 @@ updates:
       - dependency-name: "io.zonky.test.postgres:embedded-postgres-binaries-bom"
         versions:
           - ">= 18"
+  # Les actions sont épinglées par SHA de commit (commentaire de version à côté) :
+  # Dependabot propose les mises à jour en conservant l'épinglage.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"

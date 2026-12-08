@@ -8,7 +8,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-/** TODO §166 (D-EBOX-PARTITION-NOTICE) — dernier contrôle de partitions d'une instance eBox (changeset 057). */
+/** TODO §166 (D-EBOX-PARTITION-NOTICE) — dernier contrôle de partitions d'une instance eBox (changeset 058). */
 @Entity
 @Table(name = "ebox_partition_notice")
 class EboxPartitionNoticeJpaEntity {

@@ -112,4 +112,4 @@ databaseChangeLog:
   - include:
       file: db/changelog/changes/056-connector-contract.yaml
   - include:
-      file: db/changelog/changes/057-ebox-partition-notice.yaml
+      file: db/changelog/changes/058-ebox-partition-notice.yaml

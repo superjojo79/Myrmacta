@@ -13,7 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** TODO §166 (D-EBOX-PARTITION-NOTICE) — une ligne par instance, sur PostgreSQL (changeset 057). */
+/** TODO §166 (D-EBOX-PARTITION-NOTICE) — une ligne par instance, sur PostgreSQL (changeset 058). */
 @SpringBootTest
 @Import(OidcClientTestConfiguration.class)
 class EboxPartitionNoticePersistenceIT {

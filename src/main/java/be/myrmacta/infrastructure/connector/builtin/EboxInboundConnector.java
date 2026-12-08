@@ -480,11 +480,25 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
     }
 
     /**
-     * {@code changePartition}, idempotent au rejeu : sur un refus 400, 404 ou 409, le message est relu ; s'il est déjà dans la
-     * cible (incident rejoué après un premier déplacement réussi), l'étape passe avec {@code eboxDejaClasse}.
+     * {@code changePartition}, idempotent au rejeu : sur un refus 400, 404 ou 409, ou quand le contrôle de la cible échoue
+     * (403, cible absente d'une liste vérifiable), le message est relu ; s'il est déjà dans la cible (incident rejoué après un
+     * premier déplacement réussi), l'étape passe avec {@code eboxDejaClasse} sans nouvel appel.
      */
     private Map<String, Object> move(Run run, Endpoint endpoint, String messageId, String target) {
-        requireTargetExists(run, target);
+        PartitionView view = partitionView(run);
+        if (blocksMove(view, target) && currentPartition(run, endpoint, messageId).filter(target::equals).isPresent()) {
+            log.info("{}: instance {} found a message of registry {} already in partition {}", TYPE, run.instance.id(),
+                    endpoint.registryId(), target);
+            return Map.of("eboxClasse", true, "eboxDejaClasse", true, "eboxPartitionCible", target);
+        }
+        if (view.accessRefused()) {
+            throw new IllegalStateException(TYPE + ": the Partition API refused the check (HTTP 403); target partition " + target
+                    + " was not verified. Grant this access the partition scope");
+        }
+        if (view.ids() != null && !view.ids().contains(target)) {
+            throw new IllegalStateException(TYPE + ": target partition " + target
+                    + " does not exist in this eBox; create it on the portal");
+        }
         try {
             run.authorized(() -> {
                 client.moveToPartition(endpoint.url(), run.access, messageId, target);
@@ -493,15 +507,7 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
         } catch (EboxResourceException refused) {
             Optional<String> current = Optional.empty();
             if (refused.status == 400 || refused.status == 404 || refused.status == 409) {
-                try {
-                    current = run.authorized(() -> client.message(endpoint.url(), run.access, messageId))
-                            .map(message -> message.path("recipient").path("partition"))
-                            .filter(JsonNode::isString)
-                            .map(JsonNode::asString);
-                } catch (RuntimeException unreadable) {
-                    log.warn("{}: instance {} could not read back a message it failed to move ({})", TYPE, run.instance.id(),
-                            unreadable.getClass().getSimpleName());
-                }
+                current = currentPartition(run, endpoint, messageId);
                 if (current.filter(target::equals).isPresent()) {
                     log.info("{}: instance {} found a message of registry {} already in partition {}", TYPE, run.instance.id(),
                             endpoint.registryId(), target);
@@ -515,19 +521,23 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
     }
 
     /**
-     * TODO §166 (D-EBOX-TARGET-EXISTS) — avec {@code partitionApiUrl}, la cible est lue avant {@code changePartition}. Absente :
-     * l'étape échoue sans appel. Un 403 échoue aussi, le contrôle n'a pas pu avoir lieu. Une liste non vérifiable laisse l'eBox
-     * répondre elle-même.
+     * TODO §166 (D-EBOX-TARGET-EXISTS) — le contrôle empêche un premier classement vers une cible absente ou non vérifiable
+     * (403). Il ne bloque pas un rejeu qui trouve le message déjà dans la cible.
      */
-    private void requireTargetExists(Run run, String target) {
-        PartitionView view = partitionView(run);
-        if (view.accessRefused()) {
-            throw new IllegalStateException(TYPE + ": the Partition API refused the check (HTTP 403); target partition " + target
-                    + " was not verified. Grant this access the partition scope");
-        }
-        if (view.ids() != null && !view.ids().contains(target)) {
-            throw new IllegalStateException(TYPE + ": target partition " + target
-                    + " does not exist in this eBox; create it on the portal");
+    private static boolean blocksMove(PartitionView view, String target) {
+        return view.accessRefused() || (view.ids() != null && !view.ids().contains(target));
+    }
+
+    private Optional<String> currentPartition(Run run, Endpoint endpoint, String messageId) {
+        try {
+            return run.authorized(() -> client.message(endpoint.url(), run.access, messageId))
+                    .map(message -> message.path("recipient").path("partition"))
+                    .filter(JsonNode::isString)
+                    .map(JsonNode::asString);
+        } catch (RuntimeException unreadable) {
+            log.warn("{}: instance {} could not read back a message it failed to move ({})", TYPE, run.instance.id(),
+                    unreadable.getClass().getSimpleName());
+            return Optional.empty();
         }
     }
 

@@ -18,9 +18,11 @@ déployait ni n'exécutait la brique `eboxMoveTask`.
   règles que D-EBOX-PARTITION-CHECK) avant `POST /ebox/messages/changePartition`. Si la liste est vérifiable et que la
   cible en est absente, l'étape échoue avec un message qui dit de la créer sur le portail, et l'appel n'a pas lieu. Si
   l'API répond 403, l'étape échoue aussi : le contrôle demandé n'a pas pu avoir lieu, et le constat `FORBIDDEN` est
-  inscrit (D-EBOX-PARTITION-NOTICE). Une liste non vérifiable (autre erreur, liste vide ou incomplète) ne bloque pas le
-  déplacement : l'eBox répond elle-même, comme aujourd'hui pour la lecture. Sans `partitionApiUrl`, rien ne change.
-- **D-EBOX-PARTITION-NOTICE.** Le constat du contrôle est une ligne par instance (`ebox_partition_notice`, changeset 057) :
+  inscrit (D-EBOX-PARTITION-NOTICE). Exception de rejeu (D-EBOX-MOVE) : si le message est déjà dans la cible, l'étape
+  passe avec `eboxDejaClasse`, sans `changePartition`, même quand ce contrôle échoue. Une liste non vérifiable (autre
+  erreur, liste vide ou incomplète) ne bloque pas le déplacement : l'eBox répond elle-même, comme aujourd'hui pour la
+  lecture. Sans `partitionApiUrl`, rien ne change.
+- **D-EBOX-PARTITION-NOTICE.** Le constat du contrôle est une ligne par instance (`ebox_partition_notice`, changeset 058) :
   `MISSING` et les identifiants absents, ou `FORBIDDEN` et un détail vide. Elle est commise à part du passage, réécrite
   seulement quand le constat change, effacée quand le contrôle réussit ou que l'URL est retirée. Une liste non
   vérifiable ne l'efface pas et ne la remplace pas. `GET /api/connectors` (liste et fiche, `TENANT_ADMIN`) la renvoie

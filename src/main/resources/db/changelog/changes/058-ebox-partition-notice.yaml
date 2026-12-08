@@ -1,6 +1,6 @@
 databaseChangeLog:
   - changeSet:
-      id: 057-ebox-partition-notice
+      id: 058-ebox-partition-notice
       author: myrmacta
       comment: >-
         TODO §166 (D-EBOX-PARTITION-NOTICE) — dernier contrôle des partitions d'une instance ebox-inbound : partition

@@ -671,6 +671,32 @@ class EboxInboundConnectorTest {
     }
 
     @Test
+    void aReplayFindsTheMessageAlreadyMovedEvenWhenThePartitionCheckIsRefused() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        poll(config);
+        ebox.partitionsStatus = 403;
+        ebox.currentPartition.put("m-1", "myrmacta-traite");
+
+        assertThat(move(config, "m-1", "myrmacta-traite")).containsEntry("eboxClasse", true).containsEntry("eboxDejaClasse", true);
+        assertThat(ebox.moved).isEmpty();
+    }
+
+    @Test
+    void aReplayFindsTheMessageAlreadyMovedEvenWhenTheTargetIsNoLongerListed() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        poll(config);
+        ebox.knownPartitions = List.of("myrmacta", "myrmacta-rh");
+        ebox.currentPartition.put("m-1", "myrmacta-traite");
+
+        assertThat(move(config, "m-1", "myrmacta-traite")).containsEntry("eboxClasse", true).containsEntry("eboxDejaClasse", true);
+        assertThat(ebox.moved).isEmpty();
+    }
+
+    @Test
     void aPartitionApi403FailsTheMoveBeforeChangePartition_andIsShownOnce() {
         ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
         Map<String, Object> config = config();

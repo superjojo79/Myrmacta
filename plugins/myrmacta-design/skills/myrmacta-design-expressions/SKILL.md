@@ -28,6 +28,7 @@ Schéma habituel : une brique « Évaluer une expression » écrit le résultat 
 ## Pièges
 
 - Pas de regex, ni `$eval`, ni `$now()` (utiliser `now`), ni `${…}` dans une formule.
+- Dates : texte `AAAA-MM-JJ` ou instant avec décalage (`…Z`, `…+01:00`), sans nom de fuseau ; `$dateAdd`, `$dateSub`, `$dateDiff`, `$dateTrunc`, `$dayOfWeek`, `$date`, `$durationMillis` (durées ISO 8601, `P30D`, `PT36H`). Une date invalide est une erreur ; n'utilisez pas de format libre.
 - Un montant est un texte décimal : `$number(...)`.
 - Bornes : 2 000 caractères, 250 ms, 64 Ko de résultat. Une formule qui s'en approche se découpe en plusieurs briques ou passe en table DMN.
 - Une règle à plus de deux branches : table de décision (skill `myrmacta-design-dmn`), pas une cascade de conditions.

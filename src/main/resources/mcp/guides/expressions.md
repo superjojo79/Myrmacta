@@ -16,11 +16,15 @@ tenant is read).
 `$sum $count $max $min $average`,
 `$string $substring $substringBefore $substringAfter $lowercase $uppercase $length $trim $contains $split $join $pad $replace $ascii`,
 `$boolean $not $exists $type $keys $lookup $append $reverse $sort $distinct $zip $map $filter $reduce $each $sift $single $spread $merge $clone $assert $error`,
-`$toMillis $fromMillis`.
+`$toMillis $fromMillis $date $dateAdd $dateSub $dateDiff $dateTrunc $dayOfWeek $durationMillis`.
 
 ## Rules
 - No regex literals, no `$match`, no `$eval`, no `${...}` or `#{...}`.
-- `$replace` is literal (no regex, no `$1`); `$toMillis`/`$fromMillis` take ISO 8601 only.
+- `$replace` is literal (no regex, no `$1`).
+- Dates are text: a plain date `YYYY-MM-DD` or an instant with a mandatory offset (`2026-12-07T20:47:08Z`, `...+01:00`); never a
+  time zone name, never a format picture. Durations are ISO 8601 (`P30D`, `PT36H`). An invalid date is an error, never an
+  absent value. `$toMillis` takes an instant only (a plain date is refused); `$dateAdd(date, "P30D")` keeps the type of its input.
+  Compare instants with `$toMillis(a) < $toMillis(b)`; `now` has no milliseconds, the date functions return them.
 - A missing path gives no value and the task fails: provide a default.
 - Variables named `__...` are reserved.
 - `formula` and `formulaResult` are required on the block; `formulaResult` is letters, digits, `_`, 60 characters at most,

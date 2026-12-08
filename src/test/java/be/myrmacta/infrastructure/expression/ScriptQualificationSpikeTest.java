@@ -79,7 +79,7 @@ class ScriptQualificationSpikeTest {
     void dateArithmeticOnBusinessDays() {
         // Échéance = date + 10 jours ouvrés (boucle bornée sur un intervalle, calendrier via $toMillis / $fromMillis).
         String formula = "(\n"
-                + "  $start := $toMillis('2026-10-01');\n"
+                + "  $start := $toMillis('2026-10-01T00:00:00Z');\n"
                 + "  $weekday := function($ms) { ($floor($ms / 86400000) + 4) % 7 };\n"
                 + "  $days := [1..20].($start + $ * 86400000);\n"
                 + "  $open := $days[$weekday($) >= 1 and $weekday($) <= 5];\n"

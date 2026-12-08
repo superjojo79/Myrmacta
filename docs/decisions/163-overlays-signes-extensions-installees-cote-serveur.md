@@ -23,8 +23,12 @@ cohérente est de ne pas le lancer ; l'issue #200 n'en cite aucun.
   pile bornée.
 - Performance : l'interprété est environ 100 fois plus lent que l'AOT (`fib(32)` : 1,5 s contre 15 ms), mais suffit à des
   fonctions courtes ; l'AOT coûte 160 ms à l'instanciation.
-- **Non vérifié** : QuickJS en WASM (donc le JavaScript comme langage d'overlay), les fuites de classes de l'AOT, la charge
-  concurrente, les appels hôte bloquants, JDK 25.
+- Pas de fuite de classes : 1 000 chargements en AOT d'exécution (même module, 8 modules, 1 000 hashes distincts, API
+  `compile(WasmModule)`) laissent le Metaspace à 6,6 Mo après GC ; chaque compilation a son `ClassLoader`, déchargé dès que
+  l'instance est libérée. Un contrôle qui garde les instances montre la rétention, la mesure est donc sensible. Limite : modules
+  minuscules, un seul fil.
+- **Non vérifié** : QuickJS en WASM (donc le JavaScript comme langage d'overlay), la charge concurrente, les appels hôte
+  bloquants, JDK 25.
 
 **Constats critiques sur l'orientation du 2026-12-07.**
 

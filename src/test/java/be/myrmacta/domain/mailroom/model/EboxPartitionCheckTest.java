@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
 
-/** TODO §164 (D-EBOX-PARTITION-NOTICE) — le détail du contrôle est toujours présent (vide pour un 403). */
+/** TODO §166 (D-EBOX-PARTITION-NOTICE) — le détail du contrôle est toujours présent (vide pour un 403). */
 class EboxPartitionCheckTest {
 
     @Test

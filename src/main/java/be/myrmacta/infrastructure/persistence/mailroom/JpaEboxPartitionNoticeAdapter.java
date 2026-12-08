@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** TODO §164 (D-EBOX-PARTITION-NOTICE) et §122 — état du contrôle de partitions, en JPA. La ligne est commise seule. */
+/** TODO §166 (D-EBOX-PARTITION-NOTICE) et §122 — état du contrôle de partitions, en JPA. La ligne est commise seule. */
 @Component
 class JpaEboxPartitionNoticeAdapter implements EboxPartitionNotices {
 

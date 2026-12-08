@@ -766,7 +766,7 @@ Exemple complet : [`exemples/digital-mail-room/tri-courrier.bpmn20.xml`](../../e
   partition de destination. Elle doit exister dans l'eBox (créez-la sur le portail, avec ses règles : Myrmacta n'en crée
   pas) et ne doit être lue par aucune instance `ebox-inbound` active de cette eBox. Si l'instance a une `partitionApiUrl`,
   la brique vérifie cette existence avant le déplacement : une cible inconnue, ou un refus 403 de l'API Partition, fait
-  échouer l'étape sans appel, avec un message qui le dit (TODO §164).
+  échouer l'étape sans appel, avec un message qui le dit (TODO §166).
 - **Le message, la garde et les erreurs** suivent les mêmes règles que « Marquer l'action eBox comme faite ». En plus, le
   message doit avoir été lu dans une partition de l'instance indiquée.
 - **Résultat.** `eboxClasse` vaut vrai. Un incident rejoué après un premier déplacement réussi trouve le message déjà dans la

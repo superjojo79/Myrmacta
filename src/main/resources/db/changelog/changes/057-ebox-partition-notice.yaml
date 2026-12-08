@@ -3,7 +3,7 @@ databaseChangeLog:
       id: 057-ebox-partition-notice
       author: myrmacta
       comment: >-
-        TODO §164 (D-EBOX-PARTITION-NOTICE) — dernier contrôle des partitions d'une instance ebox-inbound : partition
+        TODO §166 (D-EBOX-PARTITION-NOTICE) — dernier contrôle des partitions d'une instance ebox-inbound : partition
         configurée absente (MISSING) ou refus 403 de l'API Partition (FORBIDDEN). Une ligne par instance, retirée avec elle.
       changes:
         - createTable:

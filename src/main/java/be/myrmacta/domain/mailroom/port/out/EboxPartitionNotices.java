@@ -7,7 +7,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * TODO §164 (D-EBOX-PARTITION-NOTICE) — état du contrôle de partitions d'une instance {@code ebox-inbound}, une ligne par
+ * TODO §166 (D-EBOX-PARTITION-NOTICE) — état du contrôle de partitions d'une instance {@code ebox-inbound}, une ligne par
  * instance. L'administrateur du tenant le lit avec le connecteur ; il remplace le warn répété du journal serveur.
  */
 public interface EboxPartitionNotices {

@@ -251,7 +251,7 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
     }
 
     /**
-     * TODO §151 et §164 (D-EBOX-PARTITION-CHECK, D-EBOX-PARTITION-NOTICE) — les partitions configurées que l'eBox connaît
+     * TODO §151 et §166 (D-EBOX-PARTITION-CHECK, D-EBOX-PARTITION-NOTICE) — les partitions configurées que l'eBox connaît
      * (API Partition 1.3, lecture seule). Une partition inconnue est inscrite sur l'instance (une fois, pas à chaque passage) et
      * n'est pas lue. Un 403 est inscrit de la même façon et ne retire rien. Une liste illisible, de forme inattendue, incomplète
      * ou vide n'est pas vérifiable : rien n'est retiré, le contrôle précédent est laissé tel quel, la lecture n'est jamais bloquée.
@@ -279,7 +279,7 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
     }
 
     /**
-     * TODO §164 (D-EBOX-TARGET-EXISTS, D-EBOX-PARTITION-NOTICE) — lecture de l'API Partition. {@code known} nul : pas d'URL, ou
+     * TODO §166 (D-EBOX-TARGET-EXISTS, D-EBOX-PARTITION-NOTICE) — lecture de l'API Partition. {@code known} nul : pas d'URL, ou
      * liste non vérifiable. {@code forbidden} : HTTP 403, inscrit sur l'instance.
      */
     private PartitionView partitionView(Run run) {
@@ -515,7 +515,7 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
     }
 
     /**
-     * TODO §164 (D-EBOX-TARGET-EXISTS) — avec {@code partitionApiUrl}, la cible est lue avant {@code changePartition}. Absente :
+     * TODO §166 (D-EBOX-TARGET-EXISTS) — avec {@code partitionApiUrl}, la cible est lue avant {@code changePartition}. Absente :
      * l'étape échoue sans appel. Un 403 échoue aussi, le contrôle n'a pas pu avoir lieu. Une liste non vérifiable laisse l'eBox
      * répondre elle-même.
      */

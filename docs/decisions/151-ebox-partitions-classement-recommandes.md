@@ -50,6 +50,6 @@ que des événements de documents (`newDocument`, `readDocument`…) : il n'y a 
 
 **Hors périmètre.** Création des partitions et des règles de routage (D-EBOX-NO-PARTITION-ADMIN), envoi (#13). Les suivis de
 la revue de clôture (existence de la cible avant le `POST`, partitions absentes et 403 visibles sur l'instance, test
-d'intégration de `eboxMoveTask`) sont traités par [§164](164-ebox-partition-cible-et-signalement.md) (issue #145).
+d'intégration de `eboxMoveTask`) sont traités par [§166](166-ebox-partition-cible-et-signalement.md) (issue #145).
 
 **Impacte.** `docs/specs/06-connecteurs.md`, `docs/specs/49-digital-mail-room.md`, `docs/guides/GUIDE-CONCEPTION-BPMN.md`.

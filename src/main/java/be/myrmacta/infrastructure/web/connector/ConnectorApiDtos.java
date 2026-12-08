@@ -86,7 +86,7 @@ record ConnectorResponse(
         boolean enabled,
         Map<String, Object> config,
         Map<String, Boolean> secretConfigured,
-        // TODO §164 (D-EBOX-PARTITION-NOTICE) — absent tant que le contrôle de partitions n'a rien à signaler.
+        // TODO §166 (D-EBOX-PARTITION-NOTICE) — absent tant que le contrôle de partitions n'a rien à signaler.
         @JsonInclude(JsonInclude.Include.NON_NULL) PartitionCheckResponse partitionCheck) {
 
     static ConnectorResponse from(ConnectorInstanceData data, ConnectorCatalog catalog) {

@@ -332,7 +332,7 @@ class MailRoomExampleIT {
     }
 
     /**
-     * TODO §164 (D-EBOX-TARGET-EXISTS, D-EBOX-PARTITION-NOTICE) — la brique « Classer le message eBox » est déployée et
+     * TODO §166 (D-EBOX-TARGET-EXISTS, D-EBOX-PARTITION-NOTICE) — la brique « Classer le message eBox » est déployée et
      * exécutée : {@code changePartition} part vers une cible que l'API Partition connaît. Une partition configurée absente
      * est visible par l'administrateur du tenant, pas par un autre rôle.
      */

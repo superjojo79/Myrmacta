@@ -1,7 +1,7 @@
 package be.myrmacta.domain.mailroom.model;
 
 /**
- * TODO §164 (D-EBOX-PARTITION-NOTICE) — dernier contrôle des partitions d'une instance {@code ebox-inbound}, visible par
+ * TODO §166 (D-EBOX-PARTITION-NOTICE) — dernier contrôle des partitions d'une instance {@code ebox-inbound}, visible par
  * l'administrateur du tenant. {@code MISSING} : partitions configurées absentes de l'eBox ({@code detail} = leurs identifiants).
  * {@code FORBIDDEN} : l'API Partition a répondu 403 ({@code detail} vide).
  */

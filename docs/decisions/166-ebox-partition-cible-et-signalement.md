@@ -1,4 +1,4 @@
-# §164 — eBox : partition cible vérifiée, signalement à l'administrateur
+# §166 — eBox : partition cible vérifiée, signalement à l'administrateur
 
 > **Statut :** clos · point de premier niveau · [registre](README.md)
 

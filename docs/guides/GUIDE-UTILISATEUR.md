@@ -540,7 +540,7 @@ de langue dans le sélecteur recharge le catalogue. Les codes techniques des cha
 | `mail-deposit` | trigger (écran « Déposer ») | `processKey`, `dossierTypeCode`, `senderField` (défaut `expediteur`), `subjectField` (défaut `objet`), `defaultFields` |
 | `azure-service-bus` | trigger (bus Azure) | `namespaceHost`, `entityPath`, `authMode` (SAS ou OAuth2), `sasKeyName`, `sasKey`, `pollSeconds`, `processKey`, `dossierTypeCode`, `mapping` |
 
-**Partitions de l'eBox (TODO §164).** Quand `partitionApiUrl` est renseignée, chaque passage vérifie les partitions lues.
+**Partitions de l'eBox (TODO §166).** Quand `partitionApiUrl` est renseignée, chaque passage vérifie les partitions lues.
 Une partition configurée que l'eBox ne connaît pas n'est pas lue, et son nom s'affiche sur la ligne du connecteur dans cet
 écran. Un refus 403 de l'API Partition (scope manquant) s'affiche de la même façon : le contrôle ne peut pas confirmer la
 liste, et la lecture continue sur les partitions configurées. Le message n'est pas répété dans le journal du serveur à

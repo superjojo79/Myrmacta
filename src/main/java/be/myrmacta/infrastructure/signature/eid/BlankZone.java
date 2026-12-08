@@ -1,11 +1,18 @@
 package be.myrmacta.infrastructure.signature.eid;
 
-import java.awt.Color;
-import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.Set;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.graphics.PDXObject;
+import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
 
@@ -14,9 +21,10 @@ import org.apache.pdfbox.rendering.PDFRenderer;
  * {@link FinalGraphWalk} (qui refuse) et {@link DssCardSignatureAssembler} (qui renonce à l'apparence plutôt que de
  * faire refuser la signature après le PIN).
  *
- * <p>Le rendu est à l'échelle 1 (un pixel par point). Une page dont l'image tiendrait dans {@link #MAX_PIXELS} est
- * rendue entière, comme avant. Au-delà, seule la zone demandée est rendue : une MediaBox de 14 400 pt ne devient
- * pas une image de toute la page. Si la zone elle-même dépasse le plafond, refus sans allocation
+ * <p>Le rendu est à l'échelle 1 (un pixel par point), toujours par {@link PDFRenderer#renderImage} : le dessin vers
+ * un {@code Graphics2D} rend mal les groupes de transparence. Une page dont l'image tiendrait dans {@link #MAX_PIXELS}
+ * est rendue entière. Au-delà, la CropBox est réduite le temps du rendu à la seule zone demandée, puis rétablie. Une
+ * zone, une page ou une image XObject au-delà du plafond est refusée sans allouer ce raster
  * (TODO §164, D-EID-ZONE-BUDGET).
  */
 final class BlankZone {
@@ -43,10 +51,23 @@ final class BlankZone {
      *
      * @throws TooLarge si la zone, une fois ramenée à la page, dépasse {@link #MAX_PIXELS}
      */
+    /**
+     * Pixels du rendu à l'échelle 1 de la CropBox (ou de la MediaBox si elle est absente) : {@code floor} de chaque
+     * côté, comme {@link PDFRenderer#renderImage}. Une rotation de 90° ou 270° échange les côtés, pas le produit.
+     */
+    static long rasterPixels(PDPage page) {
+        PDRectangle crop = page.getCropBox();
+        long widthPx = Math.max((long) Math.floor(crop.getWidth()), 1);
+        long heightPx = Math.max((long) Math.floor(crop.getHeight()), 1);
+        return widthPx * heightPx;
+    }
+
     static boolean isBlank(PDDocument document, int pageIndex, double[] rect) throws IOException {
-        PDRectangle crop = document.getPage(pageIndex).getCropBox();
-        int widthPx = Math.max((int) Math.floor(crop.getWidth()), 1);
-        int heightPx = Math.max((int) Math.floor(crop.getHeight()), 1);
+        PDPage page = document.getPage(pageIndex);
+        refuseOversizedImages(page.getResources(), new HashSet<>(), 0);
+        PDRectangle crop = page.getCropBox();
+        int widthPx = (int) Math.min(Math.max((long) Math.floor(crop.getWidth()), 1), Integer.MAX_VALUE);
+        int heightPx = (int) Math.min(Math.max((long) Math.floor(crop.getHeight()), 1), Integer.MAX_VALUE);
         int x0 = clamp((int) Math.floor(rect[0] - crop.getLowerLeftX()), widthPx);
         int x1 = clamp((int) Math.ceil(rect[2] - crop.getLowerLeftX()), widthPx);
         int y0 = clamp((int) Math.floor(crop.getUpperRightY() - rect[3]), heightPx);
@@ -62,34 +83,63 @@ final class BlankZone {
         BufferedImage image;
         int originX;
         int originY;
-        if ((long) widthPx * heightPx <= MAX_PIXELS) {
+        if (rasterPixels(page) <= MAX_PIXELS) {
             image = new PDFRenderer(document).renderImage(pageIndex, 1f, ImageType.RGB);
             originX = x0;
             originY = y0;
         } else {
-            image = renderZone(document, pageIndex, x0, y0, zoneWidth, zoneHeight);
+            image = renderZone(document, page, pageIndex, x0, y0, zoneWidth, zoneHeight);
             originX = 0;
             originY = 0;
+            zoneWidth = Math.min(zoneWidth, image.getWidth());
+            zoneHeight = Math.min(zoneHeight, image.getHeight());
         }
         return uniform(image, originX, originY, originX + zoneWidth, originY + zoneHeight);
     }
 
     /**
-     * Rendu de la seule fenêtre {@code [x, x+width) × [y, y+height)} de la page à l'échelle 1. Le décalage est
-     * appliqué avant {@link PDFRenderer#renderPageToGraphics}, qui place l'origine en haut à gauche de la CropBox.
+     * Rendu de la fenêtre par {@link PDFRenderer#renderImage}, la CropBox étant réduite à cette fenêtre le temps du
+     * dessin puis rétablie. Le dessin vers un {@code Graphics2D} laisse les groupes de transparence vides.
      */
-    private static BufferedImage renderZone(PDDocument document, int pageIndex, int x, int y, int width, int height)
-            throws IOException {
-        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-        Graphics2D graphics = image.createGraphics();
+    private static BufferedImage renderZone(PDDocument document, PDPage page, int pageIndex, int x, int y, int width,
+            int height) throws IOException {
+        PDRectangle original = page.getCropBox();
+        float left = original.getLowerLeftX() + x;
+        float bottom = original.getUpperRightY() - (y + height);
+        page.setCropBox(new PDRectangle(left, bottom, width, height));
         try {
-            graphics.setBackground(Color.WHITE);
-            graphics.translate(-x, -y);
-            new PDFRenderer(document).renderPageToGraphics(pageIndex, graphics, 1f);
+            return new PDFRenderer(document).renderImage(pageIndex, 1f, ImageType.RGB);
         } finally {
-            graphics.dispose();
+            page.setCropBox(original);
         }
-        return image;
+    }
+
+    /** Une image XObject (ou son masque) au-delà du plafond est refusée avant {@code getImage}. */
+    private static void refuseOversizedImages(PDResources resources, Set<COSBase> seen, int depth) throws IOException {
+        if (resources == null) {
+            return;
+        }
+        if (depth > 8) {
+            throw new TooLarge();
+        }
+        for (COSName name : resources.getXObjectNames()) {
+            PDXObject object = resources.getXObject(name);
+            if (object instanceof PDImageXObject image) {
+                if (imagePixels(image) > MAX_PIXELS) {
+                    throw new TooLarge();
+                }
+                PDImageXObject mask = image.getSoftMask();
+                if (mask != null && imagePixels(mask) > MAX_PIXELS) {
+                    throw new TooLarge();
+                }
+            } else if (object instanceof PDFormXObject form && seen.add(form.getCOSObject())) {
+                refuseOversizedImages(form.getResources(), seen, depth + 1);
+            }
+        }
+    }
+
+    private static long imagePixels(PDImageXObject image) {
+        return (long) image.getWidth() * image.getHeight();
     }
 
     private static boolean uniform(BufferedImage image, int x0, int y0, int x1, int y1) {

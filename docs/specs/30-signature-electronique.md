@@ -261,9 +261,13 @@ propre à Myrmacta sur le poste du signataire. Le transport est tracé au §138 
   MediaBox, cadre qui touche une annotation (dont le cadre d'un signataire précédent), zone non vide ou zone trop
   grande pour être rendue (critère `BlankZone`, partagé avec la vérification, TODO §164) : signature invisible,
   avertissement journalisé à la préparation avec le rang et le motif. Le repère et ce contrôle de cadre lisent le PDF
-  une seule fois. Le rendu est à l'échelle 1 ; une page dont l'image tient dans 9 millions de pixels est rendue
-  entière, sinon seule la zone du cadre l'est. Au-delà de ce plafond pour la zone elle-même, refus sans allouer
-  l'image (signature invisible à la préparation, document refusé à la vérification). Lecture de l'ancre au-delà de
+  une seule fois. Le rendu est à l'échelle 1, par `renderImage`. Une page dont l'image tient dans 9 millions de pixels
+  est rendue entière ; sinon la CropBox est réduite le temps du rendu à la zone du cadre, puis rétablie (un groupe de
+  transparence reste visible). Une image XObject, ou son masque, au-delà de 9 millions de pixels est refusée avant
+  décodage. Au-delà de ce plafond pour la zone elle-même, refus sans allouer l'image (signature invisible à la
+  préparation, document refusé à la vérification). La comparaison visuelle du vérificateur refuse de même, avant
+  toute capture, une page dont le raster dépasse 9 millions de pixels, que la signature soit visible ou non.
+  Lecture de l'ancre au-delà de
   20 s : échec plutôt qu'un repli, qui changerait les octets signés — 422, `SIGNATURE_ANCHOR_READ_TIMEOUT`, à la
   préparation comme à l'assemblage. L'apparence est une fonction pure
   du document, du certificat, de l'heure et du rang, donc `prepare` et `assemble` restent déterministes. Plusieurs

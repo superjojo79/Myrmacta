@@ -522,6 +522,34 @@ class DssCardSignatureAssemblerTest {
     }
 
     @Test
+    @DisplayName("MediaBox maximale, ancre blanche : la vérification refuse sans capturer la page entière")
+    void maximumMediaBoxIsRefusedBeforeTheVisualComparison() throws Exception {
+        Signer signer = pki.qualifiedSigner(KeyType.RSA_2048);
+        byte[] document = EidTestPdfs.withBoxes(EidTestPdfs.basePdfWithAnchors(1, 0, new Anchor(0, 1, 100, 400)),
+                new PDRectangle(14_400, 14_400), new PDRectangle(14_400, 14_400));
+        byte[] signed = signWithCard(document, signer, List.of(), false, 1);
+
+        SignedUploadVerdict verdict = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                java.time.Duration.ofSeconds(3), () -> verify(document, signed, Set.of()));
+
+        assertThat(verdict.rejection()).isEqualTo(SignedUploadRejection.CONTENT_MODIFIED);
+    }
+
+    @Test
+    @DisplayName("MediaBox maximale, signature invisible : la vérification refuse aussi, sans capture de page")
+    void maximumMediaBoxWithAnInvisibleSignatureIsRefusedBeforeTheVisualComparison() {
+        Signer signer = pki.qualifiedSigner(KeyType.RSA_2048);
+        byte[] document = EidTestPdfs.withBoxes(EidTestPdfs.basePdf(),
+                new PDRectangle(14_400, 14_400), new PDRectangle(14_400, 14_400));
+        byte[] signed = EidTestPdfs.sign(document, signer, EidTestPdfs.SignOptions.defaults());
+
+        SignedUploadVerdict verdict = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                java.time.Duration.ofSeconds(3), () -> verify(document, signed, Set.of()));
+
+        assertThat(verdict.rejection()).isEqualTo(SignedUploadRejection.CONTENT_MODIFIED);
+    }
+
+    @Test
     @DisplayName("MediaBox et CropBox décalées sur les deux axes : rectangle aux coordonnées littérales, accepté")
     void offsetMediaAndCropBoxes() throws Exception {
         Signer signer = pki.qualifiedSigner(KeyType.RSA_2048);

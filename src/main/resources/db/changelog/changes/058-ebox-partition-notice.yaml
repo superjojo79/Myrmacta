@@ -1,0 +1,24 @@
+databaseChangeLog:
+  - changeSet:
+      id: 058-ebox-partition-notice
+      author: myrmacta
+      comment: >-
+        TODO §166 (D-EBOX-PARTITION-NOTICE) — dernier contrôle des partitions d'une instance ebox-inbound : partition
+        configurée absente (MISSING) ou refus 403 de l'API Partition (FORBIDDEN). Une ligne par instance, retirée avec elle.
+      changes:
+        - createTable:
+            tableName: ebox_partition_notice
+            columns:
+              - column:
+                  name: connector_instance_id
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_ebox_partition_notice
+                    nullable: false
+                    foreignKeyName: fk_ebox_partition_notice_instance
+                    references: connector_instance(id)
+                    deleteCascade: true
+              - column: {name: code, type: varchar(16), constraints: {nullable: false}}
+              - column: {name: detail, type: varchar(2200), constraints: {nullable: false}}
+              - column: {name: updated_at, type: timestamp with time zone, constraints: {nullable: false}}

@@ -48,8 +48,8 @@ que des événements de documents (`newDocument`, `readDocument`…) : il n'y a 
   `qualifiedRegisteredMailNotification`, que la table de routage peut lire. La preuve de dépôt (API Registered Mail 1.1)
   concerne l'expéditeur : elle relève de l'envoi (#13).
 
-**Hors périmètre.** Création des partitions et des règles de routage (D-EBOX-NO-PARTITION-ADMIN), envoi (#13). Suivis en
-issues après la revue de clôture : vérifier l'existence de la cible avant le `POST`, montrer les partitions absentes dans
-l'état de l'instance, test d'intégration complet de `eboxMoveTask`.
+**Hors périmètre.** Création des partitions et des règles de routage (D-EBOX-NO-PARTITION-ADMIN), envoi (#13). Les suivis de
+la revue de clôture (existence de la cible avant le `POST`, partitions absentes et 403 visibles sur l'instance, test
+d'intégration de `eboxMoveTask`) sont traités par [§166](166-ebox-partition-cible-et-signalement.md) (issue #145).
 
 **Impacte.** `docs/specs/06-connecteurs.md`, `docs/specs/49-digital-mail-room.md`, `docs/guides/GUIDE-CONCEPTION-BPMN.md`.

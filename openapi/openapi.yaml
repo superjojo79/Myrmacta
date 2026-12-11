@@ -6000,6 +6000,15 @@ components:
           type: object
           additionalProperties:
             type: boolean
+        partitionCheck:
+          $ref: "#/components/schemas/PartitionCheckResponse"
+    PartitionCheckResponse:
+      type: object
+      properties:
+        code:
+          type: string
+        detail:
+          type: string
     ImportResponse:
       type: object
       properties:

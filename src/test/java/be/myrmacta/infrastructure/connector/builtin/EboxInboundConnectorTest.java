@@ -12,10 +12,12 @@ import be.myrmacta.domain.connector.model.PollingTriggerConnector.EventDelivery;
 import be.myrmacta.domain.connector.model.PollingTriggerConnector.EventDelivery.Outcome;
 import be.myrmacta.domain.connector.model.WorkflowTriggerEvent;
 import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
+import be.myrmacta.domain.mailroom.model.EboxPartitionCheck;
 import be.myrmacta.domain.document.port.out.DocumentStoragePort;
 import be.myrmacta.domain.mailroom.model.EboxDossierBinding;
 import be.myrmacta.domain.mailroom.model.EboxMessageFailure;
 import be.myrmacta.domain.mailroom.model.EboxTakenMessage;
+import be.myrmacta.domain.mailroom.port.out.EboxPartitionNotices;
 import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
 import be.myrmacta.infrastructure.config.ConnectorProperties;
 import be.myrmacta.infrastructure.config.InboundConnectorProperties;
@@ -30,6 +32,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
@@ -43,9 +49,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
@@ -65,6 +73,9 @@ class EboxInboundConnectorTest {
     private final ObjectMapper json = JsonMapper.builder().build();
     private final FakeEbox ebox = new FakeEbox();
     private final MemoryJournal journal = new MemoryJournal();
+    private final MemoryNotices notices = new MemoryNotices();
+    private ListAppender<ILoggingEvent> logs;
+    private Level previousLogLevel;
     private final List<ConnectorInstanceData> instances = new ArrayList<>();
     private static final UUID DOSSIER = UUID.fromString("00000000-0000-0000-0000-0000000000d1");
 
@@ -86,6 +97,19 @@ class EboxInboundConnectorTest {
     void setUp() {
         connector = connector(InboundConnectorProperties.defaults());
         ebox.registries.add(registry("socsec_v3", ENDPOINT, "3.8", false, null, null));
+        Logger logger = (Logger) LoggerFactory.getLogger(EboxInboundConnector.class);
+        previousLogLevel = logger.getLevel();
+        logger.setLevel(Level.WARN);
+        logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+    }
+
+    @AfterEach
+    void detachLogs() {
+        Logger logger = (Logger) LoggerFactory.getLogger(EboxInboundConnector.class);
+        logger.detachAppender(logs);
+        logger.setLevel(previousLogLevel);
     }
 
     private EboxInboundConnector connector(InboundConnectorProperties inbound) {
@@ -102,8 +126,8 @@ class EboxInboundConnectorTest {
         };
         OAuth2TokenProvider tokens = new OAuth2TokenProvider(guard, json, new ConnectorProperties(null, null, null, null, null, null),
                 tokenSender, clock);
-        return new EboxInboundConnector(ebox, journal, new MemoryInstances(), new SimpleJsonPathMapper(), json, guard, inbound, tokens,
-                transactions, storage(), clock);
+        return new EboxInboundConnector(ebox, journal, notices, new MemoryInstances(), new SimpleJsonPathMapper(), json, guard, inbound,
+                tokens, transactions, storage(), clock);
     }
 
     private static TransactionOperations rejectingRollback() {
@@ -819,6 +843,227 @@ class EboxInboundConnectorTest {
     }
 
     @Test
+    void aConfiguredPartitionApiRefusesATargetTheEboxDoesNotKnow_beforeChangePartition() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        poll(config);
+        ebox.knownPartitions = List.of("myrmacta", "myrmacta-rh");
+        int checksAfterPoll = ebox.partitionChecks;
+
+        assertThatThrownBy(() -> move(config, "m-1", "myrmacta-traite")).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("does not exist")
+                .hasMessageContaining("myrmacta-traite")
+                .hasMessageContaining("create it on the portal");
+        assertThat(ebox.moved).isEmpty();
+        assertThat(ebox.partitionChecks).isGreaterThan(checksAfterPoll);
+    }
+
+    @Test
+    void aConfiguredPartitionApiMovesWhenTheTargetExists() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        poll(config);
+        ebox.knownPartitions = List.of("myrmacta", "myrmacta-rh", "myrmacta-traite");
+        int checksAfterPoll = ebox.partitionChecks;
+
+        assertThat(move(config, "m-1", "myrmacta-traite")).containsEntry("eboxClasse", true).containsEntry("eboxDejaClasse", false);
+        assertThat(ebox.moved).containsExactly("m-1->myrmacta-traite");
+        assertThat(ebox.partitionChecks).isGreaterThan(checksAfterPoll);
+    }
+
+    @Test
+    void aReplayFindsTheMessageAlreadyMovedEvenWhenThePartitionCheckIsRefused() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        poll(config);
+        ebox.partitionsStatus = 403;
+        ebox.currentPartition.put("m-1", "myrmacta-traite");
+
+        assertThat(move(config, "m-1", "myrmacta-traite")).containsEntry("eboxClasse", true).containsEntry("eboxDejaClasse", true);
+        assertThat(ebox.moved).isEmpty();
+    }
+
+    @Test
+    void aReplayFindsTheMessageAlreadyMovedEvenWhenTheTargetIsNoLongerListed() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        poll(config);
+        ebox.knownPartitions = List.of("myrmacta", "myrmacta-rh");
+        ebox.currentPartition.put("m-1", "myrmacta-traite");
+
+        assertThat(move(config, "m-1", "myrmacta-traite")).containsEntry("eboxClasse", true).containsEntry("eboxDejaClasse", true);
+        assertThat(ebox.moved).isEmpty();
+    }
+
+    @Test
+    void aPartitionApi403FailsTheMoveBeforeChangePartition_andIsShownOnce() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        poll(config);
+        ebox.partitionsStatus = 403;
+
+        assertThatThrownBy(() -> move(config, "m-1", "myrmacta-traite")).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("HTTP 403")
+                .hasMessageContaining("myrmacta-traite");
+        assertThat(ebox.moved).isEmpty();
+        assertThat(notices.find(instance(config).id())).contains(new EboxPartitionCheck(EboxPartitionCheck.FORBIDDEN, ""));
+        int saves = notices.saves;
+        assertThatThrownBy(() -> move(config, "m-1", "myrmacta-traite")).isInstanceOf(IllegalStateException.class);
+        assertThat(notices.saves).isEqualTo(saves);
+        assertThat(warns("HTTP 403")).isEqualTo(1);
+    }
+
+    @Test
+    void anUnverifiablePartitionListStillMoves() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        poll(config);
+        ebox.partitionsUnavailable = true;
+
+        assertThat(move(config, "m-1", "myrmacta-traite")).containsEntry("eboxClasse", true);
+        assertThat(ebox.moved).containsExactly("m-1->myrmacta-traite");
+        assertThat(notices.find(instance(config).id())).isEmpty();
+    }
+
+    @Test
+    void aMoveWithoutAPartitionApiDoesNotAskThePartitionList() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        poll(config());
+
+        assertThat(move("m-1", "myrmacta-traite")).containsEntry("eboxClasse", true);
+        assertThat(ebox.partitionChecks).isZero();
+        assertThat(notices.saves).isZero();
+        assertThat(notices.clears).isZero();
+    }
+
+    @Test
+    void aMissingConfiguredPartitionIsShownOnce_andIsNotRead() {
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        ebox.knownPartitions = List.of("myrmacta");
+
+        poll(config);
+        poll(config);
+
+        assertThat(ebox.listedPartitions).containsOnly("myrmacta", "myrmacta");
+        assertThat(notices.find(instance(config).id()))
+                .contains(new EboxPartitionCheck(EboxPartitionCheck.MISSING, "myrmacta-rh"));
+        assertThat(notices.saves).isEqualTo(1);
+        assertThat(warns("myrmacta-rh")).isEqualTo(1);
+    }
+
+    @Test
+    void aDifferentMissingSetUpdatesTheNotice() {
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        ebox.knownPartitions = List.of("myrmacta");
+        poll(config);
+        ebox.knownPartitions = List.of("myrmacta-rh");
+
+        poll(config);
+
+        assertThat(notices.find(instance(config).id()))
+                .contains(new EboxPartitionCheck(EboxPartitionCheck.MISSING, "myrmacta"));
+        assertThat(notices.saves).isEqualTo(2);
+        ebox.knownPartitions = List.of("aucune");
+        ebox.listedPartitions.clear();
+
+        poll(config);
+
+        assertThat(notices.find(instance(config).id()))
+                .contains(new EboxPartitionCheck(EboxPartitionCheck.MISSING, "myrmacta, myrmacta-rh"));
+        assertThat(ebox.listedPartitions).isEmpty();
+    }
+
+    @Test
+    void aPermanent403OnThePartitionApiIsShownOnce_andRemovesNothing() {
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        ebox.partitionsStatus = 403;
+
+        poll(config);
+        poll(config);
+
+        assertThat(ebox.listedPartitions).containsExactlyInAnyOrder("myrmacta", "myrmacta-rh", "myrmacta", "myrmacta-rh");
+        assertThat(notices.find(instance(config).id()))
+                .contains(new EboxPartitionCheck(EboxPartitionCheck.FORBIDDEN, ""));
+        assertThat(notices.saves).isEqualTo(1);
+        assertThat(warns("HTTP 403")).isEqualTo(1);
+    }
+
+    @Test
+    void aRefusedPartitionListOtherThan403RemovesNothingAndIsNotAForbiddenNotice() {
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        ebox.partitionsStatus = 404;
+
+        poll(config);
+
+        assertThat(ebox.listedPartitions).containsExactlyInAnyOrder("myrmacta", "myrmacta-rh");
+        assertThat(notices.find(instance(config).id())).isEmpty();
+        assertThat(notices.saves).isZero();
+    }
+
+    @Test
+    void anEmptyOrUnavailableListDoesNotEraseAPreviousNotice() {
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        ebox.knownPartitions = List.of("myrmacta");
+        poll(config);
+        ebox.knownPartitions = List.of();
+
+        poll(config);
+        ebox.partitionsUnavailable = true;
+        poll(config);
+
+        assertThat(notices.find(instance(config).id()))
+                .contains(new EboxPartitionCheck(EboxPartitionCheck.MISSING, "myrmacta-rh"));
+        assertThat(notices.saves).isEqualTo(1);
+        assertThat(ebox.listedPartitions).contains("myrmacta-rh");
+    }
+
+    @Test
+    void aSuccessfulCheckClearsTheNotice() {
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        ebox.partitionsStatus = 403;
+        poll(config);
+        ebox.partitionsStatus = 0;
+        ebox.knownPartitions = List.of("myrmacta", "myrmacta-rh");
+
+        poll(config);
+        poll(config);
+
+        assertThat(notices.find(instance(config).id())).isEmpty();
+        assertThat(notices.clears).isEqualTo(1);
+    }
+
+    @Test
+    void removingThePartitionApiClearsTheNotice() {
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        ebox.knownPartitions = List.of("myrmacta");
+        poll(config);
+
+        poll(config());
+
+        assertThat(notices.find(instance(config).id())).isEmpty();
+        assertThat(notices.clears).isEqualTo(1);
+    }
+
+    private long warns(String fragment) {
+        return logs.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN && event.getFormattedMessage().contains(fragment))
+                .count();
+    }
+
+    @Test
     void aTakenMessageIsMovedToAPartitionThatIsNotRead() {
         ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
         poll(config());
@@ -846,8 +1091,13 @@ class EboxInboundConnectorTest {
     }
 
     private Map<String, Object> move(String messageId, String target) {
-        return service(Map.of("operation", "moveToPartition", "registry", "socsec_v3", "messageId", messageId, "targetPartition",
-                target));
+        return move(config(), messageId, target);
+    }
+
+    private Map<String, Object> move(Map<String, Object> config, String messageId, String target) {
+        journal.bind(DOSSIER, "0212345678", "socsec_v3", messageId);
+        return connector.execute(instance(config), Map.of("operation", "moveToPartition", "registry", "socsec_v3", "messageId",
+                messageId, "targetPartition", target), ConnectorCallContext.process(DOSSIER));
     }
 
     @Test
@@ -1050,6 +1300,8 @@ class EboxInboundConnectorTest {
         boolean moveTransportFailure;
         List<String> knownPartitions = List.of("myrmacta", "myrmacta-rh");
         boolean partitionsUnavailable;
+        int partitionsStatus;
+        int partitionChecks;
         boolean unauthorizedOnce;
         /** Numéros d'appel (à partir de 1) qui répondent 401. Le compteur repart à zéro avec le faux client. */
         final Set<Integer> unauthorizedCalls = new HashSet<>();
@@ -1114,7 +1366,11 @@ class EboxInboundConnectorTest {
         @Override
         public List<String> partitions(String partitionApiUrl, Access access, String enterpriseNumber) {
             seen(access);
+            partitionChecks++;
             assertThat(enterpriseNumber).isEqualTo("0212345678");
+            if (partitionsStatus != 0) {
+                throw new EboxClient.EboxResourceException(partitionsStatus);
+            }
             if (partitionsUnavailable) {
                 throw new EboxClient.EboxTransportException("ebox answered HTTP 503");
             }
@@ -1183,6 +1439,44 @@ class EboxInboundConnectorTest {
         @Override
         public void softDelete(UUID id, String tenantId) {
             throw new UnsupportedOperationException();
+        }
+    }
+
+    private static final class MemoryNotices implements EboxPartitionNotices {
+        private final Map<UUID, EboxPartitionCheck> stored = new HashMap<>();
+        int saves;
+        int clears;
+
+        @Override
+        public void save(UUID connectorInstanceId, EboxPartitionCheck check) {
+            saves++;
+            stored.put(connectorInstanceId, check);
+        }
+
+        @Override
+        public void clear(UUID connectorInstanceId) {
+            clears++;
+            stored.remove(connectorInstanceId);
+        }
+
+        @Override
+        public Optional<EboxPartitionCheck> find(UUID connectorInstanceId) {
+            return Optional.ofNullable(stored.get(connectorInstanceId));
+        }
+
+        @Override
+        public Map<UUID, EboxPartitionCheck> findByInstanceIds(Collection<UUID> connectorInstanceIds) {
+            Map<UUID, EboxPartitionCheck> found = new LinkedHashMap<>();
+            if (connectorInstanceIds == null) {
+                return found;
+            }
+            for (UUID id : connectorInstanceIds) {
+                EboxPartitionCheck check = stored.get(id);
+                if (check != null) {
+                    found.put(id, check);
+                }
+            }
+            return found;
         }
     }
 

@@ -99,6 +99,8 @@ export default {
     enabled: 'actif',
     disabled: 'inactif',
     secrets: 'secrets : {names}',
+    partitionMissing: 'Partition absente de l’eBox : {names}. Elle n’est pas lue.',
+    partitionForbidden: 'L’API Partition refuse l’accès (HTTP 403). Le contrôle des partitions ne peut pas confirmer la configuration.',
     toggle: 'Basculer',
     remove: 'Supprimer',
     failures: 'Échecs de lecture',

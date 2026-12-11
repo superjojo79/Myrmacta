@@ -333,6 +333,110 @@ class MailRoomExampleIT {
         }
     }
 
+    /**
+     * TODO §166 (D-EBOX-TARGET-EXISTS, D-EBOX-PARTITION-NOTICE) — la brique « Classer le message eBox » est déployée et
+     * exécutée : {@code changePartition} part vers une cible que l'API Partition connaît. Une partition configurée absente
+     * est visible par l'administrateur du tenant, pas par un autre rôle.
+     */
+    @Test
+    void classifyingAnEboxMessageDeploysTheMoveBrick_andShowsAMissingPartitionToTheTenantAdmin() throws Exception {
+        configureTheExample();
+        JsonNode example = JSON.readTree(EXAMPLE.resolve("config/connecteur-ebox.exemple.json").toFile());
+        try (FakeEboxServer ebox = new FakeEboxServer()) {
+            ebox.knownPartitions.add("myrmacta-traite");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> config = new java.util.HashMap<>(JSON.convertValue(example.get("config"), Map.class));
+            config.put("registryUrl", ebox.registryUrl());
+            config.put("oauthTokenUrl", ebox.tokenUrl());
+            config.put("partitionApiUrl", ebox.partitionApiUrl());
+            config.put("partitions", "myrmacta,myrmacta-fantome");
+            config.put("oauthClientId", "commune-test");
+            config.put("oauthPrivateKey", rsaPrivateKeyPem());
+            config.put("oauthCertThumbprint", "ab".repeat(32));
+            String subject = "Avis à classer " + UUID.randomUUID();
+            ebox.add(new FakeEboxServer.Message("onss-" + UUID.randomUUID(), "myrmacta", subject, "0206731645",
+                    "2026-11-19T08:00:00+01:00", "avis.pdf", "%PDF-1.4 avis".getBytes(StandardCharsets.US_ASCII),
+                    "Veuillez trouver votre avis en annexe."));
+            // Activée : le déploiement de la brique n'accepte qu'une instance de service active.
+            Map<String, Object> request = Map.of("name", example.get("name").asString() + " " + UUID.randomUUID(), "connectorType",
+                    example.get("connectorType").asString(), "enabled", true, "config", config);
+            JsonNode created = JSON.readTree(mockMvc.perform(post("/api/connectors").with(user("admin-courrier", "TENANT_ADMIN"))
+                            .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(request)))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+            ConnectorInstanceData instance = new ConnectorInstanceData(UUID.fromString(created.get("id").asString()), TENANT,
+                    created.get("name").asString(), "ebox-inbound", true, config);
+
+            triggerRuntime.onIncomingEvent(instance, Map.of());
+
+            String mailId = awaitMailDossierByField("objet", subject);
+            ProcessInstance sorting = awaitSortingTask(mailId);
+            String messageId = String.valueOf(runtimeService.getVariable(sorting.getId(), "eboxMessageId"));
+            JsonNode shown = JSON.readTree(mockMvc.perform(get("/api/connectors/{id}", instance.id())
+                            .with(user("admin-courrier", "TENANT_ADMIN")))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            assertThat(shown.get("partitionCheck").get("code").asString()).isEqualTo("MISSING");
+            assertThat(shown.get("partitionCheck").get("detail").asString()).isEqualTo("myrmacta-fantome");
+            mockMvc.perform(get("/api/connectors/{id}", instance.id()).with(user(OPERATOR, "DOSSIER_MANAGER")))
+                    .andExpect(status().isForbidden());
+
+            // Préfixe « z » : la liste admin est triée par clé, 20 par page. Une clé avant « smokeProcess »
+            // ferait sortir ce process de la première page des autres tests qui partagent la base.
+            String key = "zClasserEbox" + UUID.randomUUID().toString().replace("-", "");
+            try {
+            mockMvc.perform(post("/api/workflow-type-configs").with(user("admin-courrier", "TENANT_ADMIN")).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                      "workflowKey": "%s",
+                                      "label": "Classer le message eBox",
+                                      "statusDefinitions": [
+                                        {"code": "STARTED", "label": "Démarré", "initial": true, "outcome": "NONE"}
+                                      ],
+                                      "allowedDossierStatuses": ["OUVERT"],
+                                      "observerUserIds": []
+                                    }
+                                    """.formatted(key)))
+                    .andExpect(status().isCreated());
+            mockMvc.perform(multipart("/api/workflow-bpmn-deployments")
+                            .file(new MockMultipartFile("file", key + ".bpmn20.xml", "application/xml",
+                                    classerBpmn(key, instance.id(), "myrmacta-traite")))
+                            .with(user("admin-courrier", "TENANT_ADMIN")).with(csrf()))
+                    .andExpect(status().isCreated());
+            var started = runtimeService.startProcessInstanceByKeyAndTenantId(key, "classer-" + messageId,
+                    Map.of("dossierId", mailId, "eboxRegistre", "socsec_v3", "eboxMessageId", messageId), TENANT);
+
+            assertThat(runtimeService.createProcessInstanceQuery().processInstanceId(started.getId()).count()).isZero();
+            assertThat(historyService.createHistoricVariableInstanceQuery().processInstanceId(started.getId())
+                    .variableName("eboxClasse").singleResult().getValue()).isEqualTo(true);
+            assertThat(historyService.createHistoricVariableInstanceQuery().processInstanceId(started.getId())
+                    .variableName("eboxDejaClasse").singleResult().getValue()).isEqualTo(false);
+            assertThat(ebox.moved).containsExactly(messageId + "->myrmacta-traite");
+            assertThat(ebox.requests).anyMatch(line -> line.startsWith("POST ") && line.contains("/changePartition"));
+            } finally {
+                // La liste des configurations est paginée par clé (20) : cette clé, avant « smokeProcess »,
+                // ferait sortir le test de l'API workflow de la première page.
+                jdbc.update("delete from workflow_type_config where tenant_id = ? and workflow_key = ?", TENANT, key);
+            }
+        }
+    }
+
+    private static byte[] classerBpmn(String key, UUID connectorId, String target) {
+        return """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn"
+                             targetNamespace="http://myrmacta/test">
+                  <process id="%s" isExecutable="true">
+                    <startEvent id="start"/>
+                    <sequenceFlow sourceRef="start" targetRef="classer"/>
+                    <serviceTask id="classer" flowable:delegateExpression="${eboxMoveTask}"
+                                 flowable:connectorInstanceId="%s" flowable:eboxPartitionCible="%s"/>
+                    <sequenceFlow sourceRef="classer" targetRef="end"/>
+                    <endEvent id="end"/>
+                  </process>
+                </definitions>
+                """.formatted(key, connectorId, target).getBytes(StandardCharsets.UTF_8);
+    }
+
     private static String rsaPrivateKeyPem() throws java.security.GeneralSecurityException {
         java.security.KeyPairGenerator generator = java.security.KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);

@@ -5,7 +5,9 @@ import be.myrmacta.domain.connector.model.ConnectorCapability;
 import be.myrmacta.domain.connector.model.ConnectorInstanceData;
 import be.myrmacta.domain.connector.port.out.ConnectorCatalog;
 import be.myrmacta.domain.connector.usecase.ManageConnectorInstanceUseCaseImpl;
+import be.myrmacta.domain.mailroom.model.EboxPartitionCheck;
 import be.myrmacta.infrastructure.connector.i18n.ConnectorCatalogLocalizer;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -83,9 +85,15 @@ record ConnectorResponse(
         String connectorType,
         boolean enabled,
         Map<String, Object> config,
-        Map<String, Boolean> secretConfigured) {
+        Map<String, Boolean> secretConfigured,
+        // TODO §166 (D-EBOX-PARTITION-NOTICE) — absent tant que le contrôle de partitions n'a rien à signaler.
+        @JsonInclude(JsonInclude.Include.NON_NULL) PartitionCheckResponse partitionCheck) {
 
     static ConnectorResponse from(ConnectorInstanceData data, ConnectorCatalog catalog) {
+        return from(data, catalog, null);
+    }
+
+    static ConnectorResponse from(ConnectorInstanceData data, ConnectorCatalog catalog, EboxPartitionCheck partitionCheck) {
         MaskedConfig masked = maskSecrets(data.connectorType(), data.config(), catalog);
         return new ConnectorResponse(
                 data.id(),
@@ -94,7 +102,15 @@ record ConnectorResponse(
                 data.connectorType(),
                 data.enabled(),
                 masked.config(),
-                masked.secretConfigured());
+                masked.secretConfigured(),
+                PartitionCheckResponse.from(partitionCheck));
+    }
+
+    /** Code {@code MISSING} (detail = identifiants) ou {@code FORBIDDEN} (detail vide). */
+    record PartitionCheckResponse(String code, String detail) {
+        static PartitionCheckResponse from(EboxPartitionCheck check) {
+            return check == null ? null : new PartitionCheckResponse(check.code(), check.detail());
+        }
     }
 
     // Reuses ManageConnectorInstanceUseCaseImpl.isSecretKey (name heuristic) plus

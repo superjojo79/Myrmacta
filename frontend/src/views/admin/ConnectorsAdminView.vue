@@ -26,6 +26,12 @@ import {
 } from '@/components/connectors/connectorConfig'
 import { useAdminListQuery } from '@/composables/useAdminListQuery'
 
+/** Constat renvoyé par l'API quand l'eBox signale une partition absente ou un refus 403. */
+interface PartitionCheck {
+  code: string
+  detail: string
+}
+
 const { t } = useI18n()
 const { locale } = useLocale()
 const { page, size } = useAdminListQuery()
@@ -138,10 +144,29 @@ function ingressOf(connector: Connector) {
   return ingressUrlFor(connector, globalThis.location.origin, apiContextPath())
 }
 
+function partitionCheckOf(connector: Connector): PartitionCheck | null {
+  const check = (connector as Connector & { partitionCheck?: PartitionCheck | null }).partitionCheck
+  return check ?? null
+}
+
+function partitionNotice(check: PartitionCheck | null): string | null {
+  if (!check) {
+    return null
+  }
+  if (check.code === 'MISSING') {
+    return t('admin.connectors.partitionMissing', { names: check.detail })
+  }
+  if (check.code === 'FORBIDDEN') {
+    return t('admin.connectors.partitionForbidden')
+  }
+  return null
+}
+
 const listedConnectors = computed(() =>
   connectors.value.map((connector) => ({
     connector,
     ingress: ingressOf(connector),
+    partitionNotice: partitionNotice(partitionCheckOf(connector)),
   })),
 )
 
@@ -189,12 +214,15 @@ const listedConnectors = computed(() =>
       <button type="submit">{{ t('admin.connectors.create') }}</button>
     </form>
     <ul data-testid="connector-list">
-      <li v-for="{ connector: c, ingress } in listedConnectors" :key="c.id">
+      <li v-for="{ connector: c, ingress, partitionNotice: notice } in listedConnectors" :key="c.id">
         <div>
           <strong>{{ c.name }}</strong> ({{ c.connectorType }}) — {{ c.enabled ? t('admin.connectors.enabled') : t('admin.connectors.disabled') }}
           <span v-if="Object.keys(c.secretConfigured || {}).length" class="secrets">
             {{ t('admin.connectors.secrets', { names: Object.keys(c.secretConfigured).join(', ') }) }}
           </span>
+          <p v-if="notice" class="partition-check" data-testid="ebox-partition-check">
+            {{ notice }}
+          </p>
           <ConnectorIngressUrl v-if="ingress" :kind="ingress.kind" :url="ingress.url" />
         </div>
         <div>
@@ -249,6 +277,10 @@ li {
   display: block;
   font-size: 0.85rem;
   opacity: 0.7;
+}
+.partition-check {
+  margin: 0.25rem 0 0;
+  color: #c92a2a;
 }
 .defs {
   font-size: 0.9rem;

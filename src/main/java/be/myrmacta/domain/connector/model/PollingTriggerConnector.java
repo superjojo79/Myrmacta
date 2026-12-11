@@ -2,6 +2,7 @@ package be.myrmacta.domain.connector.model;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * TODO §87 (revue adversariale D3c/D3d, H2) — connecteur TRIGGER qui <b>interroge</b> une source (boîte e-mail, bus) : chaque
@@ -29,8 +30,19 @@ public interface PollingTriggerConnector extends TriggerConnector {
             return new Outcome(0);
         }
 
-        /** Sort d'une remise : le nombre de pièces écartées. */
-        record Outcome(int rejectedAttachments) {}
+        /**
+         * Sort d'une remise : pièces écartées, dossier créé, références stockées à effacer si la transaction est annulée
+         * (TODO §165, D-EBOX-PURGE).
+         */
+        record Outcome(int rejectedAttachments, UUID dossierId, List<String> storedRefs) {
+            public Outcome {
+                storedRefs = storedRefs == null ? List.of() : List.copyOf(storedRefs);
+            }
+
+            public Outcome(int rejectedAttachments) {
+                this(rejectedAttachments, null, List.of());
+            }
+        }
     }
 
     @Override

@@ -103,8 +103,11 @@ const admin: typeof fr = {
     secrets: 'secrets: {names}',
     toggle: 'Toggle',
     remove: 'Delete',
+    failures: 'Read failures',
+    noFailures: 'No failing message.',
+    failureLine: '{message} · {registry} · {count} · {reason}',
     ingress: { callback: 'Callback URL', webhook: 'Webhook URL', copyAria: 'Copy {title}', copy: 'Copy', copied: 'Copied' },
-    errors: { load: 'Unable to load', create: 'Unable to create' },
+    errors: { load: 'Unable to load', create: 'Unable to create', failures: 'Unable to load the failures' },
   },
   bpmnEditor: {
     title: 'BPMN diagram editor',

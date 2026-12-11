@@ -9,6 +9,8 @@ import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.mockito.ArgumentCaptor;
 import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -45,6 +47,24 @@ class S3StorageAdapterTest {
 
         assertThat(storage.exists("tenant_dev", ref)).isTrue();
         assertThat(storage.retrieve("tenant_dev", ref)).isEqualTo(pdf);
+    }
+
+    @Test
+    void aRolledBackTransactionDeletesTheObject() {
+        S3Client client = mock(S3Client.class);
+        S3StorageAdapter storage = new S3StorageAdapter(client, "myrmacta-docs");
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            String ref = storage.store("tenant_dev", "application/pdf", new byte[] {1});
+            for (TransactionSynchronization synchronization : TransactionSynchronizationManager.getSynchronizations()) {
+                synchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+            }
+            ArgumentCaptor<DeleteObjectRequest> captor = ArgumentCaptor.forClass(DeleteObjectRequest.class);
+            verify(client).deleteObject(captor.capture());
+            assertThat(captor.getValue().key()).isEqualTo(ref);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test

@@ -47,4 +47,24 @@ interface SpringDataEboxMessageJournalRepository extends JpaRepository<EboxMessa
             @Param("partition") String partition,
             @Param("instanceId") UUID instanceId,
             @Param("takenAt") Instant takenAt);
+
+    /** Même insertion, avec le dossier de courrier (D-EBOX-DOSSIER). Le paramètre est toujours non nul. */
+    @Modifying(flushAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            insert into ebox_message_journal
+                (id, tenant_id, enterprise_number, registry_id, message_id, partition_id, connector_instance_id, taken_at, dossier_id)
+            values (cast(:id as uuid), :tenantId, :enterpriseNumber, :registryId, :messageId, :partition,
+                    cast(:instanceId as uuid), cast(:takenAt as timestamptz), cast(:dossierId as uuid))
+            on conflict (tenant_id, enterprise_number, registry_id, message_id) do nothing
+            """)
+    int insertIfAbsentWithDossier(
+            @Param("id") UUID id,
+            @Param("tenantId") String tenantId,
+            @Param("enterpriseNumber") String enterpriseNumber,
+            @Param("registryId") String registryId,
+            @Param("messageId") String messageId,
+            @Param("partition") String partition,
+            @Param("instanceId") UUID instanceId,
+            @Param("takenAt") Instant takenAt,
+            @Param("dossierId") UUID dossierId);
 }

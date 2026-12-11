@@ -19,7 +19,9 @@ import be.myrmacta.domain.mailroom.port.out.MailMessageIndex;
 import be.myrmacta.domain.workflow.model.TriggerOutboxPayload;
 import be.myrmacta.domain.workflow.port.out.OutboxRepository;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -90,7 +92,8 @@ public final class ConnectorTriggerRuntimeImpl implements ConnectorTriggerRuntim
                 // Issue #277 : le connecteur peut annuler la remise d'un événement dont les pièces ont été écartées
                 @Override
                 public Outcome deliverAndReport(WorkflowTriggerEvent event) {
-                    return new Outcome(handle(instance, event).rejectedAttachments());
+                    Delivery delivery = handle(instance, event);
+                    return new Outcome(delivery.rejectedAttachments(), delivery.dossierId(), delivery.storedRefs());
                 }
             });
             return;
@@ -118,9 +121,13 @@ public final class ConnectorTriggerRuntimeImpl implements ConnectorTriggerRuntim
         recordInboundMail(instance, event, dossierId);
         Map<String, Object> variables = event.variables();
         int rejected = 0;
+        List<String> storedRefs = new ArrayList<>();
         if (!event.attachments().isEmpty()) {
             try {
-                rejected = attachInboundFiles.attach(dossierId, "connector:" + instance.id(), event.attachments()).rejections().size();
+                AttachInboundFilesUseCase.Report report =
+                        attachInboundFiles.attach(dossierId, "connector:" + instance.id(), event.attachments());
+                rejected = report.rejections().size();
+                storedRefs.addAll(report.storedRefs());
             } catch (RuntimeException storageFailure) {
                 // Panne de stockage : le dossier existe déjà ; on ne le laisse pas sans processus, les pièces sont signalées perdues.
                 rejected = event.attachments().size();
@@ -137,7 +144,7 @@ public final class ConnectorTriggerRuntimeImpl implements ConnectorTriggerRuntim
                 event.processKey(),
                 variables,
                 "connector:" + instance.id()));
-        return new Delivery(dossierId, rejected);
+        return new Delivery(dossierId, rejected, storedRefs);
     }
 
     /** Un identifiant illisible ou trop long n'est pas inscrit : il ne rattachera rien, sans empêcher le courrier. */

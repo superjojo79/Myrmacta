@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import be.myrmacta.domain.connector.model.ConnectorCallContext;
 import be.myrmacta.domain.connector.model.ConnectorInstanceData;
 import be.myrmacta.domain.connector.model.InboundAttachment;
 import be.myrmacta.domain.connector.port.in.ConnectorTriggerRuntime;
@@ -326,7 +327,8 @@ class MailRoomExampleIT {
             // TODO §150 (D-EBOX-ACTION) — l'étape « Marquer l'action eBox comme faite » confirme la seule action ouverte.
             String messageId = String.valueOf(runtimeService.getVariable(sorting.getId(), "eboxMessageId"));
             assertThat(eboxConnector.execute(instance, Map.of("operation", "markActionExecuted", "registry", "socsec_v3",
-                    "messageId", messageId))).containsEntry("eboxActionId", "act-1");
+                    "messageId", messageId), ConnectorCallContext.process(UUID.fromString(mailId))))
+                    .containsEntry("eboxActionId", "act-1");
             assertThat(ebox.executedActions).containsExactly(messageId + "/act-1");
         }
     }

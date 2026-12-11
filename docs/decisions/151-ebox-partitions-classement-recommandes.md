@@ -31,8 +31,8 @@ que des événements de documents (`newDocument`, `readDocument`…) : il n'y a 
   et n'est lue par aucune instance `ebox-inbound` active du tenant sur la même eBox : le message serait relu et quitterait
   la vue des agents. Le message doit avoir été lu dans une partition de l'instance appelée (partition inscrite au
   journal). Mêmes gardes que D-EBOX-ACTION : connecteur littéral de type `ebox-inbound`, message inscrit au journal de ce
-  tenant et de cette eBox, opération servie à un process seulement, message lu dans les variables `eboxRegistre` et
-  `eboxMessageId`, sinon dans les champs de même nom du dossier. **Rejeu** : sur un refus 400, 404 ou 409, le message est
+  tenant et de cette eBox, opération servie à un process seulement. Depuis §165 (D-EBOX-DOSSIER), le message est celui lié
+  au dossier, et non plus les variables `eboxRegistre` et `eboxMessageId` ni les champs de même nom. **Rejeu** : sur un refus 400, 404 ou 409, le message est
   relu (`GET /ebox/messages/{id}`, `recipient.partition`) ; s'il est déjà dans la cible, l'étape passe avec
   `eboxClasse` et `eboxDejaClasse` à vrai. Sinon l'étape échoue avec un message qui dit la cause (404 : cible inconnue ou
   message disparu ; 410 : message expiré). Une erreur 5xx échoue sans relecture. `eboxClasse`, `eboxDejaClasse` et les

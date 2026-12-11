@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
 import { asPage, listAllPages, type Page } from './page'
 
+describe('asPage', () => {
+  it('defaults the size and counts pages from the content', () => {
+    expect(asPage(['a', 'b', 'c'])).toMatchObject({ size: 20, totalElements: 3, totalPages: 1, page: 0 })
+    expect(asPage([])).toMatchObject({ totalElements: 0, totalPages: 0, size: 20 })
+    expect(asPage(['a', 'b', 'c'], { size: 2 })).toMatchObject({ size: 2, totalPages: 2 })
+    expect(asPage([], { size: 0, totalElements: 0 })).toMatchObject({ size: 0, totalPages: 0 })
+  })
+})
+
 describe('listAllPages', () => {
   it('concatenates two pages until totalElements', async () => {
     const fetchPage = vi.fn(async (page: number, size: number): Promise<Page<string>> => {
@@ -36,5 +45,11 @@ describe('listAllPages', () => {
     const all = await listAllPages(fetchPage, 100)
     expect(all).toEqual(['only'])
     expect(fetchPage).toHaveBeenCalledTimes(2)
+  })
+
+  it('treats a missing page content as empty', async () => {
+    const fetchPage = vi.fn(async (): Promise<Page<string>> => ({ content: undefined as unknown as string[] }))
+    await expect(listAllPages(fetchPage, 10)).resolves.toEqual([])
+    expect(fetchPage).toHaveBeenCalledTimes(1)
   })
 })

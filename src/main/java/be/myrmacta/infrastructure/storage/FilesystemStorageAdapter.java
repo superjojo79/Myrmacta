@@ -27,6 +27,7 @@ public class FilesystemStorageAdapter implements DocumentStoragePort {
             Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
             Files.write(tmp, content);
             Files.move(tmp, target);
+            StorageRollback.purgeOnRollback(() -> delete(tenantId, storageRef));
             return storageRef;
         } catch (IOException ex) {
             throw new DocumentStorageException("Failed to store document: " + storageRef, ex);

@@ -38,6 +38,10 @@ class EboxMessageJournalJpaEntity {
     @Column(name = "taken_at", nullable = false)
     private Instant takenAt;
 
+    /** TODO §165 (D-EBOX-DOSSIER) — dossier de courrier créé pour ce message ; nul si la ligne est antérieure au lien. */
+    @Column(name = "dossier_id")
+    private UUID dossierId;
+
     protected EboxMessageJournalJpaEntity() {}
 
     String messageId() {
@@ -45,6 +49,7 @@ class EboxMessageJournalJpaEntity {
     }
 
     EboxTakenMessage toDomain() {
-        return new EboxTakenMessage(tenantId, enterpriseNumber, registryId, messageId, partition, connectorInstanceId, takenAt);
+        return new EboxTakenMessage(tenantId, enterpriseNumber, registryId, messageId, partition, connectorInstanceId, takenAt,
+                dossierId);
     }
 }

@@ -111,3 +111,5 @@ databaseChangeLog:
       file: db/changelog/changes/055-ebox-send-reservation.yaml
   - include:
       file: db/changelog/changes/056-connector-contract.yaml
+  - include:
+      file: db/changelog/changes/057-ebox-dossier-binding-and-failures.yaml

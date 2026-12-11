@@ -403,7 +403,7 @@ class MailRoomExampleIT {
                             .with(user("admin-courrier", "TENANT_ADMIN")).with(csrf()))
                     .andExpect(status().isCreated());
             var started = runtimeService.startProcessInstanceByKeyAndTenantId(key, "classer-" + messageId,
-                    Map.of("eboxRegistre", "socsec_v3", "eboxMessageId", messageId), TENANT);
+                    Map.of("dossierId", mailId, "eboxRegistre", "socsec_v3", "eboxMessageId", messageId), TENANT);
 
             assertThat(runtimeService.createProcessInstanceQuery().processInstanceId(started.getId()).count()).isZero();
             assertThat(historyService.createHistoricVariableInstanceQuery().processInstanceId(started.getId())

@@ -1478,7 +1478,6 @@ class EboxInboundConnectorTest {
             }
             return found;
         }
-        }
     }
 
     private DocumentStoragePort storage() {

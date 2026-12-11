@@ -1169,7 +1169,9 @@ le logiciel Web eID : il n'est jamais transmis à la page ni à Myrmacta.
   endroit : « Signé avec la carte eID », votre nom tel qu'il figure dans le certificat et la date (heure de
   Bruxelles). Votre numéro de registre national n'y figure pas. Sans repère, ou si le cadre ne tient pas à cet endroit (bord de page, autre cadre ou texte déjà présent), la
   signature est invisible dans la page
-  mais reste visible dans le panneau Signatures du lecteur PDF.
+  mais reste visible dans le panneau Signatures du lecteur PDF. Une page d'environ 3 100 points de côté, ou une image
+  de plus de 9 millions de pixels, ne peut pas être signée ici : la page le dit avant de demander le code PIN.
+  Renvoyer le même fichier ne change rien ; contactez la personne qui vous l'a transmis.
 
 **Signer hors de la page (si l'exploitant l'a activé).** Si la signature dans la page ne fonctionne pas et que ce
 choix vous est proposé, cliquez sur « Télécharger le document
@@ -1193,6 +1195,7 @@ sans le modifier. Puis choisissez le PDF signé et cliquez sur « Envoyer le doc
 | Vérification de la carte impossible | Réessayez dans quelques minutes. |
 | Cette carte a déjà servi à signer ce document | Chaque signataire utilise sa propre carte. |
 | La préparation de la signature a expiré | Cliquez de nouveau sur « Signer avec ma carte eID ». |
+| Page ou image trop grande pour être signée ici | Contactez la personne qui vous a envoyé le document. Le renvoyer tel quel échoue de la même façon. |
 
 Les autres messages (logiciel eID absent ou qui ne répond pas, lecteur ou carte non trouvés, signature annulée,
 délai dépassé) indiquent ce qu'il faut vérifier : logiciel démarré, lecteur branché, carte insérée. Cliquez

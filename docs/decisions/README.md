@@ -181,6 +181,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 161 | [Nettoyage des PostgreSQL embarqués en fin de mesure PIT](161-nettoyage-en-fin-de-mesure-pit.md) | clos | — |
 | 162 | [Fonctions de date et de durée du JSONata borné](162-fonctions-de-date-et-de-duree.md) | clos | — |
 | 163 | [Overlays signés : extensions installées côté serveur](163-overlays-signes-extensions-installees-cote-serveur.md) | ouvert | [Points ouverts › Security](section-points-security.md) |
+| 164 | [Bornes du rendu et de la lecture pour la signature eID visible](164-bornes-de-la-signature-eid-visible.md) | clos | — |
 | 166 | [eBox : partition cible vérifiée, signalement à l'administrateur](166-ebox-partition-cible-et-signalement.md) | clos | — |
 
 ## Sections de l'ancien registre

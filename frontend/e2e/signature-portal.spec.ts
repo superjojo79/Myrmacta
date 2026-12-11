@@ -27,6 +27,8 @@ async function mockSignatureApi(
     context?: typeof CONTEXT
     /** Issue #10 — réponse au téléversement du PDF signé (200 SIGNED par défaut). */
     upload?: { status: number; body: unknown; contentType?: string }
+    /** Réponse de `card-signature/prepare` (200 par défaut). Un 422 arrive avant le code PIN. */
+    prepare?: { status: number; body: unknown; contentType?: string }
     /** Lot 3b — réponse de `card-signature/complete` (200 SIGNED par défaut). */
     complete?: { status: number; body: unknown; contentType?: string }
   } = {},
@@ -49,11 +51,11 @@ async function mockSignatureApi(
     } else if (path.endsWith('/card-signature/prepare')) {
       calls.push('prepare')
       bodies.prepare = request.postDataJSON()
-      await route.fulfill({
+      const reply = opts.prepare ?? {
         status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ digest: 'RElHRVNUX1NFUlZFVVI=', hashFunction: 'SHA-256', signingTime: '2026-11-14T10:00:00Z', documentDigest: 'abc123' }),
-      })
+        body: { digest: 'RElHRVNUX1NFUlZFVVI=', hashFunction: 'SHA-256', signingTime: '2026-11-14T10:00:00Z', documentDigest: 'abc123' },
+      }
+      await route.fulfill({ status: reply.status, contentType: reply.contentType ?? 'application/json', body: JSON.stringify(reply.body) })
     } else if (path.endsWith('/card-signature/complete')) {
       calls.push('complete')
       bodies.complete = request.postDataJSON()
@@ -337,6 +339,24 @@ test('E2E-SIG-22 external signer sees why the server refused the card signature 
   await page.getByRole('button', { name: 'Signer avec ma carte eID' }).click()
   await expect(page.getByRole('alert')).toContainText('préparation de la signature a expiré')
   expect(calls).toEqual(['prepare', 'complete'])
+
+  await page.unroute('**/api/portal/signature**')
+  await mockSignatureApi(page, {
+    context: CARD_CONTEXT,
+    complete: { status: 422, contentType: 'application/problem+json', body: { status: 422, code: 'SIGNATURE_ANCHOR_READ_TIMEOUT' } },
+  })
+  await page.getByRole('button', { name: 'Signer avec ma carte eID' }).click()
+  await expect(page.getByRole('alert')).toContainText('lecture du document a pris trop de temps')
+
+  await page.unroute('**/api/portal/signature**')
+  const beforePin = await mockSignatureApi(page, {
+    context: CARD_CONTEXT,
+    prepare: { status: 422, contentType: 'application/problem+json', body: { status: 422, code: 'SIGNATURE_PAGE_TOO_LARGE' } },
+  })
+  await page.getByRole('button', { name: 'Signer avec ma carte eID' }).click()
+  await expect(page.getByRole('alert')).toContainText('trop grande')
+  await expect(page.getByRole('alert')).not.toContainText('sans rien changer')
+  expect(beforePin).toEqual(['prepare'])
 })
 
 test('E2E-SIG-23 a card error from the bridge is explained without calling the server again', async ({ page }) => {

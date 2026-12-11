@@ -216,10 +216,18 @@ public final class DssSignedPdfVerifier implements SignedPdfVerifier {
                 log.info("eID signed upload refused: a new annotation overlaps another one");
                 return true;
             }
-            if (limits.visualComparisonMaxPages() > 0
-                    && !differences.getVisualDifferences(baseReader, finalReader).isEmpty()) {
-                log.info("eID signed upload refused: visual difference with the delivered document");
-                return true;
+            if (limits.visualComparisonMaxPages() > 0) {
+                try {
+                    BlankZone.renderWithinBudget(baseReader.getPDDocument(), limits.visualComparisonMaxPages());
+                    BlankZone.renderWithinBudget(finalReader.getPDDocument(), limits.visualComparisonMaxPages());
+                } catch (BlankZone.TooLarge tooLarge) {
+                    log.info("eID signed upload refused: page or image exceeds the pixel budget");
+                    return true;
+                }
+                if (!differences.getVisualDifferences(baseReader, finalReader).isEmpty()) {
+                    log.info("eID signed upload refused: visual difference with the delivered document");
+                    return true;
+                }
             }
             return false;
         } catch (IOException unreadable) {

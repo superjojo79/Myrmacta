@@ -388,6 +388,8 @@ final class FinalGraphWalk {
         try {
             return BlankZone.isBlank(before, signatureWidgetPage, rect)
                     ? null : "visible signature placed over content of the delivered document";
+        } catch (BlankZone.TooLarge tooLarge) {
+            return "visible signature zone exceeds the pixel budget";
         } catch (IOException | RuntimeException unreadable) {
             return "page under the visible signature cannot be rendered";
         }

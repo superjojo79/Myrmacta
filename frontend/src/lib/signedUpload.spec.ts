@@ -6,6 +6,8 @@ describe('signedUpload helpers (issue #10)', () => {
     for (const code of SIGNED_UPLOAD_REJECTIONS) {
       expect(rejectionMessageKey('p', code)).toBe(`p.rejections.${code}`)
     }
+    expect(rejectionMessageKey('p', 'SIGNATURE_ANCHOR_READ_TIMEOUT')).toBe('p.rejections.SIGNATURE_ANCHOR_READ_TIMEOUT')
+    expect(rejectionMessageKey('p', 'SIGNATURE_PAGE_TOO_LARGE')).toBe('p.rejections.SIGNATURE_PAGE_TOO_LARGE')
     expect(rejectionMessageKey('p', 'SOMETHING_NEW')).toBe('p.rejections.unknown')
     expect(rejectionMessageKey('p', undefined)).toBe('p.rejections.unknown')
     expect(rejectionMessageKey('p', null)).toBe('p.rejections.unknown')

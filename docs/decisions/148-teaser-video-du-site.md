@@ -33,7 +33,7 @@ seul mouvement est un fondu d'entrée.
   un projet Node à part (`scripts/video/remotion/`, React). Les textes viennent du fichier JSON du teaser et passent
   en `--props`. Le montage reste dans le pipeline existant (ffmpeg). Outillage de développement, comme D-VIDEO-PIPELINE :
   hors `frontend/`, hors jar, hors `test:all`, hors CI et hors Dependabot. Versions `remotion` et `@remotion/*`
-  identiques et exactes (4.0.540, React 19.3.1). Police système (Segoe UI) et couleurs de `card.html` ; logo lu dans
+  identiques et exactes (4.0.549, React 19.3.1). Police système (Segoe UI) et couleurs de `card.html` ; logo lu dans
   `frontend/src/assets/brand/` (`--public-dir`), sans copie : pas d'appel réseau au rendu.
   - Navigateur de rendu : le Chromium headless de Playwright, déjà installé pour les captures
     (`chromium_headless_shell-*`), environ 4 s par carton. Edge, essayé d'abord (lot 1), ouvre une vraie fenêtre et

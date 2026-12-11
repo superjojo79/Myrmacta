@@ -61,6 +61,8 @@
         <!-- PostgreSQL embarqué (tests + mode démo/QA) — version majeure alignée sur docker-compose
              (postgres:17-alpine). Les binaires sont fournis par le BOM zonky ci-dessous. -->
         <embedded-postgres.version>2.2.3</embedded-postgres.version>
+        <!-- Overlays WASM (TODO §163, D-OVERLAY-RUNTIME) : Chicory, runtime WebAssembly en pur Java (Apache-2.0). -->
+        <chicory.version>1.7.5</chicory.version>
         <embedded-postgres-binaries.version>17.12.0</embedded-postgres-binaries.version>
         <!-- Kotlin : plus de surcharge. Spring Boot 4.2.0 gère 2.4.21 (CVE-2026-53914 corrigée dès 2.4.20).
              L'exclusion de kotlin-stdlib-common 1.9.10 (okio) reste, sujet distinct, issue #15. -->
@@ -150,6 +152,18 @@
             <groupId>org.jsoup</groupId>
             <artifactId>jsoup</artifactId>
             <version>${jsoup.version}</version>
+        </dependency>
+
+        <!-- Overlays WASM (TODO §163) : interpréteur + compilateur AOT en bytecode (ASM, BSD-3), sans code natif. -->
+        <dependency>
+            <groupId>com.dylibso.chicory</groupId>
+            <artifactId>runtime</artifactId>
+            <version>${chicory.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.dylibso.chicory</groupId>
+            <artifactId>compiler</artifactId>
+            <version>${chicory.version}</version>
         </dependency>
 
         <!-- Templates -->

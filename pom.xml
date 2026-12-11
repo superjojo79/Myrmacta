@@ -39,13 +39,13 @@
         <flying-saucer.version>10.8.0</flying-saucer.version>
         <jsoup.version>1.24.1</jsoup.version>
         <archunit.version>1.5.1</archunit.version>
-        <aws.sdk.version>2.59.11</aws.sdk.version>
+        <aws.sdk.version>2.60.0</aws.sdk.version>
         <!-- connecteurs-cible (lot B1) — batch-import : client SFTP + parseur Excel -->
         <sshj.version>0.41.2</sshj.version>
         <!-- LC2 (TODO §75) — JSONata, port Java de référence (Apache 2.0) -->
         <jsonata.version>0.9.11</jsonata.version>
         <!-- TODO §158 : validateur JSON Schema (déjà tiré en transitif par Spring AI, version alignée). Jackson 3. -->
-        <json-schema-validator.version>3.0.1</json-schema-validator.version>
+        <json-schema-validator.version>3.0.9</json-schema-validator.version>
         <poi.version>6.0.0</poi.version>
         <commons-csv.version>1.14.1</commons-csv.version>
         <!-- TODO §121 (D-CAL-ICS) — lecture des calendriers ICS (BSD-3-Clause), en infrastructure seulement. -->
@@ -432,7 +432,7 @@
         <dependency>
             <groupId>com.icegreen</groupId>
             <artifactId>greenmail-junit5</artifactId>
-            <version>2.1.15</version>
+            <version>2.1.16</version>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -468,7 +468,7 @@
                     <plugin>
                         <groupId>org.codehaus.mojo</groupId>
                         <artifactId>build-helper-maven-plugin</artifactId>
-                        <version>3.8.0</version>
+                        <version>3.9.0</version>
                         <executions>
                             <execution>
                                 <id>add-embedded-sources</id>

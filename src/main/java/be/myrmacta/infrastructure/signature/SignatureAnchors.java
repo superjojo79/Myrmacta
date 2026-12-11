@@ -1,5 +1,6 @@
 package be.myrmacta.infrastructure.signature;
 
+import be.myrmacta.domain.signature.model.SignatureAnchorReadTimeoutException;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
@@ -26,6 +27,9 @@ public final class SignatureAnchors {
     public static final int HEIGHT = 37;
     private static final long MAX_PARSE_MEMORY_BYTES = 64L * 1024 * 1024;
     private static final Duration MAX_READ = Duration.ofSeconds(20);
+
+    /** Lectures PDFBox du repère et du cadre, observées par le test de lecture unique (TODO §164). */
+    public static int documentReads;
 
     private SignatureAnchors() {}
 
@@ -70,8 +74,9 @@ public final class SignatureAnchors {
      * quand le PDF est illisible, chiffré sans droit d'extraction, trop lourd, quand le repère est absent, ou quand sa
      * page est tournée (un cadre n'y serait pas vérifiable).
      *
-     * @throws IllegalStateException si la lecture dépasse son délai : seule entrée non déterministe, donc un échec
-     *     franc (et non « absent ») pour que la préparation et l'assemblage ne divergent jamais
+     * @throws SignatureAnchorReadTimeoutException si la lecture dépasse son délai : seule entrée non déterministe,
+     *     donc un échec franc (et non « absent ») pour que la préparation et l'assemblage ne divergent jamais
+     *     (TODO §164, D-EID-ANCHOR-TIMEOUT)
      */
     public static Optional<AnchorBox> locate(byte[] pdf, int rank) {
         return Optional.ofNullable(find(pdf, rank).box());
@@ -87,12 +92,32 @@ public final class SignatureAnchors {
     }
 
     private static Located find(byte[] pdf, int rank, Duration budget) {
-        Located absent = new Located(null, "absent");
         if (pdf == null || pdf.length == 0 || rank < 1) {
+            return new Located(null, "absent");
+        }
+        try (PDDocument document = open(pdf)) {
+            return find(document, rank, budget);
+        } catch (SignatureAnchorReadTimeoutException timeout) {
+            throw timeout;
+        } catch (IOException | RuntimeException unreadable) {
+            return new Located(null, "absent");
+        }
+    }
+
+    /**
+     * Comme {@link #find(byte[], int)} sur un document déjà ouvert, pour que le contrôle du cadre ne relise pas le
+     * fichier (TODO §164).
+     */
+    public static Located find(PDDocument document, int rank) {
+        return find(document, rank, MAX_READ);
+    }
+
+    private static Located find(PDDocument document, int rank, Duration budget) {
+        Located absent = new Located(null, "absent");
+        if (document == null || rank < 1) {
             return absent;
         }
-        try (PDDocument document = Loader.loadPDF(new RandomAccessReadBuffer(pdf), "", null, null,
-                MemoryUsageSetting.setupMainMemoryOnly(MAX_PARSE_MEMORY_BYTES).streamCache)) {
+        try {
             if (document.isEncrypted() && !document.getCurrentAccessPermission().canExtractContent()) {
                 return absent;
             }
@@ -109,10 +134,17 @@ public final class SignatureAnchors {
             }
             return new Located(toMediaBox(locator.found, page), null);
         } catch (ExtractionTimeout timeout) {
-            throw new IllegalStateException("signature anchor read exceeded its time budget", timeout);
+            throw new SignatureAnchorReadTimeoutException(timeout);
         } catch (IOException | RuntimeException unreadable) {
             return absent;
         }
+    }
+
+    /** Ouverture bornée en mémoire. Chaque appel compte pour {@link #documentReads}. */
+    public static PDDocument open(byte[] pdf) throws IOException {
+        documentReads++;
+        return Loader.loadPDF(new RandomAccessReadBuffer(pdf), "", null, null,
+                MemoryUsageSetting.setupMainMemoryOnly(MAX_PARSE_MEMORY_BYTES).streamCache);
     }
 
     /**
@@ -130,8 +162,7 @@ public final class SignatureAnchors {
     }
 
     private static String text(byte[] pdf) {
-        try (PDDocument document = Loader.loadPDF(new RandomAccessReadBuffer(pdf), "", null, null,
-                MemoryUsageSetting.setupMainMemoryOnly(MAX_PARSE_MEMORY_BYTES).streamCache)) {
+        try (PDDocument document = open(pdf)) {
             if (document.isEncrypted() && !document.getCurrentAccessPermission().canExtractContent()) {
                 return "";
             }

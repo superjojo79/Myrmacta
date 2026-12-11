@@ -21,7 +21,12 @@ export const SIGNED_UPLOAD_REJECTIONS = [
 export type SignedUploadRejection = (typeof SIGNED_UPLOAD_REJECTIONS)[number]
 
 /** Motifs de refus de la signature dans la page : ceux du téléversement, plus la préparation expirée (lot 3b). */
-export const CARD_SIGNATURE_REJECTIONS = [...SIGNED_UPLOAD_REJECTIONS, 'SIGNING_SESSION_EXPIRED'] as const
+export const CARD_SIGNATURE_REJECTIONS = [
+  ...SIGNED_UPLOAD_REJECTIONS,
+  'SIGNING_SESSION_EXPIRED',
+  'SIGNATURE_ANCHOR_READ_TIMEOUT',
+  'SIGNATURE_PAGE_TOO_LARGE',
+] as const
 
 /** Clé du message d'un refus sous `prefix` : le message du code, ou `unknown` pour un code absent ou inconnu. */
 export function rejectionMessageKey(prefix: string, code: string | null | undefined): string {

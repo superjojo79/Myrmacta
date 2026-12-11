@@ -91,6 +91,12 @@ class ChicoryOverlayRuntimeTest {
         long t0 = System.nanoTime();
         assertThat(failureOf(rt, "S")).isEqualTo(OverlayFailure.Code.TIMEOUT);
         assertThat(Duration.ofNanos(System.nanoTime() - t0)).isLessThan(Duration.ofSeconds(5));
+        // Le créneau n'est rendu que lorsque le fil interrompu a réellement fini : on l'attend (borné), sans pause fixe.
+        long giveUp = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (rt.availableSlots() < 1 && System.nanoTime() < giveUp) {
+            Thread.onSpinWait();
+        }
+        assertThat(rt.availableSlots()).isEqualTo(1);
         assertThat(text(rt.invoke("probe", in("Ex")).result())).isEqualTo("{\"ok\":true}");
     }
 

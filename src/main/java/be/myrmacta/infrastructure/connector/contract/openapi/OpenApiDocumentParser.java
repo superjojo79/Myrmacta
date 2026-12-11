@@ -12,6 +12,8 @@ import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.nodes.Tag;
 import org.yaml.snakeyaml.representer.Representer;
+import tools.jackson.core.StreamReadConstraints;
+import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -22,7 +24,14 @@ import tools.jackson.databind.json.JsonMapper;
  */
 final class OpenApiDocumentParser {
 
-    private static final JsonMapper JSON = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
+    /** Même borne de profondeur pour le JSON et pour le YAML (D-CONTRACT-OPENAPI-SAFE-PARSE). */
+    private static final int MAX_NESTING_DEPTH = 64;
+
+    private static final JsonMapper JSON = JsonMapper.builder(JsonFactory.builder()
+                    .streamReadConstraints(StreamReadConstraints.builder().maxNestingDepth(MAX_NESTING_DEPTH).build())
+                    .build())
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .build();
 
     private OpenApiDocumentParser() {}
 
@@ -74,7 +83,7 @@ final class OpenApiDocumentParser {
         options.setMaxAliasesForCollections(20);
         options.setAllowDuplicateKeys(false);
         options.setAllowRecursiveKeys(false);
-        options.setNestingDepthLimit(64);
+        options.setNestingDepthLimit(MAX_NESTING_DEPTH);
         options.setCodePointLimit(maxBytes);
         DumperOptions dumper = new DumperOptions();
         return new Yaml(new PlainConstructor(options), new Representer(dumper), dumper, options);

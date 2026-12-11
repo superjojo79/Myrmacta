@@ -59,6 +59,13 @@ class OpenApiDocumentParserTest {
     }
 
     @Test
+    void acceptsJsonNestingAtTheLimitAndRefusesOneMoreLevel() {
+        // L'objet racine compte pour un niveau, comme la racine YAML : 64 objets imbriqués passent, 65 non.
+        assertThat(parse(jsonNested(64), 100_000)).containsKey("a");
+        refused(jsonNested(65), 100_000, "openapi: unreadable document (StreamConstraintsException)");
+    }
+
+    @Test
     void acceptsTwentyCollectionAliasesAndRefusesTwentyOne() {
         assertThat(parse(aliases(20), 100_000)).containsKeys("a", "b");
         refused(aliases(21), 100_000, UNREADABLE_YAML);
@@ -109,6 +116,10 @@ class OpenApiDocumentParserTest {
         String prefix = "{\"k\":\"";
         String suffix = "\"}";
         return prefix + "a".repeat(bytes - prefix.length() - suffix.length()) + suffix;
+    }
+
+    private static String jsonNested(int levels) {
+        return "{\"a\":".repeat(levels - 1) + "{\"a\":1}" + "}".repeat(levels - 1);
     }
 
     private static String nested(int flowLevels) {

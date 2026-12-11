@@ -103,8 +103,11 @@ export default {
     partitionForbidden: 'L’API Partition refuse l’accès (HTTP 403). Le contrôle des partitions ne peut pas confirmer la configuration.',
     toggle: 'Basculer',
     remove: 'Supprimer',
+    failures: 'Échecs de lecture',
+    noFailures: 'Aucun message en échec.',
+    failureLine: '{message} · {registry} · {count} · {reason}',
     ingress: { callback: 'URL callback', webhook: 'URL webhook', copyAria: 'Copier {title}', copy: 'Copier', copied: 'Copié' },
-    errors: { load: 'Chargement impossible', create: 'Création impossible' },
+    errors: { load: 'Chargement impossible', create: 'Création impossible', failures: 'Impossible de charger les échecs' },
   },
   bpmnEditor: {
     title: 'Éditeur de diagramme BPMN',

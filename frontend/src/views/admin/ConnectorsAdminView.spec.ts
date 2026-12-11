@@ -296,4 +296,43 @@ describe('ConnectorsAdminView generated config form', () => {
     expect(notices[0].text()).toContain('myrmacta-fantome')
     expect(notices[1].text()).toContain('403')
   })
+
+  it('lists the eBox messages that keep failing', async () => {
+    vi.mocked(adminApi.listConnectorDefinitions).mockResolvedValue([
+      { type: 'ebox-inbound', label: 'eBox', configSchema: [] },
+    ])
+    vi.mocked(adminApi.listConnectors).mockResolvedValue(
+      asPage([
+        {
+          id: 'c-ebox',
+          tenantId: 'tenant_dev',
+          name: 'eBox commune',
+          connectorType: 'ebox-inbound',
+          enabled: true,
+          config: {},
+          secretConfigured: {},
+        },
+      ]),
+    )
+    vi.mocked(adminApi.listEboxFailures).mockResolvedValue([
+      {
+        registryId: 'socsec_v3',
+        messageId: 'm-bloque',
+        failureCount: 4,
+        lastFailureAt: '2026-11-20T09:00:00Z',
+        reason: 'HTTP_403',
+      },
+    ])
+    const wrapper = await mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="ebox-failures"]').exists()).toBe(false)
+    const button = wrapper.findAll('button').find((candidate) => candidate.text() === 'Échecs de lecture')
+    expect(button).toBeTruthy()
+    await button!.trigger('click')
+    await flushPromises()
+    expect(adminApi.listEboxFailures).toHaveBeenCalledWith('c-ebox')
+    expect(wrapper.get('[data-testid="ebox-failures"]').text()).toContain('m-bloque')
+    expect(wrapper.get('[data-testid="ebox-failures"]').text()).toContain('HTTP_403')
+    expect(wrapper.get('[data-testid="ebox-failures"]').text()).toContain('4')
+  })
 })

@@ -2,6 +2,7 @@ package be.myrmacta.infrastructure.persistence.mailroom;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.myrmacta.domain.mailroom.model.EboxDossierBinding;
 import be.myrmacta.domain.mailroom.model.EboxTakenMessage;
 import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
 import be.myrmacta.support.OidcClientTestConfiguration;
@@ -79,8 +80,46 @@ class EboxReadJournalPersistenceIT {
         assertThat(journal.readUntil(instance, "socsec_v3", "myrmacta")).isEmpty();
     }
 
+    @Test
+    void aTakenMessageIsBoundToItsDossierAndCopiedToTheBusinessDossier() {
+        String bce = "0" + (100_000_000 + (int) (Math.random() * 899_999_999));
+        String id = "m-" + UUID.randomUUID();
+        UUID mail = UUID.randomUUID();
+        UUID business = UUID.randomUUID();
+        assertThat(journal.recordTaken(new EboxTakenMessage(TENANT, bce, "socsec_v3", id, "myrmacta", UUID.randomUUID(),
+                Instant.parse("2026-11-20T09:00:00Z"), mail))).isTrue();
+
+        assertThat(journal.bindingOf(TENANT, mail)).get().extracting(EboxDossierBinding::messageId).isEqualTo(id);
+        assertThat(journal.bindingOf("autre", mail)).isEmpty();
+        assertThat(journal.taken(TENANT, bce, "socsec_v3", id)).get().extracting(EboxTakenMessage::dossierId).isEqualTo(mail);
+
+        journal.copyBinding(TENANT, mail, business);
+        journal.copyBinding(TENANT, mail, business);
+        assertThat(journal.bindingOf(TENANT, business)).get().extracting(EboxDossierBinding::messageId).isEqualTo(id);
+        journal.copyBinding(TENANT, UUID.randomUUID(), UUID.randomUUID());
+    }
+
+    @Test
+    void failuresAreCountedPerMessageThenCleared() {
+        UUID connector = instance();
+        Instant first = Instant.parse("2026-11-20T09:00:00Z");
+        journal.recordFailure(TENANT, connector, "0212345678", "socsec_v3", "m-1", "HTTP_403", first);
+        journal.recordFailure(TENANT, connector, "0212345678", "socsec_v3", "m-1", "notes: secret", first.plusSeconds(60));
+
+        assertThat(journal.failures(TENANT, connector, 100)).singleElement().satisfies(failure -> {
+            assertThat(failure.failureCount()).isEqualTo(2);
+            assertThat(failure.reason()).isEqualTo("notessecret");
+            assertThat(failure.messageId()).isEqualTo("m-1");
+            assertThat(failure.registryId()).isEqualTo("socsec_v3");
+        });
+        assertThat(journal.failures("autre", connector, 50)).isEmpty();
+
+        journal.clearFailure(TENANT, connector, "socsec_v3", "m-1");
+        assertThat(journal.failures(TENANT, connector, 50)).isEmpty();
+    }
+
     private static EboxTakenMessage taken(String bce, String registry, String id, UUID instance) {
-        return new EboxTakenMessage(TENANT, bce, registry, id, "myrmacta", instance, Instant.parse("2026-11-20T09:00:00Z"));
+        return new EboxTakenMessage(TENANT, bce, registry, id, "myrmacta", instance, Instant.parse("2026-11-20T09:00:00Z"), null);
     }
 
     private UUID instance() {

@@ -105,8 +105,11 @@ const admin: typeof fr = {
     partitionForbidden: 'The Partition API refuses access (HTTP 403). The partition check cannot confirm the configuration.',
     toggle: 'Toggle',
     remove: 'Delete',
+    failures: 'Read failures',
+    noFailures: 'No failing message.',
+    failureLine: '{message} · {registry} · {count} · {reason}',
     ingress: { callback: 'Callback URL', webhook: 'Webhook URL', copyAria: 'Copy {title}', copy: 'Copy', copied: 'Copied' },
-    errors: { load: 'Unable to load', create: 'Unable to create' },
+    errors: { load: 'Unable to load', create: 'Unable to create', failures: 'Unable to load the failures' },
   },
   bpmnEditor: {
     title: 'BPMN diagram editor',

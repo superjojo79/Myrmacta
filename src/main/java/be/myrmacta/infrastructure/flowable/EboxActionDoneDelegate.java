@@ -2,7 +2,7 @@ package be.myrmacta.infrastructure.flowable;
 
 import be.myrmacta.domain.connector.port.in.ExecuteConnectorUseCase;
 import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
-import be.myrmacta.domain.dossier.port.out.DossierRepository;
+import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
 import be.myrmacta.infrastructure.config.TenantProperties;
 import java.util.Map;
 import org.flowable.engine.delegate.DelegateExecution;
@@ -18,9 +18,9 @@ class EboxActionDoneDelegate extends EboxMessageDelegate {
     static final String ACTION = "eboxActionId";
     static final String RESULT = "eboxActionExecutee";
 
-    EboxActionDoneDelegate(ExecuteConnectorUseCase executeConnector, ConnectorInstanceRepository instances, DossierRepository dossiers,
+    EboxActionDoneDelegate(ExecuteConnectorUseCase executeConnector, ConnectorInstanceRepository instances, EboxReadJournal journal,
             TenantProperties tenantProperties) {
-        super(executeConnector, instances, dossiers, tenantProperties);
+        super(executeConnector, instances, journal, tenantProperties);
     }
 
     @Override

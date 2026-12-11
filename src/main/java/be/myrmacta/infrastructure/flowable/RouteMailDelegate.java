@@ -18,6 +18,7 @@ import be.myrmacta.domain.dossier.port.in.UpdateDossierFieldsUseCase;
 import be.myrmacta.domain.dossier.port.in.UpdateDossierStatusUseCase;
 import be.myrmacta.domain.dossier.port.out.DossierRepository;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
+import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
 import be.myrmacta.domain.user.model.UserGroupNotFoundException;
 import be.myrmacta.domain.user.port.in.UserGroupsUseCase;
 import be.myrmacta.domain.workflow.WorkflowVariables;
@@ -94,6 +95,7 @@ class RouteMailDelegate implements JavaDelegate {
     private final WorkflowTypeConfigRepository workflowConfigs;
     private final TenantProperties tenantProperties;
     private final Clock clock;
+    private final EboxReadJournal eboxJournal;
 
     @Autowired
     RouteMailDelegate(
@@ -109,9 +111,10 @@ class RouteMailDelegate implements JavaDelegate {
             DeadlineSettings deadlineSettings,
             TenantCalendars calendars,
             WorkflowTypeConfigRepository workflowConfigs,
-            TenantProperties tenantProperties) {
+            TenantProperties tenantProperties,
+            EboxReadJournal eboxJournal) {
         this(confirmer, orchestrator, dossierRepository, typeRepository, deploymentPort, groups, linkGroups, updateFields,
-                updateStatus, deadlineSettings, calendars, workflowConfigs, tenantProperties, Clock.systemUTC());
+                updateStatus, deadlineSettings, calendars, workflowConfigs, tenantProperties, Clock.systemUTC(), eboxJournal);
     }
 
     RouteMailDelegate(
@@ -128,7 +131,8 @@ class RouteMailDelegate implements JavaDelegate {
             TenantCalendars calendars,
             WorkflowTypeConfigRepository workflowConfigs,
             TenantProperties tenantProperties,
-            Clock clock) {
+            Clock clock,
+            EboxReadJournal eboxJournal) {
         this.deadlineSettings = Objects.requireNonNull(deadlineSettings, "deadlineSettings");
         this.calendars = Objects.requireNonNull(calendars, "calendars");
         this.workflowConfigs = Objects.requireNonNull(workflowConfigs, "workflowConfigs");
@@ -143,6 +147,7 @@ class RouteMailDelegate implements JavaDelegate {
         this.updateStatus = Objects.requireNonNull(updateStatus, "updateStatus");
         this.tenantProperties = Objects.requireNonNull(tenantProperties, "tenantProperties");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.eboxJournal = Objects.requireNonNull(eboxJournal, "eboxJournal");
     }
 
     @Override
@@ -159,6 +164,8 @@ class RouteMailDelegate implements JavaDelegate {
         }
         String idempotencyKey = execution.getProcessInstanceId() + ":" + execution.getCurrentActivityId();
         UUID businessId = confirmWithRetryOnRace(mailId, plan, idempotencyKey);
+        // D-EBOX-DOSSIER : le dossier métier reçoit le lien du courrier, pas la copie des champs (un gestionnaire peut les changer).
+        eboxJournal.copyBinding(tenantProperties.id(), mailId, businessId);
         openDraftIfNeeded(businessId);
         orchestrator.start(businessId, plan.process(), Map.of(), idempotencyKey, "workflow", plan.group());
         Dossier business = dossierRepository.findById(businessId)

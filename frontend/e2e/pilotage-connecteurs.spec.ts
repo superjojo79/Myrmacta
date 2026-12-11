@@ -215,6 +215,50 @@ test('E2E-CONN-BATCH-IMPORT-KEY admin configures batch-import with a private key
   await expect(page.getByText('Import nightly')).toBeVisible()
 })
 
+test('E2E-CONN-5 admin lists the eBox messages that keep failing', async ({ page }) => {
+  await mockSession(page)
+  await page.route(/\/api\/connectors\/c-ebox\/ebox-failures$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        {
+          registryId: 'socsec_v3',
+          messageId: 'm-bloque',
+          failureCount: 4,
+          lastFailureAt: '2026-11-20T09:00:00Z',
+          reason: 'HTTP_403',
+        },
+      ]),
+    })
+  })
+  await page.route(/\/api\/connectors(?:\?|$)/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        envelope([
+          {
+            id: 'c-ebox',
+            tenantId: 'tenant_dev',
+            name: 'eBox commune',
+            connectorType: 'ebox-inbound',
+            enabled: true,
+            config: {},
+            secretConfigured: {},
+          },
+        ]),
+      ),
+    })
+  })
+  await openApp(page)
+  await page.getByRole('link', { name: 'Connecteurs' }).click()
+  await page.getByRole('button', { name: 'Échecs de lecture' }).click()
+  await expect(page.getByTestId('ebox-failures')).toContainText('m-bloque')
+  await expect(page.getByTestId('ebox-failures')).toContainText('HTTP_403')
+  await expect(page.getByTestId('ebox-failures')).toContainText('4')
+})
+
 test('E2E-CONN-I18N catalogue labels are French and Accept-Language is sent (#106)', async ({ page }) => {
   let acceptLanguage: string | null = null
   await mockSession(page)

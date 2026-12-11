@@ -36,6 +36,7 @@ public class S3StorageAdapter implements DocumentStoragePort {
                             .contentType(contentType != null ? contentType : "application/pdf")
                             .build(),
                     RequestBody.fromBytes(content));
+            StorageRollback.purgeOnRollback(() -> delete(tenantId, storageRef));
             return storageRef;
         } catch (S3Exception ex) {
             throw new DocumentStorageException("Failed to store document: " + storageRef, ex);

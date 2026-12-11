@@ -2,6 +2,7 @@ package be.myrmacta.domain.connector.port.in;
 
 import be.myrmacta.domain.connector.model.ConnectorInstanceData;
 import be.myrmacta.domain.connector.model.WorkflowTriggerEvent;
+import java.util.List;
 import java.util.UUID;
 
 public interface ConnectorTriggerRuntime {
@@ -16,6 +17,17 @@ public interface ConnectorTriggerRuntime {
      */
     Delivery deliver(ConnectorInstanceData instance, WorkflowTriggerEvent event);
 
-    /** Sort d'une remise : le dossier, et les pièces écartées (revue de clôture de #217 : l'appelant doit pouvoir le dire). */
-    record Delivery(UUID dossierId, int rejectedAttachments) {}
+    /**
+     * Sort d'une remise : le dossier, les pièces écartées, et les références stockées (revue de clôture de #217 ; TODO §165,
+     * D-EBOX-PURGE).
+     */
+    record Delivery(UUID dossierId, int rejectedAttachments, List<String> storedRefs) {
+        public Delivery {
+            storedRefs = List.copyOf(storedRefs);
+        }
+
+        public Delivery(UUID dossierId, int rejectedAttachments) {
+            this(dossierId, rejectedAttachments, List.of());
+        }
+    }
 }

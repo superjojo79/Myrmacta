@@ -5,15 +5,21 @@ import be.myrmacta.domain.connector.port.in.ManageConnectorInstanceUseCase;
 import be.myrmacta.domain.connector.port.out.ConnectorCatalog;
 import be.myrmacta.domain.mailroom.model.EboxPartitionCheck;
 import be.myrmacta.domain.mailroom.port.out.EboxPartitionNotices;
+import be.myrmacta.domain.mailroom.model.EboxMessageFailure;
+import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
 import be.myrmacta.infrastructure.config.TenantProperties;
 import be.myrmacta.infrastructure.web.ListSorts;
 import be.myrmacta.infrastructure.web.PageQueryParser;
 import be.myrmacta.infrastructure.web.PageResponse;
 import be.myrmacta.infrastructure.web.dossier.AccessContextFactory;
 import java.net.URI;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -37,18 +43,21 @@ public class ConnectorAdminController {
     private final ConnectorCatalog connectorCatalog;
     private final AccessContextFactory accessContextFactory;
     private final EboxPartitionNotices partitionNotices;
+    private final EboxReadJournal eboxJournal;
 
     public ConnectorAdminController(
             TenantProperties tenantProperties,
             ManageConnectorInstanceUseCase manageUseCase,
             ConnectorCatalog connectorCatalog,
             AccessContextFactory accessContextFactory,
-            EboxPartitionNotices partitionNotices) {
+            EboxPartitionNotices partitionNotices,
+            EboxReadJournal eboxJournal) {
         this.tenantProperties = tenantProperties;
         this.manageUseCase = manageUseCase;
         this.connectorCatalog = connectorCatalog;
         this.accessContextFactory = accessContextFactory;
         this.partitionNotices = partitionNotices;
+        this.eboxJournal = eboxJournal;
     }
 
     @PostMapping
@@ -80,6 +89,26 @@ public class ConnectorAdminController {
         Map<UUID, EboxPartitionCheck> checks = partitionNotices.findByInstanceIds(
                 instances.content().stream().map(ConnectorInstanceData::id).toList());
         return PageResponse.from(instances.map(data -> ConnectorResponse.from(data, connectorCatalog, checks.get(data.id()))));
+    }
+
+    /**
+     * TODO §165 (D-EBOX-FAILURE) — messages eBox que cette instance n'arrive pas à prendre en charge. Réservé à
+     * l'administration ; le motif est un code, pas le contenu du message.
+     */
+    @GetMapping("/{id}/ebox-failures")
+    public List<EboxFailureResponse> eboxFailures(@PathVariable UUID id, Authentication authentication) {
+        ConnectorInstanceData instance = manageUseCase.get(id, tenantProperties.id(), accessContextFactory.user(authentication));
+        if (!"ebox-inbound".equals(instance.connectorType())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return eboxJournal.failures(tenantProperties.id(), id, 50).stream().map(EboxFailureResponse::from).toList();
+    }
+
+    public record EboxFailureResponse(String registryId, String messageId, int failureCount, Instant lastFailureAt, String reason) {
+        static EboxFailureResponse from(EboxMessageFailure failure) {
+            return new EboxFailureResponse(failure.registryId(), failure.messageId(), failure.failureCount(),
+                    failure.lastFailureAt(), failure.reason());
+        }
     }
 
     @GetMapping("/{id}")

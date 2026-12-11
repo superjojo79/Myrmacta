@@ -12,7 +12,8 @@ import be.myrmacta.domain.connector.model.ConnectorCallContext;
 import be.myrmacta.domain.connector.model.ConnectorInstanceData;
 import be.myrmacta.domain.connector.port.in.ExecuteConnectorUseCase;
 import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
-import be.myrmacta.domain.dossier.port.out.DossierRepository;
+import be.myrmacta.domain.mailroom.model.EboxDossierBinding;
+import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
 import be.myrmacta.infrastructure.config.TenantProperties;
 import java.util.Map;
 import java.util.Optional;
@@ -32,17 +33,19 @@ class EboxMoveDelegateTest {
 
     private final ExecuteConnectorUseCase execute = mock(ExecuteConnectorUseCase.class);
     private final ConnectorInstanceRepository instances = mock(ConnectorInstanceRepository.class);
-    private final DossierRepository dossiers = mock(DossierRepository.class);
+    private final EboxReadJournal journal = mock(EboxReadJournal.class);
     private final DelegateExecution execution = mock(DelegateExecution.class);
-    private final EboxMoveDelegate delegate = new EboxMoveDelegate(execute, instances, dossiers, new TenantProperties(TENANT));
+    private final EboxMoveDelegate delegate = new EboxMoveDelegate(execute, instances, journal, new TenantProperties(TENANT));
 
     @BeforeEach
     void setUp() {
         when(instances.findByIdAndTenantId(INSTANCE, TENANT))
                 .thenReturn(Optional.of(new ConnectorInstanceData(INSTANCE, TENANT, "eBox", "ebox-inbound", true, Map.of())));
         when(execution.getVariable("dossierId")).thenReturn(DOSSIER.toString());
-        when(execution.getVariable("eboxRegistre")).thenReturn("socsec_v3");
-        when(execution.getVariable("eboxMessageId")).thenReturn("m-1");
+        when(execution.getVariable("eboxRegistre")).thenReturn("autre");
+        when(execution.getVariable("eboxMessageId")).thenReturn("m-pirate");
+        when(journal.bindingOf(TENANT, DOSSIER)).thenReturn(Optional.of(new EboxDossierBinding(TENANT, DOSSIER, "0212345678",
+                "socsec_v3", "m-1")));
     }
 
     @Test

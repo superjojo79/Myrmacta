@@ -182,6 +182,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 162 | [Fonctions de date et de durée du JSONata borné](162-fonctions-de-date-et-de-duree.md) | clos | — |
 | 163 | [Overlays signés : extensions installées côté serveur](163-overlays-signes-extensions-installees-cote-serveur.md) | ouvert | [Points ouverts › Security](section-points-security.md) |
 | 164 | [Bornes du rendu et de la lecture pour la signature eID visible](164-bornes-de-la-signature-eid-visible.md) | clos | — |
+| 165 | [eBox : constats bas de la revue de clôture de #12](165-ebox-constats-bas-revue-12.md) | clos | — |
 | 166 | [eBox : partition cible vérifiée, signalement à l'administrateur](166-ebox-partition-cible-et-signalement.md) | clos | — |
 
 ## Sections de l'ancien registre

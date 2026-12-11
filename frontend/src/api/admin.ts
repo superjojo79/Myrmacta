@@ -121,3 +121,17 @@ export async function updateConnector(
 export async function deleteConnector(id: string): Promise<void> {
   await axios.delete(`/api/connectors/${id}`)
 }
+
+/** Message eBox que la lecture n'arrive pas à prendre en charge (TODO §165). */
+export interface EboxFailure {
+  registryId: string
+  messageId: string
+  failureCount: number
+  lastFailureAt: string
+  reason: string
+}
+
+export async function listEboxFailures(id: string): Promise<EboxFailure[]> {
+  const { data } = await axios.get<EboxFailure[]>(`/api/connectors/${encodeURIComponent(id)}/ebox-failures`)
+  return data
+}

@@ -7,8 +7,10 @@ import {
   deleteConnector,
   listConnectorDefinitions,
   listConnectors,
+  listEboxFailures,
   updateConnector,
   type ConnectorDefinition,
+  type EboxFailure,
 } from '@/api/admin'
 import type { Connector } from '@/api/types'
 import { apiContextPath, toProblemDetail } from '@/api/http'
@@ -37,6 +39,9 @@ const connectors = ref<Connector[]>([])
 const totalPages = ref(0)
 const definitions = ref<ConnectorDefinition[]>([])
 const error = ref<string | null>(null)
+const failuresOpen = ref<string | null>(null)
+const failures = ref<Record<string, EboxFailure[]>>({})
+const failuresError = ref<string | null>(null)
 const form = ref({
   name: '',
   connectorType: '',
@@ -82,6 +87,20 @@ watch(
   },
   { immediate: true },
 )
+
+async function showFailures(id: string) {
+  if (failuresOpen.value === id) {
+    failuresOpen.value = null
+    return
+  }
+  failuresError.value = null
+  try {
+    failures.value = { ...failures.value, [id]: await listEboxFailures(id) }
+    failuresOpen.value = id
+  } catch (err) {
+    failuresError.value = toProblemDetail(err).detail ?? t('admin.connectors.errors.failures')
+  }
+}
 
 function resetForm() {
   form.value = {
@@ -157,6 +176,7 @@ const listedConnectors = computed(() =>
   <section>
     <h1>{{ t('admin.connectors.title') }}</h1>
     <p v-if="error" class="error">{{ error }}</p>
+    <p v-if="failuresError" class="error">{{ failuresError }}</p>
     <p v-if="definitions.length" class="defs">
       {{ t('admin.connectors.catalogTypes') }}
       {{ catalogueTypes }}
@@ -206,9 +226,25 @@ const listedConnectors = computed(() =>
           <ConnectorIngressUrl v-if="ingress" :kind="ingress.kind" :url="ingress.url" />
         </div>
         <div>
+          <button v-if="c.connectorType === 'ebox-inbound'" type="button" @click="showFailures(c.id)">
+            {{ t('admin.connectors.failures') }}
+          </button>
           <button type="button" @click="toggle(c)">{{ t('admin.connectors.toggle') }}</button>
           <button type="button" @click="remove(c)">{{ t('admin.connectors.remove') }}</button>
         </div>
+        <ul v-if="failuresOpen === c.id" class="ebox-failures" data-testid="ebox-failures">
+          <li v-if="(failures[c.id] ?? []).length === 0">{{ t('admin.connectors.noFailures') }}</li>
+          <li v-for="failure in failures[c.id] ?? []" :key="`${failure.registryId}/${failure.messageId}`">
+            {{
+              t('admin.connectors.failureLine', {
+                message: failure.messageId,
+                registry: failure.registryId,
+                count: failure.failureCount,
+                reason: failure.reason,
+              })
+            }}
+          </li>
+        </ul>
       </li>
     </ul>
     <AdminPager v-model="page" :total-pages="totalPages" />
@@ -227,10 +263,15 @@ ul {
 }
 li {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 1rem;
   padding: 0.6rem 0;
   border-bottom: 1px solid #ddd;
+}
+.ebox-failures {
+  flex: 1 0 100%;
+  margin: 0;
 }
 .secrets {
   display: block;

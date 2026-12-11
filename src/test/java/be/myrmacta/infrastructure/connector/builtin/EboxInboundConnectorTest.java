@@ -9,9 +9,13 @@ import be.myrmacta.domain.connector.model.ConnectorCapability;
 import be.myrmacta.domain.connector.model.ConnectorInstanceData;
 import be.myrmacta.domain.connector.model.ConnectorValidationException;
 import be.myrmacta.domain.connector.model.PollingTriggerConnector.EventDelivery;
+import be.myrmacta.domain.connector.model.PollingTriggerConnector.EventDelivery.Outcome;
 import be.myrmacta.domain.connector.model.WorkflowTriggerEvent;
 import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
 import be.myrmacta.domain.mailroom.model.EboxPartitionCheck;
+import be.myrmacta.domain.document.port.out.DocumentStoragePort;
+import be.myrmacta.domain.mailroom.model.EboxDossierBinding;
+import be.myrmacta.domain.mailroom.model.EboxMessageFailure;
 import be.myrmacta.domain.mailroom.model.EboxTakenMessage;
 import be.myrmacta.domain.mailroom.port.out.EboxPartitionNotices;
 import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
@@ -73,7 +77,10 @@ class EboxInboundConnectorTest {
     private ListAppender<ILoggingEvent> logs;
     private Level previousLogLevel;
     private final List<ConnectorInstanceData> instances = new ArrayList<>();
+    private static final UUID DOSSIER = UUID.fromString("00000000-0000-0000-0000-0000000000d1");
+
     private final List<String> tokenRequests = new ArrayList<>();
+    private final List<String> purged = new ArrayList<>();
     private final MutableClock clock = new MutableClock(Instant.parse("2026-11-20T09:00:00Z"));
     private EboxInboundConnector connector;
 
@@ -120,7 +127,7 @@ class EboxInboundConnectorTest {
         OAuth2TokenProvider tokens = new OAuth2TokenProvider(guard, json, new ConnectorProperties(null, null, null, null, null, null),
                 tokenSender, clock);
         return new EboxInboundConnector(ebox, journal, notices, new MemoryInstances(), new SimpleJsonPathMapper(), json, guard, inbound,
-                tokens, transactions, clock);
+                tokens, transactions, storage(), clock);
     }
 
     private static TransactionOperations rejectingRollback() {
@@ -419,6 +426,7 @@ class EboxInboundConnectorTest {
         connector.poll(instance(config()), failing);
 
         assertThat(journal.taken).isEmpty();
+        assertThat(journal.failureRows).singleElement().extracting(EboxMessageFailure::reason).isEqualTo("IllegalStateException");
         assertThat(journal.cursors).doesNotContainKey(cursorKey("myrmacta"));
         assertThat(journal.cursors).containsEntry(cursorKey("myrmacta-rh"), TODAY);
         assertThat(poll(config())).hasSize(1);
@@ -470,6 +478,125 @@ class EboxInboundConnectorTest {
         assertThat(journal.cursors).doesNotContainKey(cursorKey("myrmacta"));
 
         assertThat(poll(config())).extracting(event -> event.variables().get("eboxMessageId")).containsExactly("m-2");
+    }
+
+    @Test
+    void aMessageLostToTheOtherInstanceRollsTheDeliveryBackAndIsNotJournaled() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        journal.loseNext = true;
+        boolean[] rolledBack = {false};
+        connector = connector(InboundConnectorProperties.defaults(), new TransactionOperations() {
+            @Override
+            public <T> T execute(TransactionCallback<T> action) {
+                SimpleTransactionStatus status = new SimpleTransactionStatus();
+                T result = action.doInTransaction(status);
+                if (status.isRollbackOnly()) {
+                    rolledBack[0] = true;
+                    throw new UnexpectedRollbackException("rolled back");
+                }
+                return result;
+            }
+        });
+
+        poll(config());
+
+        assertThat(rolledBack[0]).isTrue();
+        assertThat(journal.taken).isEmpty();
+        assertThat(journal.cursors).doesNotContainKey(cursorKey("myrmacta"));
+        assertThat(journal.failureRows).isEmpty();
+    }
+
+    @Test
+    void aRolledBackDeliveryPurgesTheStoredFiles() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        journal.loseNext = true;
+        connector = connector(InboundConnectorProperties.defaults(), rejectingRollback());
+
+        connector.poll(instance(config()), new EventDelivery() {
+            @Override
+            public void deliver(WorkflowTriggerEvent event) {}
+
+            @Override
+            public Outcome deliverAndReport(WorkflowTriggerEvent event) {
+                return new Outcome(0, UUID.randomUUID(), List.of("t1/orphan.pdf"));
+            }
+        });
+
+        assertThat(purged).containsExactly("t1:t1/orphan.pdf");
+        assertThat(journal.taken).isEmpty();
+        assertThat(journal.failureRows).isEmpty();
+    }
+
+    @Test
+    void aRepeatedFailureIsCountedThenClearedWhenTheMessageIsTaken() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        ebox.forbidden.add("m-1/a-1");
+
+        poll(config());
+        poll(config());
+
+        assertThat(journal.failureRows).singleElement().satisfies(failure -> {
+            assertThat(failure.messageId()).isEqualTo("m-1");
+            assertThat(failure.registryId()).isEqualTo("socsec_v3");
+            assertThat(failure.failureCount()).isEqualTo(2);
+            assertThat(failure.reason()).isEqualTo("HTTP_403");
+        });
+
+        ebox.forbidden.clear();
+        assertThat(poll(config())).hasSize(1);
+        assertThat(journal.failureRows).isEmpty();
+    }
+
+    @Test
+    void aForbiddenAttachmentLeavesTheMessageForTheNextPoll() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        ebox.forbidden.add("m-1/a-1");
+
+        assertThat(poll(config())).isEmpty();
+        assertThat(journal.taken).isEmpty();
+        assertThat(journal.cursors).doesNotContainKey(cursorKey("myrmacta"));
+        assertThat(ebox.downloads).containsExactly("m-1/a-1");
+
+        ebox.forbidden.clear();
+        assertThat(poll(config())).extracting(event -> event.variables().get("eboxMessageId")).containsExactly("m-1");
+        assertThat(journal.taken).extracting(EboxTakenMessage::messageId).containsExactly("m-1");
+    }
+
+    @Test
+    void aSecondUnauthorizedCallInTheSamePassIsNotRenewed() {
+        // Le jeton vient d'être émis : un 401 immédiat n'est pas renouvelé (âge minimal). On le laisse vieillir.
+        poll(config());
+        clock.set(clock.instant().plus(Duration.ofMinutes(5)));
+        journal.cursors.clear();
+        tokenRequests.clear();
+        ebox.calls = 0;
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        // 1 : registre, renouvelé. 2 : nouvel essai du registre. 3 et 4 : listes des deux partitions, plus renouvelées.
+        ebox.unauthorizedCalls.addAll(List.of(1, 3, 4));
+
+        assertThat(poll(config())).isEmpty();
+
+        assertThat(tokenRequests).hasSize(1);
+        assertThat(journal.taken).isEmpty();
+        assertThat(journal.cursors).doesNotContainKey(cursorKey("myrmacta"));
+        assertThat(journal.cursors).doesNotContainKey(cursorKey("myrmacta-rh"));
+    }
+
+    @Test
+    void listingStopsAtMaxPagesAndDoesNotAdvanceTheCursor() {
+        for (int i = 0; i < EboxInboundConnector.MAX_PAGES * EboxInboundConnector.PAGE_SIZE + 1; i++) {
+            String id = "m-" + i;
+            ebox.add("myrmacta", message(id, "myrmacta", "2026-11-19T08:00:00+01:00"));
+            journal.taken.add(new EboxTakenMessage("t1", "0212345678", "socsec_v3", id, "myrmacta",
+                    instance(config()).id(), Instant.parse("2026-11-20T08:00:00Z"), null));
+        }
+
+        assertThat(poll(config())).isEmpty();
+
+        assertThat(ebox.pagesRequested).doesNotContain(EboxInboundConnector.MAX_PAGES + 1);
+        assertThat(ebox.pagesRequested.stream().filter(page -> page == EboxInboundConnector.MAX_PAGES).count()).isEqualTo(1);
+        assertThat(ebox.downloads).isEmpty();
+        assertThat(journal.cursors).doesNotContainKey(cursorKey("myrmacta"));
     }
 
     @Test
@@ -560,7 +687,13 @@ class EboxInboundConnectorTest {
         if (actionId != null) {
             input.put("actionId", actionId);
         }
-        return connector.execute(instance(config()), input);
+        return service(input);
+    }
+
+    /** Exécute une opération de service pour le dossier de test, lié au message demandé. */
+    private Map<String, Object> service(Map<String, Object> input) {
+        journal.bind(DOSSIER, "0212345678", "socsec_v3", String.valueOf(input.get("messageId")));
+        return connector.execute(instance(config()), input, ConnectorCallContext.process(DOSSIER));
     }
 
     private JsonNode actionStatus(String id, boolean executed) {
@@ -608,6 +741,72 @@ class EboxInboundConnectorTest {
     }
 
     @Test
+    void aProcessCannotConfirmAMessageThatIsNotTheOneOfItsDossier() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        ebox.add("myrmacta", message("m-2", "myrmacta", "2026-11-19T09:00:00+01:00"));
+        poll(config());
+        UUID dossier = UUID.randomUUID();
+        journal.bind(dossier, "0212345678", "socsec_v3", "m-1");
+        Map<String, Object> input = Map.of("operation", "markActionExecuted", "registry", "socsec_v3", "messageId", "m-2",
+                "actionId", "act-1");
+
+        assertThatThrownBy(() -> connector.execute(instance(config()), input, ConnectorCallContext.process(dossier)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("bound");
+        assertThatThrownBy(() -> connector.execute(instance(config()), input, ConnectorCallContext.process(UUID.randomUUID())))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("EBOX_UNBOUND");
+        UUID otherEnterprise = UUID.randomUUID();
+        journal.bind(otherEnterprise, "0999999999", "socsec_v3", "m-1");
+        assertThatThrownBy(() -> connector.execute(instance(config()), Map.of("operation", "markActionExecuted", "registry",
+                "socsec_v3", "messageId", "m-1", "actionId", "act-1"), ConnectorCallContext.process(otherEnterprise)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("bound");
+        assertThat(ebox.confirmed).isEmpty();
+    }
+
+    @Test
+    void aLostRaceWithoutATransactionManagerStillPurgesTheFiles() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        journal.loseNext = true;
+
+        connector.poll(instance(config()), new EventDelivery() {
+            @Override
+            public void deliver(WorkflowTriggerEvent event) {}
+
+            @Override
+            public Outcome deliverAndReport(WorkflowTriggerEvent event) {
+                return new Outcome(0, UUID.randomUUID(), List.of("t1/orphan-2.pdf"));
+            }
+        });
+
+        assertThat(purged).containsExactly("t1:t1/orphan-2.pdf");
+        assertThat(journal.failureRows).isEmpty();
+        assertThat(journal.taken).isEmpty();
+    }
+
+    @Test
+    void aMessageJournaledBeforeTheDossierLinkCannotBeConfirmedOrMoved() {
+        journal.taken.add(new EboxTakenMessage("t1", "0212345678", "socsec_v3", "m-old", "myrmacta", instance(config()).id(),
+                Instant.parse("2026-11-01T08:00:00Z"), null));
+        Map<String, Object> confirm = Map.of("operation", "markActionExecuted", "registry", "socsec_v3", "messageId", "m-old",
+                "actionId", "act-1");
+        Map<String, Object> move = Map.of("operation", "moveToPartition", "registry", "socsec_v3", "messageId", "m-old",
+                "targetPartition", "myrmacta-traite");
+
+        assertThatThrownBy(() -> connector.execute(instance(config()), confirm, ConnectorCallContext.process(DOSSIER)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("EBOX_UNBOUND")
+                .hasMessageContaining("ne peut plus être confirmé ni classé");
+        assertThatThrownBy(() -> connector.execute(instance(config()), move, ConnectorCallContext.process(DOSSIER)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("EBOX_UNBOUND");
+        assertThat(ebox.confirmed).isEmpty();
+        assertThat(ebox.moved).isEmpty();
+        assertThat(journal.bindings).isEmpty();
+    }
+
+    @Test
     void aMessageThisTenantDidNotTakeIsNeverTouched() {
         assertThatThrownBy(() -> markAction("m-404", "act-1")).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("not taken");
@@ -624,7 +823,11 @@ class EboxInboundConnectorTest {
 
         assertThatThrownBy(() -> connector.execute(instance(config()), input, ConnectorCallContext.direct()))
                 .isInstanceOf(IllegalArgumentException.class);
-        connector.execute(instance(config()), input, ConnectorCallContext.process(null));
+        assertThatThrownBy(() -> connector.execute(instance(config()), input, ConnectorCallContext.process(null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> connector.execute(instance(config()), input)).isInstanceOf(IllegalArgumentException.class);
+        journal.bind(DOSSIER, "0212345678", "socsec_v3", "m-1");
+        connector.execute(instance(config()), input, ConnectorCallContext.process(DOSSIER));
         assertThat(ebox.confirmed).hasSize(1);
     }
 
@@ -865,8 +1068,8 @@ class EboxInboundConnectorTest {
         ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
         poll(config());
 
-        Map<String, Object> result = connector.execute(instance(config()), Map.of("operation", "moveToPartition", "registry",
-                "socsec_v3", "messageId", "m-1", "targetPartition", "myrmacta-traite"));
+        Map<String, Object> result = service(Map.of("operation", "moveToPartition", "registry", "socsec_v3", "messageId", "m-1",
+                "targetPartition", "myrmacta-traite"));
 
         assertThat(result).containsEntry("eboxClasse", true);
         assertThat(ebox.moved).containsExactly("m-1->myrmacta-traite");
@@ -877,13 +1080,13 @@ class EboxInboundConnectorTest {
         ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
         poll(config());
 
-        assertThatThrownBy(() -> connector.execute(instance(config()), Map.of("operation", "moveToPartition", "registry", "socsec_v3",
-                "messageId", "m-1", "targetPartition", "myrmacta-rh"))).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> service(Map.of("operation", "moveToPartition", "registry", "socsec_v3", "messageId", "m-1",
+                "targetPartition", "myrmacta-rh"))).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("must not be one of the partitions read");
-        assertThatThrownBy(() -> connector.execute(instance(config()), Map.of("operation", "moveToPartition", "registry", "socsec_v3",
-                "messageId", "m-404", "targetPartition", "myrmacta-traite"))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> connector.execute(instance(config()), Map.of("operation", "moveToPartition", "registry", "socsec_v3",
-                "messageId", "m-1", "targetPartition", "bad partition"))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service(Map.of("operation", "moveToPartition", "registry", "socsec_v3", "messageId", "m-404",
+                "targetPartition", "myrmacta-traite"))).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not taken");
+        assertThatThrownBy(() -> service(Map.of("operation", "moveToPartition", "registry", "socsec_v3", "messageId", "m-1",
+                "targetPartition", "bad partition"))).isInstanceOf(IllegalArgumentException.class);
         assertThat(ebox.moved).isEmpty();
     }
 
@@ -892,8 +1095,9 @@ class EboxInboundConnectorTest {
     }
 
     private Map<String, Object> move(Map<String, Object> config, String messageId, String target) {
+        journal.bind(DOSSIER, "0212345678", "socsec_v3", messageId);
         return connector.execute(instance(config), Map.of("operation", "moveToPartition", "registry", "socsec_v3", "messageId",
-                messageId, "targetPartition", target));
+                messageId, "targetPartition", target), ConnectorCallContext.process(DOSSIER));
     }
 
     @Test
@@ -986,7 +1190,7 @@ class EboxInboundConnectorTest {
     @Test
     void aMessageTakenFromAPartitionThisInstanceDoesNotReadIsNotMoved() {
         journal.taken.add(new EboxTakenMessage("t1", "0212345678", "socsec_v3", "m-9", "archives", UUID.randomUUID(),
-                Instant.parse("2026-11-20T08:00:00Z")));
+                Instant.parse("2026-11-20T08:00:00Z"), null));
 
         assertThatThrownBy(() -> move("m-9", "myrmacta-traite")).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("not read from a partition of this instance");
@@ -1007,10 +1211,12 @@ class EboxInboundConnectorTest {
 
     @Test
     void anUnknownOperationOrAMissingMessageIsRefused() {
+        journal.bind(DOSSIER, "0212345678", "socsec_v3", "m-1");
         assertThatThrownBy(() -> connector.execute(instance(config()), Map.of("operation", "delete", "registry", "socsec_v3",
-                "messageId", "m-1"))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> connector.execute(instance(config()), Map.of("operation", "markActionExecuted")))
-                .isInstanceOf(IllegalArgumentException.class);
+                "messageId", "m-1"), ConnectorCallContext.process(DOSSIER))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("supports only");
+        assertThatThrownBy(() -> connector.execute(instance(config()), Map.of("operation", "markActionExecuted"),
+                ConnectorCallContext.process(DOSSIER))).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -1097,6 +1303,11 @@ class EboxInboundConnectorTest {
         int partitionsStatus;
         int partitionChecks;
         boolean unauthorizedOnce;
+        /** Numéros d'appel (à partir de 1) qui répondent 401. Le compteur repart à zéro avec le faux client. */
+        final Set<Integer> unauthorizedCalls = new HashSet<>();
+        int calls;
+        /** Pièces qui répondent 403 : « messageId/attachmentId ». */
+        final Set<String> forbidden = new HashSet<>();
 
         void add(String partition, ObjectMapperNode message) {
             byPartition.computeIfAbsent(partition, key -> new ArrayList<>()).add(message);
@@ -1105,8 +1316,12 @@ class EboxInboundConnectorTest {
         private void seen(Access access) {
             tokensSeen.add(access.token());
             onBehalfOf.add(access.onBehalfOf());
+            calls++;
             if (unauthorizedOnce) {
                 unauthorizedOnce = false;
+                throw new EboxUnauthorizedException();
+            }
+            if (unauthorizedCalls.contains(calls)) {
                 throw new EboxUnauthorizedException();
             }
         }
@@ -1135,6 +1350,9 @@ class EboxInboundConnectorTest {
         public byte[] attachment(String endpointUrl, Access access, String messageId, String attachmentId, long maxBytes) {
             seen(access);
             downloads.add(messageId + "/" + attachmentId);
+            if (forbidden.contains(messageId + "/" + attachmentId)) {
+                throw new EboxResourceException(403);
+            }
             return ("%PDF-" + messageId + "/" + attachmentId).getBytes(StandardCharsets.US_ASCII);
         }
 
@@ -1260,11 +1478,38 @@ class EboxInboundConnectorTest {
             }
             return found;
         }
+        }
+    }
+
+    private DocumentStoragePort storage() {
+        return new DocumentStoragePort() {
+            @Override
+            public String store(String tenantId, String contentType, byte[] content) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public byte[] retrieve(String tenantId, String storageRef) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public boolean exists(String tenantId, String storageRef) {
+                return false;
+            }
+
+            @Override
+            public void delete(String tenantId, String storageRef) {
+                purged.add(tenantId + ":" + storageRef);
+            }
+        };
     }
 
     private static final class MemoryJournal implements EboxReadJournal {
         final List<EboxTakenMessage> taken = new ArrayList<>();
         final Map<String, LocalDate> cursors = new HashMap<>();
+        final Map<UUID, EboxDossierBinding> bindings = new HashMap<>();
+        final List<EboxMessageFailure> failureRows = new ArrayList<>();
 
         @Override
         public Set<String> alreadyTaken(String tenantId, String enterpriseNumber, String registryId, Collection<String> messageIds) {
@@ -1284,13 +1529,61 @@ class EboxInboundConnectorTest {
                     && message.registryId().equals(registryId) && message.messageId().equals(messageId)).findFirst();
         }
 
+        /** Le prochain {@code recordTaken} perd la course : une autre instance a inscrit le message entre-temps. */
+        boolean loseNext;
+
         @Override
         public boolean recordTaken(EboxTakenMessage message) {
+            if (loseNext) {
+                loseNext = false;
+                return false;
+            }
             if (alreadyTaken(message.tenantId(), message.enterpriseNumber(), message.registryId(), List.of(message.messageId())).isEmpty()) {
                 taken.add(message);
+                if (message.dossierId() != null) {
+                    bind(message.dossierId(), message.enterpriseNumber(), message.registryId(), message.messageId());
+                }
                 return true;
             }
             return false;
+        }
+
+        void bind(UUID dossierId, String enterprise, String registry, String messageId) {
+            bindings.put(dossierId, new EboxDossierBinding("t1", dossierId, enterprise, registry, messageId));
+        }
+
+        @Override
+        public Optional<EboxDossierBinding> bindingOf(String tenantId, UUID dossierId) {
+            EboxDossierBinding binding = bindings.get(dossierId);
+            return binding != null && binding.tenantId().equals(tenantId) ? Optional.of(binding) : Optional.empty();
+        }
+
+        @Override
+        public void copyBinding(String tenantId, UUID sourceDossierId, UUID targetDossierId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void recordFailure(String tenantId, UUID connectorInstanceId, String enterpriseNumber, String registryId, String messageId,
+                String reason, Instant at) {
+            for (int i = 0; i < failureRows.size(); i++) {
+                EboxMessageFailure current = failureRows.get(i);
+                if (current.registryId().equals(registryId) && current.messageId().equals(messageId)) {
+                    failureRows.set(i, new EboxMessageFailure(registryId, messageId, current.failureCount() + 1, at, reason));
+                    return;
+                }
+            }
+            failureRows.add(new EboxMessageFailure(registryId, messageId, 1, at, reason));
+        }
+
+        @Override
+        public void clearFailure(String tenantId, UUID connectorInstanceId, String registryId, String messageId) {
+            failureRows.removeIf(failure -> failure.registryId().equals(registryId) && failure.messageId().equals(messageId));
+        }
+
+        @Override
+        public List<EboxMessageFailure> failures(String tenantId, UUID connectorInstanceId, int limit) {
+            return List.copyOf(failureRows);
         }
 
         @Override

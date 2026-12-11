@@ -10,9 +10,18 @@ public interface AttachInboundFilesUseCase {
     /** Un fichier refusé n'empêche pas les autres : il est compté et motivé (jamais d'exception pour un fichier). */
     Report attach(UUID dossierId, String addedBy, List<InboundAttachment> files);
 
-    record Report(int attached, List<String> rejections) {
+    /**
+     * @param storedRefs références des pièces réellement écrites, à effacer si la transaction de remise est annulée
+     *                   (TODO §165, D-EBOX-PURGE)
+     */
+    record Report(int attached, List<String> rejections, List<String> storedRefs) {
         public Report {
             rejections = List.copyOf(rejections);
+            storedRefs = List.copyOf(storedRefs);
+        }
+
+        public Report(int attached, List<String> rejections) {
+            this(attached, rejections, List.of());
         }
     }
 }

@@ -55,6 +55,7 @@ public final class AttachInboundFilesUseCaseImpl implements AttachInboundFilesUs
         Objects.requireNonNull(dossierId, "dossierId");
         int attached = 0;
         List<String> rejections = new ArrayList<>();
+        List<String> storedRefs = new ArrayList<>();
         for (InboundAttachment file : files) {
             String name = file.filename().isBlank() ? "(sans nom)" : file.filename();
             if (attached + rejections.size() >= maxFiles) {
@@ -67,19 +68,31 @@ public final class AttachInboundFilesUseCaseImpl implements AttachInboundFilesUs
                 continue;
             }
             String storageRef = storagePort.store(tenantId, file.contentType(), file.content());
-            addElementUseCase.add(
-                    new AddDossierElementUseCase.AddCommand(
-                            dossierId,
-                            ElementType.ATTACHMENT,
-                            label(name),
-                            storageRef,
-                            Map.of("filename", file.filename(), "contentType", file.contentType(), "sizeBytes", (long) file.content().length),
-                            addedBy,
-                            null),
-                    AccessContext.system(addedBy));
+            try {
+                addElementUseCase.add(
+                        new AddDossierElementUseCase.AddCommand(
+                                dossierId,
+                                ElementType.ATTACHMENT,
+                                label(name),
+                                storageRef,
+                                Map.of("filename", file.filename(), "contentType", file.contentType(), "sizeBytes",
+                                        (long) file.content().length),
+                                addedBy,
+                                null),
+                        AccessContext.system(addedBy));
+            } catch (RuntimeException failure) {
+                // La ligne de dossier n'existe pas : le fichier ne doit pas rester (D-EBOX-PURGE).
+                try {
+                    storagePort.delete(tenantId, storageRef);
+                } catch (RuntimeException ignored) {
+                    // Le rollback de la transaction, s'il y en a une, efface encore le fichier.
+                }
+                throw failure;
+            }
+            storedRefs.add(storageRef);
             attached++;
         }
-        return new Report(attached, rejections);
+        return new Report(attached, rejections, storedRefs);
     }
 
     private String rejection(InboundAttachment file) {

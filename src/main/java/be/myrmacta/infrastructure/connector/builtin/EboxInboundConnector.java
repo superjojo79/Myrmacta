@@ -13,6 +13,9 @@ import be.myrmacta.domain.connector.model.ServiceConnector;
 import be.myrmacta.domain.connector.model.WorkflowTriggerEvent;
 import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
 import be.myrmacta.domain.mailroom.model.EboxPartitionCheck;
+import be.myrmacta.domain.document.port.out.DocumentStoragePort;
+import be.myrmacta.domain.mailroom.model.EboxDossierBinding;
+import be.myrmacta.domain.mailroom.model.EboxUnbound;
 import be.myrmacta.domain.mailroom.model.EboxTakenMessage;
 import be.myrmacta.domain.mailroom.port.out.EboxPartitionNotices;
 import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
@@ -40,6 +43,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -65,8 +69,10 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>Côté SERVICE, deux opérations, servies à un process seulement, sur un message que ce tenant a pris dans cette eBox :
  * {@code markActionExecuted} confirme l'action demandée par l'expéditeur (D-EBOX-ACTION) et {@code moveToPartition} classe le
- * message dans une partition qu'aucune instance active ne lit (D-EBOX-MOVE). Avec {@code partitionApiUrl}, la cible est
- * vérifiée avant {@code changePartition} (D-EBOX-TARGET-EXISTS).
+ * message dans une partition qu'aucune instance active ne lit (D-EBOX-MOVE). Le message visé est celui lié au dossier
+ * (D-EBOX-DOSSIER), pas celui qu'un champ modifiable nomme. Une remise annulée efface les pièces déjà écrites (D-EBOX-PURGE).
+ * Un message qui échoue est compté et visible dans l'administration (D-EBOX-FAILURE).
+ * Avec {@code partitionApiUrl}, la cible est vérifiée avant {@code changePartition} (D-EBOX-TARGET-EXISTS).
  */
 @Component
 public class EboxInboundConnector implements ConnectorDefinition, PollingTriggerConnector, ServiceConnector {
@@ -110,21 +116,23 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
     private final InboundConnectorProperties inbound;
     private final OAuth2TokenProvider tokenProvider;
     private final TransactionOperations transactions;
+    private final DocumentStoragePort storage;
     private final Clock clock;
 
     @Autowired
     public EboxInboundConnector(EboxClient client, EboxReadJournal journal, EboxPartitionNotices notices,
             @Lazy ConnectorInstanceRepository instances, SimpleJsonPathMapper mapper, ObjectMapper objectMapper, OutboundUrlGuard guard,
-            ConnectorProperties connectorProperties, InboundConnectorProperties inbound, PlatformTransactionManager transactionManager) {
+            ConnectorProperties connectorProperties, InboundConnectorProperties inbound, PlatformTransactionManager transactionManager,
+            DocumentStoragePort storage) {
         // @Lazy : le dépôt d'instances chiffre par le catalogue des connecteurs, qui contient celui-ci.
         this(client, journal, notices, instances, mapper, objectMapper, guard, inbound,
                 new OAuth2TokenProvider(guard, objectMapper, connectorProperties, PinnedHttpClient.sender(), Clock.systemUTC()),
-                new TransactionTemplate(transactionManager), Clock.systemUTC());
+                new TransactionTemplate(transactionManager), storage, Clock.systemUTC());
     }
 
     EboxInboundConnector(EboxClient client, EboxReadJournal journal, EboxPartitionNotices notices, ConnectorInstanceRepository instances,
             SimpleJsonPathMapper mapper, ObjectMapper objectMapper, OutboundUrlGuard guard, InboundConnectorProperties inbound,
-            OAuth2TokenProvider tokenProvider, TransactionOperations transactions, Clock clock) {
+            OAuth2TokenProvider tokenProvider, TransactionOperations transactions, DocumentStoragePort storage, Clock clock) {
         this.client = Objects.requireNonNull(client, "client");
         this.journal = Objects.requireNonNull(journal, "journal");
         this.notices = Objects.requireNonNull(notices, "notices");
@@ -135,6 +143,7 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
         this.inbound = Objects.requireNonNull(inbound, "inbound");
         this.tokenProvider = Objects.requireNonNull(tokenProvider, "tokenProvider");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
+        this.storage = Objects.requireNonNull(storage, "storage");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -361,14 +370,19 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
     @Override
     public Map<String, Object> execute(ConnectorInstanceData instance, Map<String, Object> input, ConnectorCallContext context) {
         // Revue de clôture : ni l'API d'administration ni l'API M2M ne confirment une action eBox, seul un process le fait.
-        if (context == null || !context.fromProcess()) {
-            throw new IllegalArgumentException(TYPE + ": service operations are only available from a process step");
+        // D-EBOX-DOSSIER : le dossier du process est obligatoire, c'est lui qui porte le lien vers le message.
+        if (context == null || !context.fromProcess() || context.dossierId() == null) {
+            throw new IllegalArgumentException(TYPE + ": service operations are only available from a process step bound to a dossier");
         }
-        return execute(instance, input);
+        return perform(instance, input, context.dossierId());
     }
 
     @Override
     public Map<String, Object> execute(ConnectorInstanceData instance, Map<String, Object> input) {
+        throw new IllegalArgumentException(TYPE + ": service operations are only available from a process step bound to a dossier");
+    }
+
+    private Map<String, Object> perform(ConnectorInstanceData instance, Map<String, Object> input, UUID dossierId) {
         Objects.requireNonNull(instance, "instance");
         Map<String, Object> params = input == null ? Map.of() : input;
         String operation = param(params, "operation");
@@ -399,6 +413,12 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
             run = new Run(instance, null);
         } catch (ConnectorValidationException invalid) {
             throw new IllegalStateException(invalid.getMessage());
+        }
+        EboxDossierBinding binding = journal.bindingOf(instance.tenantId(), dossierId)
+                .orElseThrow(() -> new IllegalArgumentException(EboxUnbound.MESSAGE));
+        if (!binding.enterpriseNumber().equals(run.enterpriseNumber) || !binding.registryId().equals(registryId)
+                || !binding.messageId().equals(messageId)) {
+            throw new IllegalArgumentException(TYPE + ": the message is not bound to this dossier");
         }
         if (journal.alreadyTaken(instance.tenantId(), run.enterpriseNumber, registryId, List.of(messageId)).isEmpty()) {
             throw new IllegalArgumentException(TYPE + ": the message was not taken from this eBox by this tenant");
@@ -712,6 +732,7 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
                 if (refused.status == 403) {
                     log.warn("{}: instance {} may not read an attachment of message {} (HTTP 403), retried at the next poll", TYPE,
                             run.instance.id(), messageId);
+                    rememberFailure(run, endpoint, messageId, "HTTP_403");
                     return false;
                 }
                 notImported.add(name);
@@ -729,28 +750,58 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
             }
         }
         WorkflowTriggerEvent event = event(run, endpoint, partition, message, body, attachments, notImported);
-        EboxTakenMessage entry = new EboxTakenMessage(run.instance.tenantId(), run.enterpriseNumber, endpoint.registryId(), messageId,
-                partition, run.instance.id(), clock.instant());
+        List<String> storedRefs = new ArrayList<>();
+        boolean[] lostRace = {false};
         try {
             transactions.executeWithoutResult(status -> {
-                int rejected = run.delivery.deliverAndReport(event).rejectedAttachments();
+                PollingTriggerConnector.EventDelivery.Outcome outcome = run.delivery.deliverAndReport(event);
+                storedRefs.addAll(outcome.storedRefs());
+                EboxTakenMessage entry = new EboxTakenMessage(run.instance.tenantId(), run.enterpriseNumber, endpoint.registryId(),
+                        messageId, partition, run.instance.id(), clock.instant(), outcome.dossierId());
                 if (!journal.recordTaken(entry)) {
                     // Pris entre-temps par une autre instance qui lit la même eBox : ce courrier-ci est annulé.
+                    lostRace[0] = true;
                     status.setRollbackOnly();
                     return;
                 }
-                if (rejected > 0) {
+                journal.clearFailure(run.instance.tenantId(), run.instance.id(), endpoint.registryId(), messageId);
+                if (outcome.rejectedAttachments() > 0) {
                     log.warn("{}: instance {} message {}: {} attachment(s) refused by the checks, the mail keeps the others", TYPE,
-                            run.instance.id(), messageId, rejected);
+                            run.instance.id(), messageId, outcome.rejectedAttachments());
                 }
             });
         } catch (RuntimeException failure) {
+            purge(run.instance.tenantId(), storedRefs);
+            if (!lostRace[0]) {
+                rememberFailure(run, endpoint, messageId, failure.getClass().getSimpleName());
+            }
             log.warn("{}: instance {} message {} could not be taken in ({}), retried at the next poll", TYPE, run.instance.id(), messageId,
                     failure.getClass().getSimpleName());
             return false;
         }
+        if (lostRace[0]) {
+            // Transaction sans gestionnaire Spring : setRollbackOnly ne lève pas, les fichiers restent à effacer.
+            purge(run.instance.tenantId(), storedRefs);
+            return false;
+        }
         run.taken++;
         return true;
+    }
+
+    /** Efface les pièces dont la remise a été annulée. Un second essai est sans effet (suppression idempotente). */
+    private void purge(String tenantId, List<String> storedRefs) {
+        for (String storageRef : storedRefs) {
+            try {
+                storage.delete(tenantId, storageRef);
+            } catch (RuntimeException failure) {
+                log.warn("{}: a stored attachment could not be deleted after rollback ({})", TYPE, failure.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private void rememberFailure(Run run, Endpoint endpoint, String messageId, String reason) {
+        journal.recordFailure(run.instance.tenantId(), run.instance.id(), run.enterpriseNumber, endpoint.registryId(), messageId,
+                reason, clock.instant());
     }
 
     private WorkflowTriggerEvent event(Run run, Endpoint endpoint, String partition, JsonNode message, String body,

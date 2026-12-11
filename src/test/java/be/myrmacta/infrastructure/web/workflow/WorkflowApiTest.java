@@ -457,10 +457,21 @@ class WorkflowApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page").value(0))
                 .andExpect(jsonPath("$.size").value(20));
-        // La liste est triée par clé : avec toute la suite, plus de 20 clés précèdent smokeProcess.
-        mockMvc.perform(get("/api/workflow-type-configs").param("size", "100").with(user("reader")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[?(@.workflowKey=='%s')]".formatted(processKey)).isNotEmpty());
+        // La liste est triée par clé et partagée avec les autres tests du contexte : la configuration peut être
+        // au-delà de la première page.
+        boolean listed = false;
+        for (int page = 0; page < 10 && !listed; page++) {
+            String body = mockMvc.perform(get("/api/workflow-type-configs")
+                            .param("page", String.valueOf(page))
+                            .param("size", "100")
+                            .with(user("reader")))
+                    .andExpect(status().isOk())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString();
+            listed = body.contains("\"workflowKey\":\"" + processKey + "\"");
+        }
+        assertThat(listed).isTrue();
 
         mockMvc.perform(get("/api/workflow-type-configs")
                         .param("size", "101")

@@ -46,10 +46,24 @@ public final class UiAppArtifacts {
                 .orElse(List.of());
     }
 
-    /** @param context configuration actuelle ; @param incoming entrées du bundle : l'interface est validée contre l'état résultant */
-    public PlanEntry plan(BundleEntry entry, List<BundleEntry> context, List<BundleEntry> incoming) {
+    /**
+     * @param context configuration actuelle, lue seulement si un validateur est en service ; @param incoming entrées du bundle qui seront
+     *     appliquées, préparées : l'interface est validée contre l'état résultant
+     */
+    public PlanEntry plan(BundleEntry entry, Supplier<List<BundleEntry>> context, List<BundleEntry> incoming) {
         UiAppDoc doc = decode(entry);
-        UiValidator.Result result = validator.validate(UiValidationInput.assemble(context, incoming, doc.files()));
+        UiValidator.Result result;
+        if (!validator.available()) {
+            result = UiValidator.Result.unavailable();
+        } else {
+            try {
+                result = validator.validate(UiValidationInput.assemble(context.get(), incoming, doc.files()));
+            } catch (InvalidBundleException e) {
+                return blocked(entry, e.getMessage());
+            } catch (RuntimeException e) {
+                return blocked(entry, "the configuration of this instance could not be read to validate the interface");
+            }
+        }
         if (!result.available()) {
             return blocked(entry, "no interface validator is in service on this instance: the interface is not imported");
         }
@@ -69,9 +83,11 @@ public final class UiAppArtifacts {
         return PromotionSupport.warn(planned, String.join("; ", result.warnings()));
     }
 
-    public String apply(String actorId, BundleEntry entry, PlanAction action, List<BundleEntry> context, List<BundleEntry> incoming) {
+    public String apply(String actorId, BundleEntry entry, PlanAction action, Supplier<List<BundleEntry>> context) {
         UiAppDoc doc = decode(entry);
-        UiValidator.Result result = validator.validate(UiValidationInput.assemble(context, incoming, doc.files()));
+        UiValidator.Result result = validator.available()
+                ? validator.validate(UiValidationInput.assemble(context.get(), List.of(), doc.files()))
+                : UiValidator.Result.unavailable();
         if (!result.isValid()) {
             throw new IllegalStateException(result.available()
                     ? "the interface is no longer valid"

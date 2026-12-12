@@ -30,6 +30,11 @@ public final class CachingUiValidator implements UiValidator {
     }
 
     @Override
+    public boolean available() {
+        return delegate.available();
+    }
+
+    @Override
     public Result validate(Map<String, String> files) {
         String key = UiAppFiles.fingerprint(files);
         synchronized (cache) {

@@ -53,4 +53,18 @@ class UiValidationInputTest {
         Map<String, String> input = UiValidationInput.assemble(List.of(entry(ArtifactType.UI_APP, "app", "{}")), List.of(), Map.of("app.yaml", "x"));
         assertThat(input.keySet()).containsExactlyInAnyOrder("flavor.yaml", "ui/app.yaml");
     }
+
+    @Test
+    void theGatheredContentIsBoundedAtTheLimitAndRefusedOneByteOver() {
+        int limit = (int) UiValidationInput.MAX_BYTES;
+        BundleEntry atLimit = new BundleEntry(ArtifactType.BPMN, "p", new byte[limit - 1]);
+        org.assertj.core.api.Assertions.assertThatCode(() -> UiValidationInput.assemble(List.of(atLimit), List.of(), Map.of("a", "x")))
+                .doesNotThrowAnyException();
+        BundleEntry over = new BundleEntry(ArtifactType.BPMN, "p", new byte[limit]);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> UiValidationInput.assemble(List.of(over), List.of(), Map.of("a", "x")))
+                .isInstanceOf(be.myrmacta.domain.promotion.model.InvalidBundleException.class).hasMessageContaining("too large");
+        BundleEntry ignored = new BundleEntry(ArtifactType.PARCOURS, "p", new byte[limit * 2]);
+        org.assertj.core.api.Assertions.assertThatCode(() -> UiValidationInput.assemble(List.of(ignored), List.of(), Map.of("a", "x")))
+                .doesNotThrowAnyException();
+    }
 }

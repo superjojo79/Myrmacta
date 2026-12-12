@@ -21,7 +21,17 @@ public class UiValidatorConfig {
     @Bean
     UiValidator uiValidator(UiValidatorProperties properties) {
         if (properties.wasm().isEmpty()) {
-            return files -> UiValidator.Result.unavailable();
+            return new UiValidator() {
+                @Override
+                public Result validate(java.util.Map<String, String> files) {
+                    return Result.unavailable();
+                }
+
+                @Override
+                public boolean available() {
+                    return false;
+                }
+            };
         }
         Path path = Path.of(properties.wasm());
         byte[] module;

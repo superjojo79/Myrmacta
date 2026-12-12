@@ -162,6 +162,47 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
         return exporter.export(actor, "ui-context").entries().stream().filter(e -> e.type() != ArtifactType.UI_APP).toList();
     }
 
+    /**
+     * Les entrées du bundle qui seront réellement appliquées, telles que la cible les recevra (paramètres résolus) : ni un artefact
+     * bloqué ou en conflit, ni un artefact que le bundle ne peut pas préparer ne recouvre la configuration actuelle.
+     */
+    private List<BundleEntry> incomingContext(
+            ConfigurationBundle bundle, Map<String, PlanEntry> byKey, Map<String, String> parameters, Set<String> names) {
+        List<BundleEntry> incoming = new ArrayList<>();
+        for (BundleEntry raw : bundle.entries()) {
+            PlanEntry planned = byKey.get(raw.type() + "/" + raw.key());
+            if (planned == null || planned.action() == PlanAction.BLOCKED || planned.action() == PlanAction.CONFLICT) {
+                continue;
+            }
+            try {
+                BundleEntry ready = prepared(raw, bundle, parameters, names);
+                if (ready.type() == ArtifactType.CONNECTOR_INSTANCE) {
+                    ready = new BundleEntry(ready.type(), ready.key(), codec.encode(substitute(decode(ready, ConnectorDoc.class), parameters)));
+                }
+                incoming.add(ready);
+            } catch (RuntimeException e) {
+                // un artefact que le bundle ne sait pas préparer n'est pas appliqué : il ne compte pas dans le contexte
+            }
+        }
+        return incoming;
+    }
+
+    /** Un connecteur s'apparie par son nom, pas par sa clé d'export : celui que le bundle remplace quitte le contexte actuel. */
+    private List<BundleEntry> withoutReplacedConnectors(List<BundleEntry> current, List<BundleEntry> incoming) {
+        Set<String> replaced = new HashSet<>();
+        for (BundleEntry e : incoming) {
+            if (e.type() == ArtifactType.CONNECTOR_INSTANCE) {
+                replaced.add(decode(e, ConnectorDoc.class).name());
+            }
+        }
+        if (replaced.isEmpty()) {
+            return current;
+        }
+        return current.stream()
+                .filter(e -> e.type() != ArtifactType.CONNECTOR_INSTANCE || !replaced.contains(decode(e, ConnectorDoc.class).name()))
+                .toList();
+    }
+
     // ------------------------------------------------------------------ plan
 
     @Override
@@ -219,7 +260,10 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
                 case PARCOURS -> additional.parcours().plan(entry);
                 case CALENDAR -> additional.typeSettings().planCalendar(entry);
                 case NOTIFICATION_TEMPLATE -> additional.notificationTemplates().plan(entry);
-                case UI_APP -> additional.ui().plan(entry, currentConfiguration(actor), bundle.entries());
+                case UI_APP -> {
+                    List<BundleEntry> incoming = incomingContext(bundle, byKey, parameters, names);
+                    yield additional.ui().plan(entry, () -> withoutReplacedConnectors(currentConfiguration(actor), incoming), incoming);
+                }
             };
             byKey.put(entry.type() + "/" + entry.key(), planned);
             entries.add(planned);
@@ -647,7 +691,7 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
                 case PARCOURS -> additional.parcours().apply(actor, entry, planned.action());
                 case CALENDAR -> additional.typeSettings().applyCalendar(entry, planned.action());
                 case NOTIFICATION_TEMPLATE -> additional.notificationTemplates().apply(entry, actor.userId());
-                case UI_APP -> additional.ui().apply(actor.userId(), entry, planned.action(), currentConfiguration(actor), bundle.entries());
+                case UI_APP -> additional.ui().apply(actor.userId(), entry, planned.action(), () -> currentConfiguration(actor));
             };
             return new ReportEntry(entry.type(), entry.key(), ImportOutcome.APPLIED, PromotionSupport.withWarningsOf(planned, message));
         } catch (RuntimeException e) {

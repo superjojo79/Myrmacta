@@ -177,4 +177,9 @@ liste l'artefact (`path: ui/`) et, pour chaque fichier, son chemin et sa somme S
   recalculé de somme différente : le bundle est refusé.
 - **Stockage.** Table `ui_app` (une ligne par tenant, version incrémentée à chaque remplacement).
 - **MCP.** `export_configuration` liste l'interface sous `omitted`, sans son contenu.
+- **Validateur.** Un module WebAssembly fourni à l'exploitation (`app.ui.validator.wasm`, variables `APP_UI_VALIDATOR_*` pour la
+  mémoire, le délai, la simultanéité et la taille), exécuté par Chicory comme un overlay mais sans manifeste. Entrée
+  `{"files": {chemin: texte}}`, sortie `{"valid", "diagnostics": [{severity, code, file, line, column, message}]}` ; au plus 20
+  erreurs et 20 avertissements, chacun borné à 300 caractères, sans caractère de contrôle. Panne, délai, réponse illisible ou entrée
+  trop grande : l'interface est refusée.
 

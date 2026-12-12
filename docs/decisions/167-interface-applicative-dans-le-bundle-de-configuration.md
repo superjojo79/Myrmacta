@@ -14,7 +14,11 @@ plus ancienne importe encore les bundles qui n'en portent pas. L'import lit les 
 
 **Échec fermé.** Rien n'est écrit tant qu'un validateur d'interface n'est pas en service et que l'interface n'est pas valide : sans
 validateur, la ligne du plan est `BLOCKED`. Le validateur est une ressource interne de l'instance, fournie à l'exploitation par un
-chemin de configuration (jamais commitée dans ce dépôt) ; il suit dans un lot suivant.
+chemin de configuration `app.ui.validator.wasm` (jamais commitée dans ce dépôt). Même moteur que les overlays (§163, Chicory
+en bytecode, une instance par appel), même contrat d'ABI (`alloc`, `process`, aucun import), sans manifeste ni signature :
+l'appelant est l'exploitant. Plafonds par défaut : 64 Mio de mémoire, 10 s, 2 appels simultanés, module de 8 Mio. Chemin
+illisible ou module non conforme : l'instance ne démarre pas. Une panne, un délai dépassé ou une réponse illisible refusent
+l'interface avec un message fixe, jamais un texte du module.
 
 **Bornes.** 2 000 fichiers, 2 Mio par fichier, 8 Mio au total, chemins relatifs simples de 200 caractères et 8 niveaux au plus
 (segments `[A-Za-z0-9_][A-Za-z0-9_.-]*`, jamais `..`, jamais absolu). Texte UTF-8 strict.

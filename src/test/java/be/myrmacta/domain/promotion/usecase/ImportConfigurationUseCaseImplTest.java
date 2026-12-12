@@ -186,7 +186,8 @@ class ImportConfigurationUseCaseImplTest {
                                 mock(be.myrmacta.domain.notification.template.port.in.CreateNotificationTemplateUseCase.class),
                                 mock(be.myrmacta.domain.notification.template.port.out.NotificationTemplateChecker.class),
                                 be.myrmacta.domain.notification.template.model.NotificationTemplateLimits.DEFAULTS),
-                        emptyUi()));
+                        emptyUi()),
+                (actor, label) -> new be.myrmacta.domain.promotion.model.ConfigurationBundle(1, java.time.Instant.now(), "", "", List.of()));
     }
 
     @Test

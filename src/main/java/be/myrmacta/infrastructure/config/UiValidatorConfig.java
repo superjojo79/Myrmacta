@@ -36,8 +36,8 @@ public class UiValidatorConfig {
         if (!properties.sha256().isEmpty() && !properties.sha256().equals(sha256(module))) {
             throw new IllegalStateException("app.ui.validator.wasm does not match app.ui.validator.sha256");
         }
-        return new ChicoryUiValidator(module, new ChicoryUiValidator.Limits(
-                properties.memoryPages(), properties.timeoutMillis(), properties.maxConcurrent(), properties.maxModuleBytes()));
+        return new be.myrmacta.infrastructure.promotion.CachingUiValidator(new ChicoryUiValidator(module, new ChicoryUiValidator.Limits(
+                properties.memoryPages(), properties.timeoutMillis(), properties.maxConcurrent(), properties.maxModuleBytes())), 8);
     }
 
     private static String sha256(byte[] bytes) {

@@ -16,6 +16,7 @@ import be.myrmacta.domain.promotion.artifact.BundleParameters;
 import be.myrmacta.domain.promotion.artifact.EnvironmentParameters;
 import be.myrmacta.domain.promotion.artifact.PromotionSupport;
 import be.myrmacta.domain.promotion.model.ArtifactType;
+import be.myrmacta.domain.promotion.port.in.ExportConfigurationUseCase;
 import be.myrmacta.domain.promotion.model.BundleEntry;
 import be.myrmacta.domain.promotion.model.ConfigImportRecord;
 import be.myrmacta.domain.promotion.model.ConfigurationBundle;
@@ -105,6 +106,7 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
     private final ProposeDraftUseCase propose;
     private final ConfigImportLogRepository journal;
     private final AdditionalArtifacts additional;
+    private final ExportConfigurationUseCase exporter;
 
     public ImportConfigurationUseCaseImpl(
             String tenantId,
@@ -128,7 +130,8 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
             SaveWorkflowTypeConfigUseCase saveWorkflowConfig,
             ProposeDraftUseCase propose,
             ConfigImportLogRepository journal,
-            AdditionalArtifacts additional) {
+            AdditionalArtifacts additional,
+            ExportConfigurationUseCase exporter) {
         this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.guard = Objects.requireNonNull(guard, "guard");
@@ -151,6 +154,12 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
         this.propose = Objects.requireNonNull(propose, "propose");
         this.journal = Objects.requireNonNull(journal, "journal");
         this.additional = Objects.requireNonNull(additional, "additional");
+        this.exporter = Objects.requireNonNull(exporter, "exporter");
+    }
+
+    /** Configuration actuelle de la cible, hors interface : le contexte contre lequel l'interface est validée. */
+    private List<BundleEntry> currentConfiguration(AccessContext.User actor) {
+        return exporter.export(actor, "ui-context").entries().stream().filter(e -> e.type() != ArtifactType.UI_APP).toList();
     }
 
     // ------------------------------------------------------------------ plan
@@ -210,7 +219,7 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
                 case PARCOURS -> additional.parcours().plan(entry);
                 case CALENDAR -> additional.typeSettings().planCalendar(entry);
                 case NOTIFICATION_TEMPLATE -> additional.notificationTemplates().plan(entry);
-                case UI_APP -> additional.ui().plan(entry);
+                case UI_APP -> additional.ui().plan(entry, currentConfiguration(actor), bundle.entries());
             };
             byKey.put(entry.type() + "/" + entry.key(), planned);
             entries.add(planned);
@@ -638,7 +647,7 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
                 case PARCOURS -> additional.parcours().apply(actor, entry, planned.action());
                 case CALENDAR -> additional.typeSettings().applyCalendar(entry, planned.action());
                 case NOTIFICATION_TEMPLATE -> additional.notificationTemplates().apply(entry, actor.userId());
-                case UI_APP -> additional.ui().apply(actor.userId(), entry, planned.action());
+                case UI_APP -> additional.ui().apply(actor.userId(), entry, planned.action(), currentConfiguration(actor), bundle.entries());
             };
             return new ReportEntry(entry.type(), entry.key(), ImportOutcome.APPLIED, PromotionSupport.withWarningsOf(planned, message));
         } catch (RuntimeException e) {

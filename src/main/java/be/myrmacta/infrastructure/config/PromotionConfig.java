@@ -140,9 +140,10 @@ class PromotionConfig {
             SaveWorkflowTypeConfigUseCase saveWorkflowConfig,
             ProposeDraftUseCase propose,
             ConfigImportLogRepository journal,
-            AdditionalArtifacts additional) {
+            AdditionalArtifacts additional,
+            be.myrmacta.domain.promotion.port.in.ExportConfigurationUseCase exporter) {
         return new ImportConfigurationUseCaseImpl(tenantProperties.id(), Clock.systemUTC(), guard, codec, types, createType, updateType,
                 compatibility, schemas, saveSchema, connectors, manageConnector, catalog, dmnDeployment, dmnParser,
-                workflowDeployment, bpmnParser, workflowConfigs, saveWorkflowConfig, propose, journal, additional);
+                workflowDeployment, bpmnParser, workflowConfigs, saveWorkflowConfig, propose, journal, additional, exporter);
     }
 }

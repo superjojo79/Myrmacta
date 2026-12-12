@@ -199,6 +199,13 @@ class ConfigurationPromotionUseCaseTest {
 
     /** @param templateCodec codec des templates (un codec qui compte les lectures mesure le coût du plan) */
     private ImportConfigurationUseCaseImpl newUseCase(be.myrmacta.domain.promotion.port.out.ArtifactCodec templateCodec) {
+        return newUseCase(templateCodec, f -> be.myrmacta.domain.promotion.port.out.UiValidator.Result.unavailable(),
+                (actor, label) -> new ConfigurationBundle(1, Instant.parse("2026-10-01T10:00:00Z"), "", "", List.of()));
+    }
+
+    private ImportConfigurationUseCaseImpl newUseCase(be.myrmacta.domain.promotion.port.out.ArtifactCodec templateCodec,
+            be.myrmacta.domain.promotion.port.out.UiValidator uiValidator,
+            be.myrmacta.domain.promotion.port.in.ExportConfigurationUseCase exporter) {
         return new ImportConfigurationUseCaseImpl(TENANT, Clock.fixed(Instant.parse("2026-10-01T10:00:00Z"), ZoneOffset.UTC),
                 new TenantAdminGuard(), CODEC, types, createType, updateType, compat, schemas, saveSchema, connectors,
                 manageConnector, catalog, dmnDeployment, mock(DmnParserPort.class), workflowDeployment, bpmnParser, workflowConfigs,
@@ -209,7 +216,7 @@ class ConfigurationPromotionUseCaseTest {
                         new DocumentTemplateArtifacts(TENANT, templateCodec, templateRepo, createTemplate, templateSyntax, 1000),
                         new ParcoursArtifacts(TENANT, CODEC, parcoursRepo, manageParcours, workflowDeployment),
                         emptyNotificationTemplates(),
-                        emptyUi()));
+                        emptyUi(uiValidator)), exporter);
     }
 
     /** TODO §123 — les gabarits de notification ont leur propre test ({@code NotificationTemplateArtifactsTest}). */
@@ -1254,10 +1261,29 @@ class ConfigurationPromotionUseCaseTest {
     }
 
     /** L'interface applicative a son propre test ({@code UiAppArtifactsTest}) : ici aucune interface, aucun validateur. */
-    private static be.myrmacta.domain.promotion.artifact.UiAppArtifacts emptyUi() {
+    @Test
+    void theInterfaceIsValidatedAgainstTheResultingConfigurationNotAlone() {
+        var seen = new java.util.concurrent.atomic.AtomicReference<Map<String, String>>();
+        var current = new BundleEntry(ArtifactType.DOSSIER_TYPE, "OLD", "{\"code\":\"OLD\"}".getBytes(StandardCharsets.UTF_8));
+        var incoming = json(ArtifactType.DOSSIER_TYPE, "NEW", typeDoc("NEW"));
+        var ui = new BundleEntry(ArtifactType.UI_APP, "app", CODEC.encode(new be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc(
+                Map.of("app.yaml", "id: demo\n"))));
+        var useCase = newUseCase(CODEC, f -> {
+            seen.set(f);
+            return be.myrmacta.domain.promotion.port.out.UiValidator.Result.valid(List.of());
+        }, (actor, label) -> new ConfigurationBundle(4, Instant.now(), "", "", List.of(current, ui)));
+
+        var plan = useCase.plan(ADMIN, new ConfigurationBundle(4, Instant.parse("2026-10-01T09:00:00Z"), "recette", "t", List.of(incoming, ui)), Map.of());
+
+        assertThat(plan.entries()).anyMatch(e -> e.type() == ArtifactType.UI_APP && e.action() == be.myrmacta.domain.promotion.model.PlanAction.CREATE);
+        assertThat(seen.get().keySet()).contains("flavor.yaml", "ui/app.yaml", "bundle/dossier-types/OLD.json", "bundle/dossier-types/NEW.json")
+                .doesNotContain("bundle/ui/app.json");
+    }
+
+    private static be.myrmacta.domain.promotion.artifact.UiAppArtifacts emptyUi(be.myrmacta.domain.promotion.port.out.UiValidator validator) {
         var repository = mock(be.myrmacta.domain.promotion.port.out.UiAppRepository.class);
         org.mockito.Mockito.when(repository.find(org.mockito.ArgumentMatchers.anyString())).thenReturn(java.util.Optional.empty());
         return new be.myrmacta.domain.promotion.artifact.UiAppArtifacts("t1", new be.myrmacta.infrastructure.promotion.JsonArtifactCodec(),
-                repository, f -> be.myrmacta.domain.promotion.port.out.UiValidator.Result.unavailable(), java.time.Instant::now);
+                repository, validator, java.time.Instant::now);
     }
 }

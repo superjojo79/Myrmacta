@@ -46,9 +46,10 @@ public final class UiAppArtifacts {
                 .orElse(List.of());
     }
 
-    public PlanEntry plan(BundleEntry entry) {
+    /** @param context configuration actuelle ; @param incoming entrées du bundle : l'interface est validée contre l'état résultant */
+    public PlanEntry plan(BundleEntry entry, List<BundleEntry> context, List<BundleEntry> incoming) {
         UiAppDoc doc = decode(entry);
-        UiValidator.Result result = validator.validate(doc.files());
+        UiValidator.Result result = validator.validate(UiValidationInput.assemble(context, incoming, doc.files()));
         if (!result.available()) {
             return blocked(entry, "no interface validator is in service on this instance: the interface is not imported");
         }
@@ -68,9 +69,9 @@ public final class UiAppArtifacts {
         return PromotionSupport.warn(planned, String.join("; ", result.warnings()));
     }
 
-    public String apply(String actorId, BundleEntry entry, PlanAction action) {
+    public String apply(String actorId, BundleEntry entry, PlanAction action, List<BundleEntry> context, List<BundleEntry> incoming) {
         UiAppDoc doc = decode(entry);
-        UiValidator.Result result = validator.validate(doc.files());
+        UiValidator.Result result = validator.validate(UiValidationInput.assemble(context, incoming, doc.files()));
         if (!result.isValid()) {
             throw new IllegalStateException(result.available()
                     ? "the interface is no longer valid"

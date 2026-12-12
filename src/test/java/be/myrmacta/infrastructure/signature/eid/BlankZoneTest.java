@@ -149,6 +149,82 @@ class BlankZoneTest {
         }
     }
 
+    @Test
+    @DisplayName("Flux de contenu lourd : le rendu s'interrompt au délai, sans attendre la fin du dessin")
+    void aHeavyContentStreamStopsAtItsRenderBudget() throws Exception {
+        byte[] pdf = heavyStream(400_000);
+
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            long start = System.nanoTime();
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
+                    assertThatThrownBy(() -> BlankZone.isBlank(document, 0, new double[] {0, 0, 100, 100},
+                            Duration.ofMillis(50))).isInstanceOf(BlankZone.TooLarge.class)
+                            .hasMessageContaining("time budget"));
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
+        }
+    }
+
+    @Test
+    @DisplayName("Page tournée : refus avant tout rendu, même avec une image trop grande (jamais lue)")
+    void aRotatedPageIsRefusedBeforeAnyRendering() throws Exception {
+        try (PDDocument document = Loader.loadPDF(pageWithOversizedImage())) {
+            document.getPage(0).setRotation(90);
+
+            assertThatThrownBy(() -> BlankZone.isBlank(document, 0, new double[] {10, 10, 100, 100}))
+                    .isInstanceOf(IOException.class)
+                    .isNotInstanceOf(BlankZone.TooLarge.class)
+                    .hasMessageContaining("rotated");
+        }
+    }
+
+    @Test
+    @DisplayName("UserUnit > 1 : le raster reste celui de la CropBox, sans le facteur")
+    void theUserUnitDoesNotScaleTheRaster() throws Exception {
+        // CropBox 2 000 x 2 000 = 4 Mpx ; avec UserUnit 2 le produit serait 16 Mpx, au-dessus du plafond.
+        byte[] pdf = EidTestPdfs.withBoxes(EidTestPdfs.basePdf(), new PDRectangle(2_000, 2_000),
+                new PDRectangle(2_000, 2_000));
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            document.getPage(0).getCOSObject().setFloat(org.apache.pdfbox.cos.COSName.getPDFName("UserUnit"), 2f);
+
+            assertThat(BlankZone.rasterPixels(document.getPage(0))).isEqualTo(4_000_000L);
+            boolean blank = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(10),
+                    () -> BlankZone.isBlank(document, 0, new double[] {1_000, 1_000, 1_100, 1_040}));
+            assertThat(blank).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("CropBox petite dans une MediaBox de 14 400 pt : le rendu est borné par la CropBox")
+    void aSmallCropBoxInAMaximumMediaBoxIsBoundedByTheCropBox() throws Exception {
+        byte[] pdf = EidTestPdfs.withBoxes(EidTestPdfs.basePdf(), new PDRectangle(MAX_PAGE, MAX_PAGE),
+                new PDRectangle(0, 0, 200, 200));
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            assertThat(BlankZone.rasterPixels(document.getPage(0))).isEqualTo(40_000L);
+            boolean blank = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(3),
+                    () -> BlankZone.isBlank(document, 0, new double[] {10, 10, 100, 60}));
+            assertThat(blank).isTrue();
+        }
+    }
+
+    /** Page vierge dont le flux de contenu trace {@code operations} petits segments. */
+    private static byte[] heavyStream(int operations) throws IOException {
+        try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            PDPage page = new PDPage(new PDRectangle(600, 800));
+            document.addPage(page);
+            try (PDPageContentStream content = new PDPageContentStream(document, page)) {
+                content.setLineWidth(0.1f);
+                content.setStrokingColor(1f, 1f, 1f);
+                for (int i = 0; i < operations; i++) {
+                    content.moveTo(i % 500, 10);
+                    content.lineTo(i % 500 + 1, 11);
+                    content.stroke();
+                }
+            }
+            document.save(out);
+            return out.toByteArray();
+        }
+    }
+
     /** Page sous le plafond, image déclarée au-dessus : le décodage natif dépasserait 9 Mpx. */
     private static byte[] pageWithOversizedImage() throws IOException {
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {

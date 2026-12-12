@@ -36,6 +36,11 @@ instructeur.
 - **D-EID-ANCHOR-TIMEOUT.** Le délai de 20 s dépassé lève `SignatureAnchorReadTimeoutException`, à la préparation
   comme à l'assemblage. Les deux API répondent 422, `code` = `SIGNATURE_ANCHOR_READ_TIMEOUT`, sans le message
   technique. Le signataire recommence. Pas de repli invisible : il changerait les octets signés (§156).
+- **D-EID-RENDER-TIMEOUT.** Le rendu de la zone vide (`BlankZone.isBlank`, comparaison visuelle comprise) est borné à
+  20 s par page, vérifiées à chaque opérateur du flux de contenu. Le délai dépassé lève `BlankZone.TooLarge` : mêmes
+  réponses qu'une page trop lourde (422 `SIGNATURE_PAGE_TOO_LARGE`), pas de code distinct. `isBlank` refuse aussi une
+  page tournée avant tout rendu (la fenêtre calculée sur la CropBox n'est pas celle que PDFBox dessine) : les appelants
+  répondent « illisible », comme avant pour la page tournée.
 
 **Revue du 2026-12-08 (PR #218).** La seconde revue demandait le même plafond pour une image décodée à sa taille
 native (y compris une signature invisible) et pour les images que le parcours des XObject ne voit pas, ainsi que le

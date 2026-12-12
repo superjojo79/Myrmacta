@@ -33,7 +33,18 @@ public class UiValidatorConfig {
         } catch (IOException e) {
             throw new IllegalStateException("app.ui.validator.wasm cannot be read", e);
         }
+        if (!properties.sha256().isEmpty() && !properties.sha256().equals(sha256(module))) {
+            throw new IllegalStateException("app.ui.validator.wasm does not match app.ui.validator.sha256");
+        }
         return new ChicoryUiValidator(module, new ChicoryUiValidator.Limits(
                 properties.memoryPages(), properties.timeoutMillis(), properties.maxConcurrent(), properties.maxModuleBytes()));
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

@@ -111,4 +111,33 @@ class UiAppPersistenceIT {
     void anInstanceWithoutInterfaceExportsFormat3() {
         assertThat(exportUseCase.export(ADMIN, "x").formatVersion()).isEqualTo(3);
     }
+
+    /** Revue de clôture : deux imports simultanés ne perdent ni version ni contenu en silence, à la création comme au remplacement. */
+    @Test
+    void twoSimultaneousReplacementsBothCountAndTheVersionsAreDistinct() throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 2; round++) {
+                var barrier = new java.util.concurrent.CyclicBarrier(2);
+                int base = round * 2;
+                java.util.List<java.util.concurrent.Future<Integer>> calls = new java.util.ArrayList<>();
+                for (int who = 0; who < 2; who++) {
+                    int n = who;
+                    calls.add(pool.submit(() -> {
+                        barrier.await();
+                        return repository.replace(TENANT, Map.of("app.yaml", "id: " + n + "\n"), "sha" + n, "u" + n,
+                                Instant.parse("2026-12-12T10:00:00Z")).version();
+                    }));
+                }
+                var versions = new java.util.TreeSet<Integer>();
+                for (var call : calls) {
+                    versions.add(call.get(30, java.util.concurrent.TimeUnit.SECONDS));
+                }
+                assertThat(versions).containsExactly(base + 1, base + 2);
+                assertThat(repository.find(TENANT).orElseThrow().version()).isEqualTo(base + 2);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 }

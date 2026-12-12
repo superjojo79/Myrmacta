@@ -51,4 +51,18 @@ class UiValidatorConfigTest {
         runner.withPropertyValues("app.ui.validator.max-concurrent=0").run(context -> assertThat(context).hasFailed());
         runner.withPropertyValues("app.ui.validator.max-module-bytes=10").run(context -> assertThat(context).hasFailed());
     }
+
+    @Test
+    void anOptionalPinnedDigestMustMatchTheModule(@TempDir Path dir) throws Exception {
+        byte[] module = be.myrmacta.infrastructure.overlay.UiValidatorTestModules.answering("{\"valid\":true,\"diagnostics\":[]}");
+        Path wasm = dir.resolve("validator.wasm");
+        Files.write(wasm, module);
+        String digest = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(module));
+        runner.withPropertyValues("app.ui.validator.wasm=" + wasm, "app.ui.validator.sha256=" + digest.toUpperCase())
+                .run(context -> assertThat(context).hasNotFailed());
+        runner.withPropertyValues("app.ui.validator.wasm=" + wasm, "app.ui.validator.sha256=" + "0".repeat(64))
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues("app.ui.validator.wasm=" + wasm, "app.ui.validator.sha256=nothex")
+                .run(context -> assertThat(context).hasFailed());
+    }
 }

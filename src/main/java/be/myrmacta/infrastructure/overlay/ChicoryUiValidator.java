@@ -171,7 +171,9 @@ public final class ChicoryUiValidator implements UiValidator, AutoCloseable {
         List<String> errors = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         for (JsonNode d : root.get("diagnostics")) {
-            boolean error = "error".equals(d.path("severity").asString(""));
+            // Seuls « warning » et « info » sont des avertissements : toute autre valeur (absente, inconnue, autre casse) bloque.
+            String severity = d.path("severity").asString("");
+            boolean error = !("warning".equals(severity) || "info".equals(severity));
             List<String> target = error ? errors : warnings;
             if (target.size() < MAX_DIAGNOSTICS) {
                 target.add(format(d));
@@ -197,7 +199,7 @@ public final class ChicoryUiValidator implements UiValidator, AutoCloseable {
         if (!message.isEmpty()) {
             text.append(' ').append(message);
         }
-        String clean = text.toString().replaceAll("\\p{Cntrl}", " ").strip();
+        String clean = text.toString().replaceAll("[\\p{Cc}\\p{Cf}]", " ").strip();
         return clean.length() > MAX_DIAGNOSTIC_CHARS ? clean.substring(0, MAX_DIAGNOSTIC_CHARS) : clean;
     }
 

@@ -461,6 +461,7 @@ export default {
       DOCUMENT_TEMPLATE: 'Template de document',
       NOTIFICATION_TEMPLATE: 'Gabarit de notification',
       PARCOURS: 'Parcours',
+      UI_APP: 'Interface applicative',
     },
     planActions: { CREATE: 'Créer', UPDATE: 'Modifier', UNCHANGED: 'Inchangé', CONFLICT: 'Conflit', BLOCKED: 'Bloqué' },
     outcomes: { APPLIED: 'Appliqué', UNCHANGED: 'Inchangé', SKIPPED: 'Ignoré', FAILED: 'Échec' },

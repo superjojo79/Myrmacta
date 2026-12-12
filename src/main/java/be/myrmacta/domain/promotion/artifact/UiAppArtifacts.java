@@ -5,6 +5,7 @@ import be.myrmacta.domain.promotion.model.BundleEntry;
 import be.myrmacta.domain.promotion.model.InvalidBundleException;
 import be.myrmacta.domain.promotion.model.PlanAction;
 import be.myrmacta.domain.promotion.model.PlanEntry;
+import be.myrmacta.domain.promotion.model.UiAppFiles;
 import be.myrmacta.domain.promotion.model.UiAppSnapshot;
 import be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc;
 import be.myrmacta.domain.promotion.port.out.ArtifactCodec;
@@ -58,7 +59,7 @@ public final class UiAppArtifacts {
         PlanEntry planned;
         if (current.isEmpty()) {
             planned = new PlanEntry(entry.type(), entry.key(), PlanAction.CREATE, "interface of " + doc.files().size() + " files");
-        } else if (current.get().sha256().equals(BundleEntry.sha256(entry.content()))) {
+        } else if (current.get().sha256().equals(UiAppFiles.fingerprint(doc.files()))) {
             planned = new PlanEntry(entry.type(), entry.key(), PlanAction.UNCHANGED, "");
         } else {
             planned = new PlanEntry(entry.type(), entry.key(), PlanAction.UPDATE,
@@ -75,7 +76,7 @@ public final class UiAppArtifacts {
                     ? "the interface is no longer valid"
                     : "no interface validator is in service on this instance");
         }
-        UiAppSnapshot saved = repository.replace(tenantId, doc.files(), BundleEntry.sha256(entry.content()), actorId, clock.get());
+        UiAppSnapshot saved = repository.replace(tenantId, doc.files(), UiAppFiles.fingerprint(doc.files()), actorId, clock.get());
         return (action == PlanAction.CREATE ? "created" : "updated") + " (version " + saved.version() + ")";
     }
 

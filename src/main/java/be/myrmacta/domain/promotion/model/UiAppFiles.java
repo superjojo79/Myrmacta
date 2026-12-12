@@ -13,8 +13,14 @@ public final class UiAppFiles {
 
     public static final int MAX_FILES = 2000;
     public static final int MAX_FILE_BYTES = 2 * 1024 * 1024;
-    /** Plus strict que le validateur (16 Mio) : le document JSON de l'artefact reste sous {@link ConfigurationBundle#MAX_ENTRY_BYTES}. */
+    /** Plus strict que le validateur (16 Mio) : octets UTF-8 des fichiers, avant tout échappement. */
     public static final int MAX_TOTAL_BYTES = 8 * 1024 * 1024;
+    /**
+     * Taille du document JSON canonique une fois les fichiers échappés (guillemet, antislash et saut de ligne : 2 octets ; autre caractère
+     * de contrôle : 6) : sous {@link ConfigurationBundle#MAX_ENTRY_BYTES}, avec une marge d'un Mio pour la structure. Contrôlée avant de
+     * construire le document, jamais après.
+     */
+    public static final long MAX_ESCAPED_BYTES = ConfigurationBundle.MAX_ENTRY_BYTES - 1024L * 1024L;
     public static final int MAX_PATH_CHARS = 200;
     public static final int MAX_DEPTH = 8;
 
@@ -47,6 +53,7 @@ public final class UiAppFiles {
             throw new InvalidBundleException("an interface holds at most " + MAX_FILES + " files");
         }
         long total = 0;
+        long escaped = 0;
         for (Map.Entry<String, String> file : files.entrySet()) {
             requireSafePath(file.getKey());
             if (file.getValue() == null) {
@@ -57,9 +64,62 @@ public final class UiAppFiles {
                 throw new InvalidBundleException("an interface file exceeds " + MAX_FILE_BYTES + " bytes");
             }
             total += bytes;
+            escaped += file.getKey().length() + 6L + escapedBytes(file.getValue());
         }
         if (total > MAX_TOTAL_BYTES) {
             throw new InvalidBundleException("the interface exceeds " + MAX_TOTAL_BYTES + " bytes");
         }
+        if (escaped > MAX_ESCAPED_BYTES) {
+            throw new InvalidBundleException("the interface exceeds " + MAX_ESCAPED_BYTES + " bytes once escaped in JSON");
+        }
+        requireNoCollision(files.keySet());
+    }
+
+    /** Octets que prend un texte dans un document JSON UTF-8 (hors guillemets autour). */
+    private static long escapedBytes(String text) {
+        long size = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '"' || c == '\\' || c == '\n' || c == '\r' || c == '\t' || c == '\b' || c == '\f') {
+                size += 2;
+            } else if (c < 0x20) {
+                size += 6;
+            } else if (c < 0x80) {
+                size += 1;
+            } else if (c < 0x800) {
+                size += 2;
+            } else {
+                size += 3; // un substitut compte 3 + 3 pour ses deux unités : majorant sûr de 4 octets
+            }
+        }
+        return size;
+    }
+
+    /** Deux chemins égaux à la casse près, ou un fichier qui est aussi un dossier, se marcheraient dessus à l'extraction. */
+    private static void requireNoCollision(java.util.Set<String> paths) {
+        java.util.Set<String> lower = new java.util.HashSet<>();
+        for (String path : paths) {
+            if (!lower.add(path.toLowerCase(java.util.Locale.ROOT))) {
+                throw new InvalidBundleException("interface file paths collide (same name up to case)");
+            }
+        }
+        for (String path : lower) {
+            for (int slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) {
+                if (lower.contains(path.substring(0, slash))) {
+                    throw new InvalidBundleException("interface file paths collide (a file is also a folder)");
+                }
+            }
+        }
+    }
+
+    /**
+     * Empreinte de l'interface : SHA-256 des lignes {@code chemin + espace + SHA-256 du fichier + saut de ligne}, triées par chemin.
+     * Ne dépend que des chemins et des octets des fichiers, pas de leur encodage JSON : elle se recalcule hors de Java.
+     */
+    public static String fingerprint(Map<String, String> files) {
+        StringBuilder lines = new StringBuilder();
+        new java.util.TreeMap<>(files).forEach((path, text) -> lines.append(path).append(' ')
+                .append(BundleEntry.sha256(text.getBytes(StandardCharsets.UTF_8))).append('\n'));
+        return BundleEntry.sha256(lines.toString().getBytes(StandardCharsets.UTF_8));
     }
 }

@@ -43,7 +43,8 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
     static final String UI_KEY = "app";
     private final JsonArtifactCodec artifactCodec = new JsonArtifactCodec();
     private static final long FIXED_TIME = 946684800000L; // 2000-01-01T00:00:00Z : archive reproductible
-    private static final int MAX_ARCHIVE_ENTRIES = ConfigurationBundle.MAX_ENTRIES + 1;
+    /** Artefacts, plus les fichiers de l'interface (un artefact, mais jusqu'à {@code UiAppFiles.MAX_FILES} entrées d'archive), plus le manifeste. */
+    private static final int MAX_ARCHIVE_ENTRIES = ConfigurationBundle.MAX_ENTRIES + UiAppFiles.MAX_FILES + 1;
 
     private final ObjectMapper mapper = JsonMapper.builder()
             .enable(tools.jackson.databind.SerializationFeature.INDENT_OUTPUT)
@@ -66,7 +67,7 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
             a.put("type", e.type().name());
             a.put("key", e.key());
             a.put("path", e.type() == ArtifactType.UI_APP ? UI_DIR : e.type().path(e.key()));
-            a.put("sha256", e.sha256());
+            a.put("sha256", e.type() == ArtifactType.UI_APP ? UiAppFiles.fingerprint(uiFiles(e)) : e.sha256());
             if (e.type() == ArtifactType.UI_APP) {
                 a.put("files", uiFiles(e).entrySet().stream()
                         .map(f -> Map.of("path", UI_DIR + f.getKey(), "sha256", BundleEntry.sha256(utf8(f.getValue()))))
@@ -257,11 +258,11 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
             }
             texts.put(relative, strictUtf8(content, filePath));
         }
-        byte[] document = artifactCodec.encode(new UiAppDoc(texts));
-        if (!BundleEntry.sha256(document).equals(a.path("sha256").asString(""))) {
+        // L'empreinte de l'interface se recalcule depuis les fichiers (chemins et octets), pas depuis un encodage JSON.
+        if (!UiAppFiles.fingerprint(texts).equals(a.path("sha256").asString(""))) {
             throw new InvalidBundleException("checksum mismatch for the interface: the files were altered");
         }
-        return new BundleEntry(ArtifactType.UI_APP, UI_KEY, document);
+        return new BundleEntry(ArtifactType.UI_APP, UI_KEY, artifactCodec.encode(new UiAppDoc(texts)));
     }
 
     private static byte[] readBounded(InputStream in, String name) throws IOException {

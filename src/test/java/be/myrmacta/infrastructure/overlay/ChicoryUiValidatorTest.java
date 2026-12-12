@@ -123,4 +123,55 @@ class ChicoryUiValidatorTest {
             assertThat(r.available()).isTrue();
         }
     }
+
+    @Test
+    void onlyWarningAndInfoAreWarningsAnyOtherSeverityBlocks() {
+        for (String severity : new String[] {"fatal", "Error", "ERROR", "", "critical"}) {
+            String report = "{\"valid\":true,\"diagnostics\":[{\"severity\":\"" + severity + "\",\"code\":\"UI-X-001\",\"file\":\"f\",\"line\":1,\"column\":1,\"message\":\"m\"}]}";
+            try (var v = validator(UiValidatorTestModules.answering(report))) {
+                assertThat(v.validate(FILES).isValid()).as(severity).isFalse();
+            }
+        }
+        for (String severity : new String[] {"warning", "info"}) {
+            String report = "{\"valid\":true,\"diagnostics\":[{\"severity\":\"" + severity + "\",\"code\":\"UI-X-001\",\"file\":\"f\",\"line\":1,\"column\":1,\"message\":\"m\"}]}";
+            try (var v = validator(UiValidatorTestModules.answering(report))) {
+                Result r = v.validate(FILES);
+                assertThat(r.isValid()).as(severity).isTrue();
+                assertThat(r.warnings()).hasSize(1);
+            }
+        }
+    }
+
+    @Test
+    void formattingAndBidirectionalCharactersAreReplacedToo() {
+        String report = "{\"valid\":false,\"diagnostics\":[{\"severity\":\"error\",\"code\":\"UI-X-001\",\"file\":\"f\",\"line\":1,\"column\":1,"
+                + "\"message\":\"a\\u202eb\\u200bc\\u0085d\"}]}";
+        try (var v = validator(UiValidatorTestModules.answering(report))) {
+            String message = v.validate(FILES).errors().get(0);
+            assertThat(message).doesNotContain("\u202e").doesNotContain("\u200b").doesNotContain("\u0085");
+        }
+    }
+
+    @Test
+    void whenNoSlotIsFreeTheCallIsRefusedAtOnceAndTheSlotComesBackAfterATimeout() throws Exception {
+        var limits = new ChicoryUiValidator.Limits(1024, 1_500, 1, 8 * 1024 * 1024);
+        try (var v = new ChicoryUiValidator(UiValidatorTestModules.looping(), limits)) {
+            var first = java.util.concurrent.CompletableFuture.supplyAsync(() -> v.validate(FILES));
+            Thread.sleep(300);
+            long start = System.nanoTime();
+            Result busy = v.validate(FILES);
+            assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(500);
+            assertThat(String.join(" ", busy.errors())).contains("busy");
+            assertThat(String.join(" ", first.get(5, java.util.concurrent.TimeUnit.SECONDS).errors())).contains("time limit");
+            // le créneau revient une fois le fil réellement terminé
+            String last = "";
+            for (int i = 0; i < 40 && !last.contains("time limit"); i++) {
+                last = String.join(" ", v.validate(FILES).errors());
+                if (last.contains("busy")) {
+                    Thread.sleep(100);
+                }
+            }
+            assertThat(last).contains("time limit");
+        }
+    }
 }

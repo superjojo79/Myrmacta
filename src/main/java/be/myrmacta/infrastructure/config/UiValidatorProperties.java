@@ -6,11 +6,13 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 /**
  * Validateur d'interface applicative (arborescence {@code ui/} d'un bundle). Le module WebAssembly n'est jamais dans ce dépôt : il
  * est fourni à l'exploitation, par son chemin. {@code wasm} vide = aucun validateur, l'import d'une interface est refusé (échec
- * fermé). Un chemin donné mais illisible, ou un module non conforme, empêche l'instance de démarrer.
+ * fermé). Un chemin donné mais illisible, ou un module non conforme, empêche l'instance de démarrer. {@code sha256} facultatif : empreinte
+ * attendue du module, vérifiée au démarrage (une écriture sur le chemin ne remplace plus le contrôle sans que l'exploitant le sache).
  */
 @ConfigurationProperties(prefix = "app.ui.validator")
 public record UiValidatorProperties(
         @DefaultValue("") String wasm,
+        @DefaultValue("") String sha256,
         @DefaultValue("1024") int memoryPages,
         @DefaultValue("10000") long timeoutMillis,
         @DefaultValue("2") int maxConcurrent,
@@ -18,6 +20,10 @@ public record UiValidatorProperties(
 
     public UiValidatorProperties {
         wasm = wasm == null ? "" : wasm.strip();
+        sha256 = sha256 == null ? "" : sha256.strip().toLowerCase(java.util.Locale.ROOT);
+        if (!sha256.isEmpty() && !sha256.matches("[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("app.ui.validator.sha256 must be a SHA-256 in 64 hexadecimal characters");
+        }
         if (memoryPages < 17 || memoryPages > 8192) {
             throw new IllegalArgumentException("app.ui.validator.memory-pages must be between 17 and 8192");
         }

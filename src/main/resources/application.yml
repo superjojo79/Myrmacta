@@ -215,6 +215,8 @@ app:
       # Validateur d'interface applicative (TODO §167) : chemin d'un module WebAssembly fourni à l'exploitation, jamais commité.
       # Vide : aucun validateur, l'import d'une interface est refusé (échec fermé). Chemin illisible ou module non conforme : l'instance ne démarre pas.
       wasm: ${APP_UI_VALIDATOR_WASM:}
+      # Empreinte SHA-256 attendue du module (facultatif, recommandé) : refus du démarrage si elle diffère.
+      sha256: ${APP_UI_VALIDATOR_SHA256:}
       memory-pages: ${APP_UI_VALIDATOR_MEMORY_PAGES:1024}
       timeout-millis: ${APP_UI_VALIDATOR_TIMEOUT_MILLIS:10000}
       max-concurrent: ${APP_UI_VALIDATOR_MAX_CONCURRENT:2}

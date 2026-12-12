@@ -20,7 +20,7 @@ l'appelant est l'exploitant. Plafonds par défaut : 64 Mio de mémoire, 10 s, 2 
 illisible ou module non conforme : l'instance ne démarre pas. Une panne, un délai dépassé ou une réponse illisible refusent
 l'interface avec un message fixe, jamais un texte du module.
 
-**Bornes.** 2 000 fichiers, 2 Mio par fichier, 8 Mio au total, chemins relatifs simples de 200 caractères et 8 niveaux au plus
+**Bornes.** 2 000 fichiers, 2 Mio par fichier, 8 Mio au total (11 Mio échappés en JSON), chemins relatifs simples de 200 caractères et 8 niveaux au plus
 (segments `[A-Za-z0-9_][A-Za-z0-9_.-]*`, jamais `..`, jamais absolu). Texte UTF-8 strict.
 
 **Hors du canal MCP.** L'interface ne passe que par l'archive ZIP de l'écran d'administration : l'export MCP la liste sous

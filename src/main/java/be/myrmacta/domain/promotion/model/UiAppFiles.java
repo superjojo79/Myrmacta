@@ -104,7 +104,7 @@ public final class UiAppFiles {
             }
         }
         for (String path : lower) {
-            for (int slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) {
+            for (int slash = path.indexOf('/'); slash != -1; slash = path.indexOf('/', slash + 1)) {
                 if (lower.contains(path.substring(0, slash))) {
                     throw new InvalidBundleException("interface file paths collide (a file is also a folder)");
                 }

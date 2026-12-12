@@ -85,7 +85,9 @@ class PromotionConfig {
             NotificationTemplateRepository notificationTemplates,
             CreateNotificationTemplateUseCase createNotificationTemplate,
             NotificationTemplateChecker notificationTemplateChecker,
-            NotificationTemplateProperties notificationTemplateProperties) {
+            NotificationTemplateProperties notificationTemplateProperties,
+            be.myrmacta.domain.promotion.port.out.UiAppRepository uiAppRepository,
+            be.myrmacta.domain.promotion.port.out.UiValidator uiValidator) {
         return new AdditionalArtifacts(new UserGroupArtifacts(userGroups, codec),
                 new GroupReferenceCheck(new XmlGroupReferenceExtractor()),
                 new TypeSettingsArtifacts(tenantProperties.id(), codec, types, workflowConfigs, replyWorkflows, deadlines, calendars),
@@ -93,7 +95,9 @@ class PromotionConfig {
                         DocumentConfig.MAX_HTML_BYTES),
                 new ParcoursArtifacts(tenantProperties.id(), codec, parcoursRepository, manageParcours, workflowDeployment),
                 new NotificationTemplateArtifacts(tenantProperties.id(), codec, notificationTemplates,
-                        createNotificationTemplate, notificationTemplateChecker, notificationTemplateProperties.limits()));
+                        createNotificationTemplate, notificationTemplateChecker, notificationTemplateProperties.limits()),
+                new be.myrmacta.domain.promotion.artifact.UiAppArtifacts(tenantProperties.id(), codec, uiAppRepository, uiValidator,
+                        java.time.Instant::now));
     }
 
     @Bean
@@ -140,5 +144,15 @@ class PromotionConfig {
         return new ImportConfigurationUseCaseImpl(tenantProperties.id(), Clock.systemUTC(), guard, codec, types, createType, updateType,
                 compatibility, schemas, saveSchema, connectors, manageConnector, catalog, dmnDeployment, dmnParser,
                 workflowDeployment, bpmnParser, workflowConfigs, saveWorkflowConfig, propose, journal, additional);
+    }
+
+    /**
+     * Aucun validateur d'interface n'est fourni par défaut : l'import d'une interface est refusé (échec fermé) tant que l'exploitation
+     * n'en met pas un en service.
+     */
+    @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean(be.myrmacta.domain.promotion.port.out.UiValidator.class)
+    be.myrmacta.domain.promotion.port.out.UiValidator unavailableUiValidator() {
+        return files -> be.myrmacta.domain.promotion.port.out.UiValidator.Result.unavailable();
     }
 }

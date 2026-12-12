@@ -16,7 +16,10 @@ import java.util.Set;
 public record ConfigurationBundle(
         int formatVersion, Instant generatedAt, String sourceLabel, String appVersion, List<BundleEntry> entries) {
 
+    /** Format écrit par défaut par l'export : celui des instances qui ne connaissent pas l'interface applicative. */
     public static final int FORMAT_VERSION = 3;
+    /** Format le plus récent que cette instance lit ; 4 = le bundle porte l'interface applicative ({@code UI_APP}). */
+    public static final int MAX_FORMAT_VERSION = 4;
     public static final int MIN_FORMAT_VERSION = 1;
     public static final int MAX_ENTRIES = 2000;
     /**
@@ -63,9 +66,9 @@ public record ConfigurationBundle(
 
     /** Refuse un format que cette instance ne sait pas lire. */
     public static void requireReadable(int formatVersion) {
-        if (formatVersion < MIN_FORMAT_VERSION || formatVersion > FORMAT_VERSION) {
+        if (formatVersion < MIN_FORMAT_VERSION || formatVersion > MAX_FORMAT_VERSION) {
             throw new InvalidBundleException("unsupported bundle formatVersion " + formatVersion + " (this instance reads "
-                    + MIN_FORMAT_VERSION + " to " + FORMAT_VERSION + ")");
+                    + MIN_FORMAT_VERSION + " to " + MAX_FORMAT_VERSION + ")");
         }
     }
 

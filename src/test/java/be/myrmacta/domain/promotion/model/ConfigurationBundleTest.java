@@ -36,16 +36,16 @@ class ConfigurationBundleTest {
 
     @Test
     void formatsLisibles() {
-        for (int f : new int[] {1, 2, 3}) {
+        for (int f : new int[] {1, 2, 3, 4}) {
             assertThatCode(() -> ConfigurationBundle.requireReadable(f)).doesNotThrowAnyException();
         }
     }
 
     @Test
     void formatsIllisibles() {
-        for (int f : new int[] {0, -1, 4}) {
+        for (int f : new int[] {0, -1, 5}) {
             assertThatThrownBy(() -> ConfigurationBundle.requireReadable(f)).isInstanceOf(InvalidBundleException.class)
-                    .hasMessage("unsupported bundle formatVersion " + f + " (this instance reads 1 to 3)");
+                    .hasMessage("unsupported bundle formatVersion " + f + " (this instance reads 1 to 4)");
             assertThatThrownBy(() -> bundle(f, "", "", List.of())).isInstanceOf(InvalidBundleException.class);
         }
     }

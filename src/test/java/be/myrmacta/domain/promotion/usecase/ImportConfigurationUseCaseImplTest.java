@@ -185,7 +185,8 @@ class ImportConfigurationUseCaseImplTest {
                         new be.myrmacta.domain.promotion.artifact.NotificationTemplateArtifacts(TENANT, CODEC, notifications,
                                 mock(be.myrmacta.domain.notification.template.port.in.CreateNotificationTemplateUseCase.class),
                                 mock(be.myrmacta.domain.notification.template.port.out.NotificationTemplateChecker.class),
-                                be.myrmacta.domain.notification.template.model.NotificationTemplateLimits.DEFAULTS)));
+                                be.myrmacta.domain.notification.template.model.NotificationTemplateLimits.DEFAULTS),
+                        emptyUi()));
     }
 
     @Test
@@ -543,5 +544,13 @@ class ImportConfigurationUseCaseImplTest {
 
     private static ConfigurationBundle bundle(int format, String label, BundleEntry... entries) {
         return new ConfigurationBundle(format, Instant.parse("2026-10-01T09:00:00Z"), label, "t", List.of(entries));
+    }
+
+    /** L'interface applicative a son propre test ({@code UiAppArtifactsTest}) : ici aucune interface, aucun validateur. */
+    private static be.myrmacta.domain.promotion.artifact.UiAppArtifacts emptyUi() {
+        var repository = mock(be.myrmacta.domain.promotion.port.out.UiAppRepository.class);
+        org.mockito.Mockito.when(repository.find(org.mockito.ArgumentMatchers.anyString())).thenReturn(java.util.Optional.empty());
+        return new be.myrmacta.domain.promotion.artifact.UiAppArtifacts("t1", new be.myrmacta.infrastructure.promotion.JsonArtifactCodec(),
+                repository, f -> be.myrmacta.domain.promotion.port.out.UiValidator.Result.unavailable(), java.time.Instant::now);
     }
 }

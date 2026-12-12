@@ -1,0 +1,92 @@
+package be.myrmacta.domain.promotion.artifact;
+
+import be.myrmacta.domain.promotion.model.ArtifactType;
+import be.myrmacta.domain.promotion.model.BundleEntry;
+import be.myrmacta.domain.promotion.model.InvalidBundleException;
+import be.myrmacta.domain.promotion.model.PlanAction;
+import be.myrmacta.domain.promotion.model.PlanEntry;
+import be.myrmacta.domain.promotion.model.UiAppSnapshot;
+import be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc;
+import be.myrmacta.domain.promotion.port.out.ArtifactCodec;
+import be.myrmacta.domain.promotion.port.out.UiAppRepository;
+import be.myrmacta.domain.promotion.port.out.UiValidator;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Supplier;
+
+/**
+ * Interface applicative (arborescence {@code ui/}) dans un bundle : une seule entrée de clé {@code app}, remplacée en bloc. Rien n'est
+ * écrit sans validateur en service ni sans que l'interface soit valide (échec fermé), et l'application revalide, car le plan peut
+ * dater.
+ */
+public final class UiAppArtifacts {
+
+    public static final String KEY = "app";
+
+    private final String tenantId;
+    private final ArtifactCodec codec;
+    private final UiAppRepository repository;
+    private final UiValidator validator;
+    private final Supplier<Instant> clock;
+
+    public UiAppArtifacts(String tenantId, ArtifactCodec codec, UiAppRepository repository, UiValidator validator, Supplier<Instant> clock) {
+        this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
+        this.codec = Objects.requireNonNull(codec, "codec");
+        this.repository = Objects.requireNonNull(repository, "repository");
+        this.validator = Objects.requireNonNull(validator, "validator");
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    public List<BundleEntry> export() {
+        return repository.find(tenantId)
+                .map(app -> List.of(new BundleEntry(ArtifactType.UI_APP, KEY, codec.encode(new UiAppDoc(app.files())))))
+                .orElse(List.of());
+    }
+
+    public PlanEntry plan(BundleEntry entry) {
+        UiAppDoc doc = decode(entry);
+        UiValidator.Result result = validator.validate(doc.files());
+        if (!result.available()) {
+            return blocked(entry, "no interface validator is in service on this instance: the interface is not imported");
+        }
+        if (!result.isValid()) {
+            return blocked(entry, String.join("; ", result.errors()));
+        }
+        Optional<UiAppSnapshot> current = repository.find(tenantId);
+        PlanEntry planned;
+        if (current.isEmpty()) {
+            planned = new PlanEntry(entry.type(), entry.key(), PlanAction.CREATE, "interface of " + doc.files().size() + " files");
+        } else if (current.get().sha256().equals(BundleEntry.sha256(entry.content()))) {
+            planned = new PlanEntry(entry.type(), entry.key(), PlanAction.UNCHANGED, "");
+        } else {
+            planned = new PlanEntry(entry.type(), entry.key(), PlanAction.UPDATE,
+                    "replaces the interface of this instance (version " + current.get().version() + ")");
+        }
+        return PromotionSupport.warn(planned, String.join("; ", result.warnings()));
+    }
+
+    public String apply(String actorId, BundleEntry entry, PlanAction action) {
+        UiAppDoc doc = decode(entry);
+        UiValidator.Result result = validator.validate(doc.files());
+        if (!result.isValid()) {
+            throw new IllegalStateException(result.available()
+                    ? "the interface is no longer valid"
+                    : "no interface validator is in service on this instance");
+        }
+        UiAppSnapshot saved = repository.replace(tenantId, doc.files(), BundleEntry.sha256(entry.content()), actorId, clock.get());
+        return (action == PlanAction.CREATE ? "created" : "updated") + " (version " + saved.version() + ")";
+    }
+
+    private UiAppDoc decode(BundleEntry entry) {
+        if (!KEY.equals(entry.key())) {
+            throw new InvalidBundleException(entry.type() + " key must be '" + KEY + "'");
+        }
+        return PromotionSupport.decode(codec, entry, UiAppDoc.class);
+    }
+
+    private static PlanEntry blocked(BundleEntry entry, String reason) {
+        return new PlanEntry(entry.type(), entry.key(), PlanAction.BLOCKED, PromotionSupport.cap(reason));
+    }
+}

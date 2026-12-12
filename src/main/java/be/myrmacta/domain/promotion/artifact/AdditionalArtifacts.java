@@ -12,7 +12,8 @@ public record AdditionalArtifacts(
         TypeSettingsArtifacts typeSettings,
         DocumentTemplateArtifacts templates,
         ParcoursArtifacts parcours,
-        NotificationTemplateArtifacts notificationTemplates) {
+        NotificationTemplateArtifacts notificationTemplates,
+        UiAppArtifacts ui) {
 
     public AdditionalArtifacts {
         Objects.requireNonNull(groups, "groups");
@@ -21,5 +22,6 @@ public record AdditionalArtifacts(
         Objects.requireNonNull(templates, "templates");
         Objects.requireNonNull(parcours, "parcours");
         Objects.requireNonNull(notificationTemplates, "notificationTemplates");
+        Objects.requireNonNull(ui, "ui");
     }
 }

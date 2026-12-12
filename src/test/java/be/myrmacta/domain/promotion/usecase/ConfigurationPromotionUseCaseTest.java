@@ -208,7 +208,8 @@ class ConfigurationPromotionUseCaseTest {
                                 emptyCalendar()),
                         new DocumentTemplateArtifacts(TENANT, templateCodec, templateRepo, createTemplate, templateSyntax, 1000),
                         new ParcoursArtifacts(TENANT, CODEC, parcoursRepo, manageParcours, workflowDeployment),
-                        emptyNotificationTemplates()));
+                        emptyNotificationTemplates(),
+                        emptyUi()));
     }
 
     /** TODO §123 — les gabarits de notification ont leur propre test ({@code NotificationTemplateArtifactsTest}). */
@@ -437,7 +438,7 @@ class ConfigurationPromotionUseCaseTest {
 
     @Test
     void bundleInvariantsAreEnforced() {
-        assertThatThrownBy(() -> new ConfigurationBundle(4, Instant.now(), "", "", List.of())).hasMessageContaining("unsupported");
+        assertThatThrownBy(() -> new ConfigurationBundle(5, Instant.now(), "", "", List.of())).hasMessageContaining("unsupported");
         assertThatThrownBy(() -> new ConfigurationBundle(0, Instant.now(), "", "", List.of())).hasMessageContaining("unsupported");
         // TODO §117 (D-PROMO-FORMAT2) — un bundle de format 1 ne porte que les artefacts de la première tranche
         assertThat(new ConfigurationBundle(2, Instant.now(), "", "", List.of()).formatVersion()).isEqualTo(2);
@@ -1250,5 +1251,13 @@ class ConfigurationPromotionUseCaseTest {
         var current = bundleV3(bpmnText("<p a=\"{{URL}}\"/>"), json(ArtifactType.WORKFLOW_CONFIG, "wf", WF));
         assertThatThrownBy(() -> useCase.plan(ADMIN, current, Map.of("URL", "x\ny")))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("URL");
+    }
+
+    /** L'interface applicative a son propre test ({@code UiAppArtifactsTest}) : ici aucune interface, aucun validateur. */
+    private static be.myrmacta.domain.promotion.artifact.UiAppArtifacts emptyUi() {
+        var repository = mock(be.myrmacta.domain.promotion.port.out.UiAppRepository.class);
+        org.mockito.Mockito.when(repository.find(org.mockito.ArgumentMatchers.anyString())).thenReturn(java.util.Optional.empty());
+        return new be.myrmacta.domain.promotion.artifact.UiAppArtifacts("t1", new be.myrmacta.infrastructure.promotion.JsonArtifactCodec(),
+                repository, f -> be.myrmacta.domain.promotion.port.out.UiValidator.Result.unavailable(), java.time.Instant::now);
     }
 }

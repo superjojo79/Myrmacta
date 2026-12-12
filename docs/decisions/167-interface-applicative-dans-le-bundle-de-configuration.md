@@ -1,0 +1,26 @@
+# §167 — Interface applicative dans le bundle de configuration
+
+> **Statut :** ouvert · point de premier niveau · [registre](README.md)
+
+**Décision (2026-12-12, l'auteur).** L'interface applicative d'une flavor (dossier `ui/` : manifeste, thème, écrans, textes) devient
+un artefact du bundle de configuration (spec [35](../specs/35-promotion-configuration.md)), **une seule entrée `UI_APP` de clé
+`app`**, remplacée en bloc. Dans l'archive ZIP, l'arborescence est conservée (`ui/app.yaml`, `ui/screens/…`) : les fichiers restent
+lisibles et diffables dans Git. En mémoire, l'entrée est un document JSON canonique `{"files": {chemin: texte}}` aux clés triées,
+ce qui fonde l'empreinte, le plan (créé, modifié, inchangé) et le journal d'import.
+
+**Format 4, seulement quand il le faut.** L'export écrit le format 4 si une interface est en place, le format 3 sinon : une instance
+plus ancienne importe encore les bundles qui n'en portent pas. L'import lit les formats 1 à 4 ; un bundle de format 3 qui porte
+`UI_APP` est refusé.
+
+**Échec fermé.** Rien n'est écrit tant qu'un validateur d'interface n'est pas en service et que l'interface n'est pas valide : sans
+validateur, la ligne du plan est `BLOCKED`. Le validateur est une ressource interne de l'instance, fournie à l'exploitation par un
+chemin de configuration (jamais commitée dans ce dépôt) ; il suit dans un lot suivant.
+
+**Bornes.** 2 000 fichiers, 2 Mio par fichier, 8 Mio au total, chemins relatifs simples de 200 caractères et 8 niveaux au plus
+(segments `[A-Za-z0-9_][A-Za-z0-9_.-]*`, jamais `..`, jamais absolu). Texte UTF-8 strict.
+
+**Hors du canal MCP.** L'interface ne passe que par l'archive ZIP de l'écran d'administration : l'export MCP la liste sous
+`omitted`, sans son contenu.
+
+**Reste ouvert.** Contenus binaires (images) dans `ui/` : aujourd'hui texte seul. Service des écrans (portail) et lectures exposées :
+points distincts.

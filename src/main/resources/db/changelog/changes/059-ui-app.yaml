@@ -1,0 +1,17 @@
+databaseChangeLog:
+  - changeSet:
+      id: 059-ui-app
+      author: myrmacta
+      comment: >-
+        Interface applicative d'un tenant (arborescence ui/ d'un bundle de configuration) : une ligne, remplacée en bloc.
+        files = JSON chemin -> texte ; sha256 = empreinte du document canonique du bundle.
+      changes:
+        - createTable:
+            tableName: ui_app
+            columns:
+              - column: {name: tenant_id, type: varchar(64), constraints: {primaryKey: true, primaryKeyName: pk_ui_app, nullable: false}}
+              - column: {name: files, type: text, constraints: {nullable: false}}
+              - column: {name: sha256, type: varchar(64), constraints: {nullable: false}}
+              - column: {name: version, type: int, constraints: {nullable: false}}
+              - column: {name: updated_by, type: varchar(128), constraints: {nullable: false}}
+              - column: {name: updated_at, type: timestamp with time zone, constraints: {nullable: false}}

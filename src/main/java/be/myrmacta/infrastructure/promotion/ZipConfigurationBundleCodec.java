@@ -4,6 +4,8 @@ import be.myrmacta.domain.promotion.model.ArtifactType;
 import be.myrmacta.domain.promotion.model.BundleEntry;
 import be.myrmacta.domain.promotion.model.ConfigurationBundle;
 import be.myrmacta.domain.promotion.model.InvalidBundleException;
+import be.myrmacta.domain.promotion.model.UiAppFiles;
+import be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc;
 import be.myrmacta.domain.promotion.port.out.ConfigurationBundleCodec;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -36,6 +38,10 @@ import tools.jackson.databind.json.JsonMapper;
 public final class ZipConfigurationBundleCodec implements ConfigurationBundleCodec {
 
     static final String MANIFEST = "manifest.json";
+    /** Répertoire de l'interface applicative dans l'archive : l'arborescence y est conservée, fichier par fichier. */
+    static final String UI_DIR = "ui/";
+    static final String UI_KEY = "app";
+    private final JsonArtifactCodec artifactCodec = new JsonArtifactCodec();
     private static final long FIXED_TIME = 946684800000L; // 2000-01-01T00:00:00Z : archive reproductible
     private static final int MAX_ARCHIVE_ENTRIES = ConfigurationBundle.MAX_ENTRIES + 1;
 
@@ -54,13 +60,18 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
         manifest.put("generatedAt", bundle.generatedAt().toString());
         manifest.put("sourceLabel", bundle.sourceLabel());
         manifest.put("appVersion", bundle.appVersion());
-        List<Map<String, String>> artifacts = new ArrayList<>();
+        List<Map<String, Object>> artifacts = new ArrayList<>();
         for (BundleEntry e : entries) {
-            Map<String, String> a = new LinkedHashMap<>();
+            Map<String, Object> a = new LinkedHashMap<>();
             a.put("type", e.type().name());
             a.put("key", e.key());
-            a.put("path", e.type().path(e.key()));
+            a.put("path", e.type() == ArtifactType.UI_APP ? UI_DIR : e.type().path(e.key()));
             a.put("sha256", e.sha256());
+            if (e.type() == ArtifactType.UI_APP) {
+                a.put("files", uiFiles(e).entrySet().stream()
+                        .map(f -> Map.of("path", UI_DIR + f.getKey(), "sha256", BundleEntry.sha256(utf8(f.getValue()))))
+                        .toList());
+            }
             artifacts.add(a);
         }
         manifest.put("artifacts", artifacts);
@@ -68,12 +79,41 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
                 ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
             put(zip, MANIFEST, (mapper.writeValueAsString(manifest) + "\n").getBytes(StandardCharsets.UTF_8));
             for (BundleEntry e : entries) {
-                put(zip, e.type().path(e.key()), e.content());
+                if (e.type() == ArtifactType.UI_APP) {
+                    for (Map.Entry<String, String> f : uiFiles(e).entrySet()) {
+                        put(zip, UI_DIR + f.getKey(), utf8(f.getValue()));
+                    }
+                } else {
+                    put(zip, e.type().path(e.key()), e.content());
+                }
             }
             zip.finish();
             return out.toByteArray();
         } catch (IOException e) {
             throw new IllegalStateException("cannot write the bundle", e);
+        }
+    }
+
+    /** Les fichiers de l'interface d'une entrée {@code UI_APP} (clé {@code app} seulement). */
+    private Map<String, String> uiFiles(BundleEntry entry) {
+        if (!UI_KEY.equals(entry.key())) {
+            throw new InvalidBundleException("the interface artifact key must be '" + UI_KEY + "'");
+        }
+        return artifactCodec.decode(entry.content(), UiAppDoc.class).files();
+    }
+
+    private static byte[] utf8(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String strictUtf8(byte[] bytes, String path) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+        } catch (java.nio.charset.CharacterCodingException e) {
+            throw new InvalidBundleException("interface file is not valid UTF-8: " + path);
         }
     }
 
@@ -149,6 +189,10 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
             }
             String key = a.path("key").asString("");
             String path = a.path("path").asString("");
+            if (type == ArtifactType.UI_APP) {
+                entries.add(readUi(a, key, path, files, declaredPaths));
+                continue;
+            }
             // Le chemin est RECALCULÉ depuis (type, clé) : un chemin du manifeste différent est refusé, jamais suivi.
             BundleEntry probe = new BundleEntry(type, key, new byte[0]);
             if (!path.equals(type.path(probe.key()))) {
@@ -179,6 +223,45 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
         }
         return new ConfigurationBundle(formatVersion, generatedAt, manifest.path("sourceLabel").asString(""),
                 manifest.path("appVersion").asString(""), entries);
+    }
+
+    /** Rassemble l'arborescence {@code ui/} : chaque fichier est listé, présent et de somme exacte ; le document est recalculé et recomparé. */
+    private BundleEntry readUi(JsonNode a, String key, String path, Map<String, byte[]> files, Set<String> declaredPaths) {
+        if (!UI_KEY.equals(key) || !UI_DIR.equals(path)) {
+            throw new InvalidBundleException("manifest path '" + path + "' does not match " + ArtifactType.UI_APP + " '" + key + "'");
+        }
+        JsonNode listed = a.path("files");
+        if (!listed.isArray() || listed.isEmpty()) {
+            throw new InvalidBundleException("the interface lists no files");
+        }
+        if (listed.size() > UiAppFiles.MAX_FILES) {
+            throw new InvalidBundleException("an interface holds at most " + UiAppFiles.MAX_FILES + " files");
+        }
+        Map<String, String> texts = new java.util.TreeMap<>();
+        for (JsonNode f : listed) {
+            String filePath = f.path("path").asString("");
+            if (!filePath.startsWith(UI_DIR)) {
+                throw new InvalidBundleException("interface file outside " + UI_DIR + ": " + filePath);
+            }
+            String relative = filePath.substring(UI_DIR.length());
+            UiAppFiles.requireSafePath(relative);
+            byte[] content = files.get(filePath);
+            if (content == null) {
+                throw new InvalidBundleException("file listed in the manifest is missing: " + filePath);
+            }
+            if (!BundleEntry.sha256(content).equals(f.path("sha256").asString(""))) {
+                throw new InvalidBundleException("checksum mismatch for " + filePath + ": the file was altered");
+            }
+            if (!declaredPaths.add(filePath)) {
+                throw new InvalidBundleException("artifact listed twice in the manifest: " + filePath);
+            }
+            texts.put(relative, strictUtf8(content, filePath));
+        }
+        byte[] document = artifactCodec.encode(new UiAppDoc(texts));
+        if (!BundleEntry.sha256(document).equals(a.path("sha256").asString(""))) {
+            throw new InvalidBundleException("checksum mismatch for the interface: the files were altered");
+        }
+        return new BundleEntry(ArtifactType.UI_APP, UI_KEY, document);
     }
 
     private static byte[] readBounded(InputStream in, String name) throws IOException {

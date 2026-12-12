@@ -6206,6 +6206,7 @@ components:
           - PARCOURS
           - CALENDAR
           - NOTIFICATION_TEMPLATE
+          - UI_APP
         key:
           type: string
         action:
@@ -6255,6 +6256,7 @@ components:
           - PARCOURS
           - CALENDAR
           - NOTIFICATION_TEMPLATE
+          - UI_APP
         key:
           type: string
         outcome:

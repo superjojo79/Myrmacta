@@ -164,3 +164,17 @@ et `flowable:connectorInstanceId="{{connector:NOM}}"` devient l'identifiant de l
 - `MailRoomExampleIT` (l'exemple entier relu inchangé, réglages recréés) ;
 - Playwright `E2E-PROMO-2`.
 
+## 11. Interface applicative (`UI_APP`, format 4)
+
+Décision : [§167](../decisions/167-interface-applicative-dans-le-bundle-de-configuration.md). Un artefact `UI_APP`, clé `app`, porte
+l'arborescence `ui/` d'une flavor ; il est remplacé en bloc. Dans l'archive, `ui/<chemin>` conserve chaque fichier ; le manifeste
+liste l'artefact (`path: ui/`) et, pour chaque fichier, son chemin et sa somme SHA-256.
+
+- **Format.** L'export écrit le format 4 si une interface est en place, le format 3 sinon. L'import lit les formats 1 à 4.
+- **Échec fermé.** Sans validateur d'interface en service, ou si l'interface est invalide, la ligne du plan est `BLOCKED` et rien
+  n'est écrit ; l'application revalide.
+- **Lecture défensive.** Chemin hors de `ui/`, non sûr, fichier absent, non listé ou de somme inexacte, texte non UTF-8, document
+  recalculé de somme différente : le bundle est refusé.
+- **Stockage.** Table `ui_app` (une ligne par tenant, version incrémentée à chaque remplacement).
+- **MCP.** `export_configuration` liste l'interface sous `omitted`, sans son contenu.
+

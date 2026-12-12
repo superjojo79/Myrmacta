@@ -202,4 +202,17 @@ public final class ConfigDocs {
             java.util.Objects.requireNonNull(definition, "definition");
         }
     }
+
+    /**
+     * Interface applicative d'un type de dossier ou d'une flavor : l'arborescence {@code ui/} (chemin relatif -> texte). Les chemins sont
+     * triés, ce qui rend l'encodage canonique : même arborescence, mêmes octets, même empreinte.
+     */
+    public record UiAppDoc(Map<String, String> files) {
+
+        public UiAppDoc {
+            java.util.Objects.requireNonNull(files, "files");
+            be.myrmacta.domain.promotion.model.UiAppFiles.requireWithinBounds(files);
+            files = java.util.Collections.unmodifiableMap(new java.util.TreeMap<>(files));
+        }
+    }
 }

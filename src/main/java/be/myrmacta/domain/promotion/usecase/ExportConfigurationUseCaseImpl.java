@@ -132,7 +132,11 @@ public final class ExportConfigurationUseCaseImpl implements ExportConfiguration
         }
         entries.addAll(additional.typeSettings().export());
         entries.addAll(additional.parcours().export());
-        return new ConfigurationBundle(ConfigurationBundle.FORMAT_VERSION, clock.instant(), sourceLabel, appVersion, entries);
+        List<BundleEntry> ui = additional.ui().export();
+        entries.addAll(ui);
+        // Format 4 seulement si une interface est présente : une instance plus ancienne importe encore les bundles qui n'en ont pas.
+        int format = ui.isEmpty() ? ConfigurationBundle.FORMAT_VERSION : ConfigurationBundle.MAX_FORMAT_VERSION;
+        return new ConfigurationBundle(format, clock.instant(), sourceLabel, appVersion, entries);
     }
 
     // ---- représentations portables (partagées avec l'import, qui compare les octets) ----

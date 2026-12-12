@@ -210,6 +210,7 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
                 case PARCOURS -> additional.parcours().plan(entry);
                 case CALENDAR -> additional.typeSettings().planCalendar(entry);
                 case NOTIFICATION_TEMPLATE -> additional.notificationTemplates().plan(entry);
+                case UI_APP -> additional.ui().plan(entry);
             };
             byKey.put(entry.type() + "/" + entry.key(), planned);
             entries.add(planned);
@@ -637,6 +638,7 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
                 case PARCOURS -> additional.parcours().apply(actor, entry, planned.action());
                 case CALENDAR -> additional.typeSettings().applyCalendar(entry, planned.action());
                 case NOTIFICATION_TEMPLATE -> additional.notificationTemplates().apply(entry, actor.userId());
+                case UI_APP -> additional.ui().apply(actor.userId(), entry, planned.action());
             };
             return new ReportEntry(entry.type(), entry.key(), ImportOutcome.APPLIED, PromotionSupport.withWarningsOf(planned, message));
         } catch (RuntimeException e) {

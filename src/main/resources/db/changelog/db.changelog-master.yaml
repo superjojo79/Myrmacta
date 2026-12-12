@@ -115,3 +115,5 @@ databaseChangeLog:
       file: db/changelog/changes/057-ebox-dossier-binding-and-failures.yaml
   - include:
       file: db/changelog/changes/058-ebox-partition-notice.yaml
+  - include:
+      file: db/changelog/changes/059-ui-app.yaml

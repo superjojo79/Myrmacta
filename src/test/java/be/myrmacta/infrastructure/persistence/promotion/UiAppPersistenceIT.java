@@ -1,0 +1,114 @@
+package be.myrmacta.infrastructure.persistence.promotion;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import be.myrmacta.domain.dossier.model.AccessContext;
+import be.myrmacta.domain.promotion.model.ArtifactType;
+import be.myrmacta.domain.promotion.model.BundleEntry;
+import be.myrmacta.domain.promotion.model.ConfigurationBundle;
+import be.myrmacta.domain.promotion.model.ImportOutcome;
+import be.myrmacta.domain.promotion.model.PlanAction;
+import be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc;
+import be.myrmacta.domain.promotion.port.in.ExportConfigurationUseCase;
+import be.myrmacta.domain.promotion.port.in.ImportConfigurationUseCase;
+import be.myrmacta.domain.promotion.port.in.ImportConfigurationUseCase.Channel;
+import be.myrmacta.domain.promotion.port.out.UiAppRepository;
+import be.myrmacta.domain.promotion.port.out.UiValidator;
+import be.myrmacta.infrastructure.promotion.JsonArtifactCodec;
+import be.myrmacta.infrastructure.promotion.ZipConfigurationBundleCodec;
+import be.myrmacta.support.OidcClientTestConfiguration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * Interface applicative sur une vraie base : stockage remplacé en bloc (version +1), puis la chaîne complète
+ * export → archive ZIP → lecture → plan → application, avec un validateur de test (le vrai est un lot suivant).
+ */
+@SpringBootTest
+@Import({OidcClientTestConfiguration.class, UiAppPersistenceIT.StubValidator.class})
+class UiAppPersistenceIT {
+
+    private static final String TENANT = "tenant_dev";
+    private static final AccessContext.User ADMIN = new AccessContext.User("admin-it", Set.of("TENANT_ADMIN"));
+    private static final Map<String, String> FILES = Map.of("app.yaml", "id: demo\n", "screens/a.yaml", "id: a\n");
+
+    @TestConfiguration
+    static class StubValidator {
+        @Bean
+        @Primary
+        UiValidator stubUiValidator() {
+            return files -> UiValidator.Result.valid(List.of());
+        }
+    }
+
+    @Autowired
+    private UiAppRepository repository;
+
+    @Autowired
+    private ImportConfigurationUseCase importUseCase;
+
+    @Autowired
+    private ExportConfigurationUseCase exportUseCase;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @BeforeEach
+    @AfterEach
+    void wipe() {
+        jdbc.update("delete from ui_app");
+    }
+
+    @Test
+    void theInterfaceIsReplacedAsAWholeAndItsVersionGrows() {
+        assertThat(repository.find(TENANT)).isEmpty();
+        var first = repository.replace(TENANT, FILES, "aaa", "u1", Instant.parse("2026-12-12T10:00:00Z"));
+        assertThat(first.version()).isEqualTo(1);
+        var second = repository.replace(TENANT, Map.of("app.yaml", "id: other\n"), "bbb", "u2", Instant.parse("2026-12-12T11:00:00Z"));
+        assertThat(second.version()).isEqualTo(2);
+        var read = repository.find(TENANT).orElseThrow();
+        assertThat(read.files()).containsOnlyKeys("app.yaml");
+        assertThat(read.sha256()).isEqualTo("bbb");
+        assertThat(jdbc.queryForObject("select count(*) from ui_app", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void anInterfaceTravelsThroughTheZipArchiveBetweenTwoInstances() {
+        var json = new JsonArtifactCodec();
+        var zip = new ZipConfigurationBundleCodec();
+        var bundle = new ConfigurationBundle(4, Instant.parse("2026-12-12T10:00:00Z"), "source", "0.1",
+                List.of(new BundleEntry(ArtifactType.UI_APP, "app", json.encode(new UiAppDoc(FILES)))));
+        ConfigurationBundle received = zip.read(zip.write(bundle));
+
+        var plan = importUseCase.plan(ADMIN, received, Map.of(), Channel.ADMIN);
+        assertThat(plan.entries()).singleElement().satisfies(e -> assertThat(e.action()).isEqualTo(PlanAction.CREATE));
+        var report = importUseCase.apply(ADMIN, received, Map.of(), Map.of(), null, Channel.ADMIN);
+        assertThat(report.entries()).singleElement().satisfies(e -> assertThat(e.outcome()).isEqualTo(ImportOutcome.APPLIED));
+        assertThat(repository.find(TENANT).orElseThrow().files()).isEqualTo(new java.util.TreeMap<>(FILES));
+
+        ConfigurationBundle exported = exportUseCase.export(ADMIN, "target");
+        assertThat(exported.formatVersion()).isEqualTo(4);
+        assertThat(exported.find(ArtifactType.UI_APP, "app").orElseThrow().sha256())
+                .isEqualTo(received.find(ArtifactType.UI_APP, "app").orElseThrow().sha256());
+        assertThat(importUseCase.plan(ADMIN, exported, Map.of(), Channel.ADMIN).entries().stream()
+                .filter(e -> e.type() == ArtifactType.UI_APP))
+                .singleElement().satisfies(e -> assertThat(e.action()).isEqualTo(PlanAction.UNCHANGED));
+    }
+
+    @Test
+    void anInstanceWithoutInterfaceExportsFormat3() {
+        assertThat(exportUseCase.export(ADMIN, "x").formatVersion()).isEqualTo(3);
+    }
+}

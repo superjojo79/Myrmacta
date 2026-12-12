@@ -184,6 +184,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 164 | [Bornes du rendu et de la lecture pour la signature eID visible](164-bornes-de-la-signature-eid-visible.md) | clos | — |
 | 165 | [eBox : constats bas de la revue de clôture de #12](165-ebox-constats-bas-revue-12.md) | clos | — |
 | 166 | [eBox : partition cible vérifiée, signalement à l'administrateur](166-ebox-partition-cible-et-signalement.md) | clos | — |
+| 167 | [Interface applicative dans le bundle de configuration](167-interface-applicative-dans-le-bundle-de-configuration.md) | ouvert | — |
 
 ## Sections de l'ancien registre
 

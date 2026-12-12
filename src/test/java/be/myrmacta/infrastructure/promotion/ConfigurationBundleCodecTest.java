@@ -8,6 +8,7 @@ import be.myrmacta.domain.promotion.model.BundleEntry;
 import be.myrmacta.domain.promotion.model.ConfigurationBundle;
 import be.myrmacta.domain.promotion.model.InvalidBundleException;
 import be.myrmacta.domain.promotion.model.doc.ConfigDocs.DossierTypeDoc;
+import be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -137,5 +138,83 @@ class ConfigurationBundleCodecTest {
         assertThatThrownBy(() -> zip.read(craft(Map.of("manifest.json", manifest("1", "[" + a + "," + a + "]").getBytes(StandardCharsets.UTF_8),
                 "dmn/grid.dmn", content))))
                 .isInstanceOf(InvalidBundleException.class);
+    }
+
+    // ---- interface applicative (UI_APP) : arborescence ui/ conservée dans l'archive ----
+
+    private ConfigurationBundle withUi(Map<String, String> files) {
+        return new ConfigurationBundle(4, Instant.parse("2026-12-12T10:00:00Z"), "recette", "0.1", List.of(
+                new BundleEntry(ArtifactType.DMN, "grid", "<dmn/>".getBytes(StandardCharsets.UTF_8)),
+                new BundleEntry(ArtifactType.UI_APP, "app", json.encode(new UiAppDoc(files)))));
+    }
+
+    private static List<String> names(byte[] archive) throws IOException {
+        List<String> names = new java.util.ArrayList<>();
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(archive))) {
+            ZipEntry e;
+            while ((e = in.getNextEntry()) != null) {
+                names.add(e.getName());
+            }
+        }
+        return names;
+    }
+
+    @Test
+    void theUiTreeIsKeptInTheArchiveAndRoundTrips() throws Exception {
+        Map<String, String> files = Map.of("app.yaml", "id: demo\n", "screens/arrivee.yaml", "id: arrivee\n", "i18n/fr.yaml", "k: v\n");
+        ConfigurationBundle bundle = withUi(files);
+        byte[] archive = zip.write(bundle);
+        assertThat(names(archive)).contains("ui/app.yaml", "ui/screens/arrivee.yaml", "ui/i18n/fr.yaml").doesNotContain("ui/app.json");
+        assertThat(zip.read(archive)).isEqualTo(bundle);
+        assertThat(zip.write(bundle)).isEqualTo(archive);
+    }
+
+    @Test
+    void anAlteredUiFileIsRefused() throws Exception {
+        byte[] archive = zip.write(withUi(Map.of("app.yaml", "id: demo\n")));
+        Map<String, byte[]> files = new java.util.LinkedHashMap<>();
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(archive))) {
+            ZipEntry e;
+            while ((e = in.getNextEntry()) != null) {
+                files.put(e.getName(), in.readAllBytes());
+            }
+        }
+        files.put("ui/app.yaml", "id: other\n".getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> zip.read(craft(files))).isInstanceOf(InvalidBundleException.class).hasMessageContaining("checksum");
+        files.put("ui/app.yaml", "id: demo\n".getBytes(StandardCharsets.UTF_8));
+        files.put("ui/extra.yaml", "x".getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> zip.read(craft(files))).isInstanceOf(InvalidBundleException.class).hasMessageContaining("not declared");
+        files.remove("ui/extra.yaml");
+        files.remove("ui/app.yaml");
+        assertThatThrownBy(() -> zip.read(craft(files))).isInstanceOf(InvalidBundleException.class).hasMessageContaining("missing");
+    }
+
+    @Test
+    void aUiFileOutsideTheTreeOrWithAnUnsafePathIsRefused() throws Exception {
+        byte[] archive = zip.write(withUi(Map.of("app.yaml", "id: demo\n")));
+        String manifest = new String(unzip(archive).get("manifest.json"), StandardCharsets.UTF_8);
+        Map<String, byte[]> files = unzip(archive);
+        files.put("manifest.json", manifest.replace("\"ui/app.yaml\"", "\"ui/../evil.yaml\"").getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> zip.read(craft(files))).isInstanceOf(InvalidBundleException.class);
+    }
+
+    private static Map<String, byte[]> unzip(byte[] archive) throws IOException {
+        Map<String, byte[]> files = new java.util.LinkedHashMap<>();
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(archive))) {
+            ZipEntry e;
+            while ((e = in.getNextEntry()) != null) {
+                files.put(e.getName(), in.readAllBytes());
+            }
+        }
+        return files;
+    }
+
+    @Test
+    void aFormat3BundleCannotCarryTheUiAndFormat4IsReadable() {
+        assertThatThrownBy(() -> new ConfigurationBundle(3, Instant.EPOCH, "x", "", List.of(
+                new BundleEntry(ArtifactType.UI_APP, "app", json.encode(new UiAppDoc(Map.of("app.yaml", "x")))))))
+                .isInstanceOf(InvalidBundleException.class).hasMessageContaining("cannot contain");
+        assertThat(ConfigurationBundle.MAX_FORMAT_VERSION).isEqualTo(4);
+        assertThat(ConfigurationBundle.FORMAT_VERSION).isEqualTo(3);
     }
 }

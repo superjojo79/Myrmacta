@@ -29,12 +29,17 @@ public enum ArtifactType {
     /** TODO §120 (D-CAL-PROMO) — fuseau, week-end et jours fériés du tenant. Une seule entrée, clé {@code tenant}. */
     CALENDAR("calendar", ".json", 2),
     /** TODO §123 — version active d'un gabarit de notification, importée en brouillon. */
-    NOTIFICATION_TEMPLATE("notification-templates", ".json", 2);
+    NOTIFICATION_TEMPLATE("notification-templates", ".json", 2),
+    /**
+     * Interface applicative (arborescence {@code ui/}), une seule entrée de clé {@code app}. En mémoire un document JSON canonique ;
+     * dans l'archive, l'arborescence elle-même (voir le codec ZIP). Format 4.
+     */
+    UI_APP("ui", ".json", 4);
 
     /** Ordre d'application : une dépendance passe avant ce qui la référence. */
     private static final List<ArtifactType> APPLY_ORDER =
             List.of(USER_GROUP, DOSSIER_TYPE, TASK_QUESTION_SCHEMA, DOCUMENT_TEMPLATE, NOTIFICATION_TEMPLATE, CONNECTOR_INSTANCE, DMN, BPMN, WORKFLOW_CONFIG, REPLY_WORKFLOW,
-                    DEADLINE, PARCOURS, CALENDAR);
+                    DEADLINE, PARCOURS, CALENDAR, UI_APP);
 
     private final String directory;
     private final String extension;

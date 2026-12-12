@@ -57,6 +57,27 @@ class ConfigurationPromotionToolsTest {
         assertThat(result).containsEntry("bundleSha256", bundle.sha256());
     }
 
+    /** L'interface applicative (ui/) ne passe que par l'archive ZIP : listée dans « omitted », jamais renvoyée par MCP. */
+    @Test
+    void exportOmitsTheApplicationInterface() {
+        ExportConfigurationUseCase export = mock(ExportConfigurationUseCase.class);
+        var bundle = new ConfigurationBundle(4, Instant.parse("2026-12-12T10:00:00Z"), "recette", "v", List.of(
+                new BundleEntry(ArtifactType.DMN, "grid", "<dmn/>".getBytes(StandardCharsets.UTF_8)),
+                new BundleEntry(ArtifactType.UI_APP, "app",
+                        "{\"files\":{\"app.yaml\":\"secret-ui\"}}".getBytes(StandardCharsets.UTF_8))));
+        when(export.export(any(), eq("recette"))).thenReturn(bundle);
+
+        Map<String, Object> result = McpActorScope.call(AGENT, () -> new ExportConfigurationTool(export, factory).exportConfiguration("recette"));
+
+        assertThat(result.toString()).doesNotContain("secret-ui");
+        @SuppressWarnings("unchecked")
+        var entries = (List<Map<String, Object>>) result.get("entries");
+        assertThat(entries).extracting(e -> e.get("type")).containsExactly("DMN");
+        @SuppressWarnings("unchecked")
+        var omitted = (List<Map<String, Object>>) result.get("omitted");
+        assertThat(omitted).singleElement().satisfies(o -> assertThat(o).containsEntry("type", "UI_APP").containsKey("sha256"));
+    }
+
     @Test
     void exportReturnsTheFilesAsTextWithTheirChecksums() {
         ExportConfigurationUseCase export = mock(ExportConfigurationUseCase.class);

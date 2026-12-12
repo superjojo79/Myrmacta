@@ -21,7 +21,12 @@ import be.myrmacta.domain.signature.model.SignatureRequest;
 import be.myrmacta.domain.signature.model.SignatureStatus;
 import be.myrmacta.domain.signature.model.Signer;
 import be.myrmacta.domain.signature.model.SignerStatus;
+import be.myrmacta.domain.signature.model.SignatureAnchorReadTimeoutException;
+import be.myrmacta.domain.signature.port.out.SignaturePort.CardSignatureDigest;
+import be.myrmacta.domain.signature.port.out.SignaturePort.CardSignatureInput;
 import be.myrmacta.domain.signature.port.out.SignedUploadRepository;
+import be.myrmacta.infrastructure.signature.eid.CardSignatureAssembler;
+import be.myrmacta.infrastructure.signature.eid.DssCardSignatureAssembler;
 import be.myrmacta.infrastructure.signature.eid.DssSignedPdfVerifier;
 import be.myrmacta.infrastructure.signature.eid.EidTestPdfs;
 import be.myrmacta.infrastructure.signature.eid.EidTestPki;
@@ -44,6 +49,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.bouncycastle.asn1.DERNull;
 import org.bouncycastle.asn1.nist.NISTObjectIdentifiers;
@@ -115,7 +121,38 @@ abstract class AbstractCardSignatureRealApiTest extends AbstractSignatureEngineT
             return new DssSignedPdfVerifier(PKI.trustedFile(), Clock.systemUTC(),
                     PKI.transport().clock(Clock.systemUTC()));
         }
+
+        /**
+         * Le vrai assembleur DSS ; il lève {@link SignatureAnchorReadTimeoutException} à la demande, de là où le vrai
+         * code la lève (lecture du repère, à la préparation ou à l'assemblage). Rien d'autre n'est simulé : la
+         * réponse HTTP traverse cas d'usage, adaptateur et avis de contrôleur réels.
+         */
+        @Bean
+        @Primary
+        CardSignatureAssembler faultInjectingAssembler() {
+            CardSignatureAssembler real = new DssCardSignatureAssembler(PKI.trustedFile());
+            return new CardSignatureAssembler() {
+                @Override
+                public CardSignatureDigest prepare(CardSignatureInput input) {
+                    if (FAIL_PREPARE.get()) {
+                        throw new SignatureAnchorReadTimeoutException(new IOException("budget"));
+                    }
+                    return real.prepare(input);
+                }
+
+                @Override
+                public byte[] assemble(CardSignatureInput input, byte[] signatureValue) {
+                    if (FAIL_ASSEMBLE.get()) {
+                        throw new SignatureAnchorReadTimeoutException(new IOException("budget"));
+                    }
+                    return real.assemble(input, signatureValue);
+                }
+            };
+        }
     }
+
+    private static final AtomicBoolean FAIL_PREPARE = new AtomicBoolean();
+    private static final AtomicBoolean FAIL_ASSEMBLE = new AtomicBoolean();
 
     @Autowired
     protected MockMvc mockMvc;
@@ -136,6 +173,8 @@ abstract class AbstractCardSignatureRealApiTest extends AbstractSignatureEngineT
 
     @BeforeEach
     void setUp() {
+        FAIL_PREPARE.set(false);
+        FAIL_ASSEMBLE.set(false);
         card = PKI.qualifiedSigner(KeyType.RSA_2048);
     }
 
@@ -480,5 +519,53 @@ abstract class AbstractCardSignatureRealApiTest extends AbstractSignatureEngineT
                         .contentType(MediaType.APPLICATION_JSON).content(body("certificate", "%%%")))
                 .andExpect(status().isBadRequest());
         assertThat(uploads.findByRequestId(i.request().id())).isEmpty();
+    }
+
+    // ---------- délai de lecture du repère : 422 sur la chaîne HTTP réelle ----------
+
+    private void assertAnchorTimeout(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
+            String requestBody) throws Exception {
+        String response = mockMvc.perform(request.contentType(MediaType.APPLICATION_JSON).content(requestBody))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.code").value(SignatureAnchorReadTimeoutException.CODE))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(response).doesNotContain("signature anchor read exceeded").doesNotContain("budget")
+                .doesNotContain("Exception");
+    }
+
+    @Test
+    void anchorReadTimeoutOnPortalAnswers422WithItsCodeAtPrepareAndAtComplete() throws Exception {
+        Portal p = portal();
+        FAIL_PREPARE.set(true);
+        assertAnchorTimeout(post(PORTAL + "/card-signature/prepare").header(TOKEN, p.tokenA()).with(ip()),
+                body("certificate", cert(card), "certificateChain", chain()));
+        FAIL_PREPARE.set(false);
+
+        JsonNode prepared = prepare(post(PORTAL + "/card-signature/prepare").header(TOKEN, p.tokenA()).with(ip()));
+        byte[] signature = cardSign(card, Base64.getDecoder().decode(prepared.get("digest").asString()));
+        FAIL_ASSEMBLE.set(true);
+        assertAnchorTimeout(post(PORTAL + "/card-signature/complete").header(TOKEN, p.tokenA()).with(ip()),
+                complete(prepared, signature, null, null));
+        assertThat(uploads.findByRequestId(p.request().id())).isEmpty();
+        assertThat(signatureRepository.findSigners(p.request().id()).getFirst().status()).isEqualTo(SignerStatus.PENDING);
+    }
+
+    @Test
+    void anchorReadTimeoutOnMySignaturesAnswers422WithItsCodeAtPrepareAndAtComplete() throws Exception {
+        Internal i = internal();
+        String base = "/api/signatures/mine/" + signerOf(i, i.reviewer()).id() + "/card-signature";
+        FAIL_PREPARE.set(true);
+        assertAnchorTimeout(post(base + "/prepare").with(as(i.reviewer())).with(csrf()),
+                body("certificate", cert(card), "certificateChain", chain()));
+        FAIL_PREPARE.set(false);
+
+        JsonNode prepared = prepare(post(base + "/prepare").with(as(i.reviewer())).with(csrf()));
+        byte[] signature = cardSign(card, Base64.getDecoder().decode(prepared.get("digest").asString()));
+        FAIL_ASSEMBLE.set(true);
+        assertAnchorTimeout(post(base + "/complete").with(as(i.reviewer())).with(csrf()),
+                complete(prepared, signature, null, null));
+        assertThat(uploads.findByRequestId(i.request().id())).isEmpty();
+        assertThat(signerOf(i, i.reviewer()).status()).isEqualTo(SignerStatus.PENDING);
     }
 }

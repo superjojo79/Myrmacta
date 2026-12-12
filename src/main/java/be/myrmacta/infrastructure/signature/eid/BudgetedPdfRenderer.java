@@ -1,6 +1,7 @@
 package be.myrmacta.infrastructure.signature.eid;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.contentstream.operator.OperatorProcessor;
@@ -15,25 +16,45 @@ import org.apache.pdfbox.rendering.PageDrawerParameters;
 
 /**
  * Rendu PDFBox dont chaque image peinte (XObject, image inline, motif, apparence, masque) est refusée avant
- * décodage si son raster dépasse {@link BlankZone#MAX_PIXELS}. Un seul passage dans {@link PageDrawer#drawImage}
+ * décodage si son raster dépasse {@link BlankZone#MAX_PIXELS}, et dont la durée est bornée (D-EID-RENDER-TIMEOUT). Un seul passage dans {@link PageDrawer#drawImage}
  * couvre ces sources, sans les énumérer à l'avance (TODO §164, D-EID-ZONE-BUDGET).
  */
 final class BudgetedPdfRenderer extends PDFRenderer {
 
+    private final Duration budget;
+
     BudgetedPdfRenderer(PDDocument document) {
+        this(document, BlankZone.RENDER_BUDGET);
+    }
+
+    /** {@code budget} : durée maximale d'un rendu de page, comptée à partir de son premier opérateur. */
+    BudgetedPdfRenderer(PDDocument document, Duration budget) {
         super(document);
+        this.budget = budget;
     }
 
     @Override
     protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
-        return new BudgetedPageDrawer(parameters);
+        return new BudgetedPageDrawer(parameters, System.nanoTime() + budget.toNanos());
     }
 
     private static final class BudgetedPageDrawer extends PageDrawer {
 
-        private BudgetedPageDrawer(PageDrawerParameters parameters) throws IOException {
+        private final long deadline;
+
+        private BudgetedPageDrawer(PageDrawerParameters parameters, long deadline) throws IOException {
             super(parameters);
+            this.deadline = deadline;
             addOperator(new InlineImageBudget(this));
+        }
+
+        /** Délai vérifié à chaque opérateur : un flux de contenu lourd ne garde pas le fil de la requête. */
+        @Override
+        protected void processOperator(Operator operator, List<COSBase> operands) throws IOException {
+            if (System.nanoTime() - deadline > 0) {
+                throw BlankZone.TooLarge.timeout();
+            }
+            super.processOperator(operator, operands);
         }
 
         @Override

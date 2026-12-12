@@ -3,6 +3,7 @@ package be.myrmacta.infrastructure.signature.eid;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.Set;
 import org.apache.pdfbox.cos.COSArray;
@@ -40,12 +41,26 @@ final class BlankZone {
      */
     static final long MAX_PIXELS = 9_000_000L;
 
+    /** Durée maximale d'un rendu de page : le même ordre de grandeur que la lecture du repère (20 s). */
+    static final Duration RENDER_BUDGET = Duration.ofSeconds(20);
+
     private BlankZone() {}
 
-    /** La zone à rendre dépasse {@link #MAX_PIXELS} : refus, sans allouer l'image. */
+    /**
+     * Le rendu dépasse son budget : {@link #MAX_PIXELS} (refus sans allouer l'image) ou {@link #RENDER_BUDGET}
+     * (rendu interrompu). Les appelants répondent comme pour une page trop lourde.
+     */
     static final class TooLarge extends IOException {
         TooLarge() {
             super("signature zone exceeds the pixel budget");
+        }
+
+        private TooLarge(String message) {
+            super(message);
+        }
+
+        static TooLarge timeout() {
+            return new TooLarge("signature zone render exceeded its time budget");
         }
     }
 
@@ -68,7 +83,20 @@ final class BlankZone {
      * @throws TooLarge si la zone, une image peinte ou la page dépasse {@link #MAX_PIXELS}
      */
     static boolean isBlank(PDDocument document, int pageIndex, double[] rect) throws IOException {
+        return isBlank(document, pageIndex, rect, RENDER_BUDGET);
+    }
+
+    /**
+     * Comme {@link #isBlank(PDDocument, int, double[])}, avec un budget de rendu explicite.
+     *
+     * @throws IOException (hors {@link TooLarge}) si la page est tournée : la fenêtre calculée sur la CropBox ne
+     *     serait pas celle que {@code PDFRenderer} dessine, la zone ne peut pas être vérifiée
+     */
+    static boolean isBlank(PDDocument document, int pageIndex, double[] rect, Duration budget) throws IOException {
         PDPage page = document.getPage(pageIndex);
+        if (page.getRotation() % 360 != 0) {
+            throw new IOException("a rotated page cannot be checked");
+        }
         refuseOversizedImages(page.getResources(), new HashSet<>(), 0);
         PDRectangle crop = page.getCropBox();
         int widthPx = (int) Math.min(Math.max((long) Math.floor(crop.getWidth()), 1), Integer.MAX_VALUE);
@@ -89,11 +117,11 @@ final class BlankZone {
         int originX;
         int originY;
         if (rasterPixels(page) <= MAX_PIXELS) {
-            image = new BudgetedPdfRenderer(document).renderImage(pageIndex, 1f, ImageType.RGB);
+            image = new BudgetedPdfRenderer(document, budget).renderImage(pageIndex, 1f, ImageType.RGB);
             originX = x0;
             originY = y0;
         } else {
-            image = renderZone(document, page, pageIndex, x0, y0, zoneWidth, zoneHeight);
+            image = renderZone(document, page, pageIndex, x0, y0, zoneWidth, zoneHeight, budget);
             originX = 0;
             originY = 0;
             zoneWidth = Math.min(zoneWidth, image.getWidth());
@@ -107,13 +135,13 @@ final class BlankZone {
      * dessin puis rétablie. Le dessin vers un {@code Graphics2D} laisse les groupes de transparence vides.
      */
     private static BufferedImage renderZone(PDDocument document, PDPage page, int pageIndex, int x, int y, int width,
-            int height) throws IOException {
+            int height, Duration budget) throws IOException {
         PDRectangle original = page.getCropBox();
         float left = original.getLowerLeftX() + x;
         float bottom = original.getUpperRightY() - (y + height);
         page.setCropBox(new PDRectangle(left, bottom, width, height));
         try {
-            return new BudgetedPdfRenderer(document).renderImage(pageIndex, 1f, ImageType.RGB);
+            return new BudgetedPdfRenderer(document, budget).renderImage(pageIndex, 1f, ImageType.RGB);
         } finally {
             page.setCropBox(original);
         }

@@ -34,7 +34,7 @@ public final class ContractRules {
     public static final int MAX_TEXT = 500;
     public static final String REF_PREFIX = "#/schemas/";
 
-    private static final Pattern OPERATION_ID = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,63}");
+    static final Pattern OPERATION_ID = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,63}");
     private static final Pattern SCHEMA_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_.-]{0,63}");
     private static final Pattern PATH_TEMPLATE = Pattern.compile("/[A-Za-z0-9._~/{}-]{0,511}");
     private static final Pattern MARKER = Pattern.compile("\\{([A-Za-z][A-Za-z0-9_]{0,63})}");

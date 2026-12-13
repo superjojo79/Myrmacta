@@ -107,6 +107,7 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
     private final ConfigImportLogRepository journal;
     private final AdditionalArtifacts additional;
     private final ExportConfigurationUseCase exporter;
+    private static final String UI_READS_KEY = "uiReads";
 
     public ImportConfigurationUseCaseImpl(
             String tenantId,
@@ -442,7 +443,7 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
             // « enabled » n'est jamais importé ; la mise à jour FUSIONNE (aucune clé retirée) : on ne compare donc que les clés du
             // bundle (revue D4 M4) — une clé en plus sur la cible ne produit pas un « modifié » permanent.
             Map<String, String> changes = new java.util.TreeMap<>();
-            doc.config().forEach((k, v) -> {
+            revokingMissingReads(doc, current.config()).config().forEach((k, v) -> {
                 if (!java.util.Objects.equals(now.config().get(k), v)) {
                     changes.put(k, describeChange(now.config().get(k), v));
                 }
@@ -456,6 +457,9 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
             // L'avertissement en TÊTE : seule la liste des changements peut être tronquée (revue D4 M-B)
             PlanEntry update = new PlanEntry(entry.type(), entry.key(), PlanAction.UPDATE,
                     cap("configuration updated (enabled state and secrets kept): " + changes), List.of(), doc.name());
+            if (changes.containsKey(UI_READS_KEY)) {
+                update = PromotionSupport.warn(update, "the reads exposed to the application interface change.");
+            }
             return address && current.enabled()
                     ? PromotionSupport.warn(update, "an address of an ENABLED connector changes, its secrets are kept and will be "
                             + "sent there.")
@@ -781,6 +785,24 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
         return action == PlanAction.CREATE ? "created" : "updated";
     }
 
+    /**
+     * Une clé absente du bundle ne retire rien à la cible (la mise à jour fusionne). Pour les lectures exposées à l'interface, ce serait
+     * une exposition retirée à la source mais conservée à la cible : l'absence de {@code uiReads} dans le bundle d'un connecteur
+     * http-rest vaut donc {@code {}} quand la cible en expose.
+     */
+    static ConnectorDoc revokingMissingReads(ConnectorDoc doc, Map<String, Object> currentConfig) {
+        if (doc.config().containsKey(UI_READS_KEY) || !"http-rest".equals(doc.connectorType())) {
+            return doc;
+        }
+        Object exposed = currentConfig.get(UI_READS_KEY);
+        if (!(exposed instanceof String text) || text.isBlank() || "{}".equals(text.strip())) {
+            return doc;
+        }
+        Map<String, Object> config = new LinkedHashMap<>(doc.config());
+        config.put(UI_READS_KEY, "{}");
+        return new ConnectorDoc(doc.name(), doc.connectorType(), doc.enabled(), config, doc.secretFields());
+    }
+
     private String applyConnector(
             AccessContext.User actor,
             BundleEntry entry,
@@ -802,7 +824,7 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
         }
         ConnectorInstanceData target = current.orElseThrow();
         manageConnector.update(new ManageConnectorInstanceUseCase.UpdateCommand(
-                target.id(), tenantId, null, null, keepNestedSecrets(target.config(), doc.config()), false), actor);
+                target.id(), tenantId, null, null, keepNestedSecrets(target.config(), revokingMissingReads(doc, target.config()).config()), false), actor);
         return "configuration updated (enabled state and secrets kept)";
     }
 

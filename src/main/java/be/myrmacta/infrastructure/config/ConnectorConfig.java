@@ -108,6 +108,24 @@ public class ConnectorConfig {
     }
 
     @Bean
+    be.myrmacta.domain.connector.port.in.ExecuteUiReadUseCase executeUiReadUseCase(
+            ConnectorInstanceRepository instances,
+            ConnectorContractRepository contracts,
+            JsonSchemaValidator validator,
+            ExecuteConnectorUseCase executeConnectorUseCase,
+            be.myrmacta.domain.connector.port.out.ResponseProjector projector,
+            be.myrmacta.domain.connector.port.out.UiReadsReader uiReadsReader,
+            be.myrmacta.domain.user.port.in.UserGroupsUseCase userGroups) {
+        return new be.myrmacta.domain.connector.usecase.ExecuteUiReadUseCaseImpl(
+                instances, contracts, validator, executeConnectorUseCase, projector, uiReadsReader, userGroups);
+    }
+
+    @Bean
+    be.myrmacta.domain.connector.port.out.UiReadsReader uiReadsReader(tools.jackson.databind.ObjectMapper mapper) {
+        return new be.myrmacta.infrastructure.connector.builtin.UiReadsConfig(mapper);
+    }
+
+    @Bean
     ExecuteConnectorUseCase executeConnectorUseCase(
             ConnectorInstanceRepository repository,
             ConnectorCatalog catalog) {

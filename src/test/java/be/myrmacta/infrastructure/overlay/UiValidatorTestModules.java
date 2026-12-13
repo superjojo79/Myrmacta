@@ -19,6 +19,11 @@ public final class UiValidatorTestModules {
         return build(answer, false, false, false);
     }
 
+    /** Module dont {@code alloc} refuse toujours (rend 0). */
+    static byte[] refusingAlloc() {
+        return build("{}", false, false, false, 0);
+    }
+
     /** Module qui boucle sans fin dans {@code process}. */
     static byte[] looping() {
         return build("{}", true, false, false);
@@ -35,6 +40,10 @@ public final class UiValidatorTestModules {
     }
 
     private static byte[] build(String answer, boolean loop, boolean foreignImport, boolean missingProcess) {
+        return build(answer, loop, foreignImport, missingProcess, INPUT_OFFSET);
+    }
+
+    private static byte[] build(String answer, boolean loop, boolean foreignImport, boolean missingProcess, int allocAt) {
         byte[] data = answer.getBytes(StandardCharsets.UTF_8);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.writeBytes(new byte[] {0, 'a', 's', 'm', 1, 0, 0, 0});
@@ -78,7 +87,7 @@ public final class UiValidatorTestModules {
         ByteArrayOutputStream alloc = new ByteArrayOutputStream();
         alloc.write(0);
         alloc.write(0x41);
-        writeSignedLeb(alloc, INPUT_OFFSET);
+        writeSignedLeb(alloc, allocAt);
         alloc.write(0x0b);
         body(code, alloc);
         body(code, new ByteArrayOutputStream() {{ write(0); write(0x0b); }});

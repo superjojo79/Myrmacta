@@ -87,6 +87,17 @@ class ChicoryUiValidatorTest {
     }
 
     @Test
+    void aModuleWhoseAllocationIsRefusedIsNeverWrittenToAndBlocks() {
+        var limits = new ChicoryUiValidator.Limits(1024, 2_000, 2, 8 * 1024 * 1024);
+        try (var v = new ChicoryUiValidator(UiValidatorTestModules.refusingAlloc(), limits)) {
+            Result r = v.validate(FILES);
+            assertThat(r.available()).isTrue();
+            assertThat(r.isValid()).isFalse();
+            assertThat(String.join(" ", r.errors())).isEqualTo("the validator failed");
+        }
+    }
+
+    @Test
     void aRunawayModuleIsInterruptedAtTheDeadlineAndBlocks() {
         var limits = new ChicoryUiValidator.Limits(1024, 300, 2, 8 * 1024 * 1024);
         try (var v = new ChicoryUiValidator(UiValidatorTestModules.looping(), limits)) {

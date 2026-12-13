@@ -147,6 +147,9 @@ public final class ChicoryUiValidator implements UiValidator, AutoCloseable {
                 .withMachineFactory(machine)
                 .build();
         int ptr = (int) instance.export("alloc").apply(input.length)[0];
+        if (ptr == 0) {
+            throw new IllegalStateException("allocation refused");
+        }
         instance.memory().write(ptr, input);
         long packed = instance.export("process").apply(ptr, input.length)[0];
         long address = packed >>> 32;

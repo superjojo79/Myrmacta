@@ -11,7 +11,7 @@ directement depuis le navigateur. Seule une **lecture** (opération `GET` du con
   par opération ; doublons de clés refusés. Absente d'un bundle importé : la cible n'expose plus rien (avertissement au plan).
 - **Rôles** : les groupes d'utilisateurs de la flavor (`UserGroupsUseCase.groupsOf`), pas les rôles applicatifs.
 - **Appel** : `POST /api/connectors/{instance}/reads/{operationId}` (chaîne BFF, OIDC + CSRF), corps `{pathParams, query}` seulement.
-  Plafond par utilisateur : `app.connector.ui-reads.rate-limit-per-minute` (60). Journal d'audit (`ui_read`) : utilisateur, instance,
+  Corps limité à 16 Kio (lu avec borne, même fragmenté ; 413 au-delà). Plafond par utilisateur et par instance du service : `app.connector.ui-reads.rate-limit-per-minute` (60). Les décimaux de la réponse gardent toute leur précision. Journal d'audit (`ui_read`) : utilisateur, instance,
   opération, résultat ; jamais les paramètres ni la réponse.
 - **Entrée** : toute clé que le contrat ne déclare pas est refusée (le schéma n'a presque jamais `additionalProperties: false`) ;
   validation contre le contrat en `ENFORCE`, non désactivable par `contractRequestMode`.

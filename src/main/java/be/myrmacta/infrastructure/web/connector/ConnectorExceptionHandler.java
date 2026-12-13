@@ -62,6 +62,11 @@ public class ConnectorExceptionHandler {
         return problem(status, "Read refused", ex.getMessage());
     }
 
+    @ExceptionHandler(UiReadBodyTooLargeException.class)
+    ProblemDetail handleUiReadBodyTooLarge(UiReadBodyTooLargeException ex) {
+        return problem(HttpStatus.PAYLOAD_TOO_LARGE, "Read request too large", ex.getMessage());
+    }
+
     @ExceptionHandler(UiReadRateLimitExceededException.class)
     ProblemDetail handleUiReadRateLimit(UiReadRateLimitExceededException ex) {
         return problem(HttpStatus.TOO_MANY_REQUESTS, "Read rate limit exceeded", ex.getMessage());

@@ -49,7 +49,7 @@ class UiReadApiTest {
     private static final String TENANT_ID = "tenant_dev";
     private static final String CONTRACT = """
             {
-              "schemas": {"Client": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}}},
+              "schemas": {"Client": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "amount": {"type": "number"}}}},
               "operations": [
                 {"operationId": "getClient", "method": "GET", "pathTemplate": "/clients/{id}",
                  "pathParams": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
@@ -190,6 +190,42 @@ class UiReadApiTest {
         } finally {
             logger.detachAppender(appender);
         }
+    }
+
+    @Test
+    void anOversizedBodyIs413AtTheCapAndOkJustBelow() throws Exception {
+        String pad = "x".repeat(UiReadController.MAX_BODY_BYTES);
+        mockMvc.perform(read(instance, "getClient", agent, "{\"pathParams\":{\"id\":\"7\"},\"query\":{\"p\":\"" + pad + "\"}}"))
+                .andExpect(status().isPayloadTooLarge());
+        String exact = "{\"pathParams\":{\"id\":\"7\"}}";
+        String atCap = exact + " ".repeat(UiReadController.MAX_BODY_BYTES - exact.length());
+        mockMvc.perform(read(instance, "getClient", agent, atCap)).andExpect(status().isOk());
+        mockMvc.perform(read(instance, "getClient", agent, atCap + " ")).andExpect(status().isPayloadTooLarge());
+    }
+
+    @Test
+    void invalidOrNonScalarBodiesAreRefusedWith400WithoutCallingTheService() throws Exception {
+        mockMvc.perform(read(instance, "getClient", agent, "{not json")).andExpect(status().isBadRequest());
+        mockMvc.perform(read(instance, "getClient", agent, "[1]")).andExpect(status().isBadRequest());
+        mockMvc.perform(read(instance, "getClient", agent, "{\"pathParams\":{\"id\":{\"a\":[1]}}}")).andExpect(status().isBadRequest());
+        verify(execute, never()).execute(any(), anyString(), any(), any());
+    }
+
+    @Test
+    void decimalsKeepTheirPrecisionAndTheAnswerIsNotCacheable() throws Exception {
+        when(execute.execute(any(), anyString(), any(), any())).thenReturn(Map.of("status", 200,
+                "body", "{\"amount\":12345678901234567890.123456789,\"name\":\"A\"}"));
+        mockMvc.perform(post("/api/connectors/{i}/reads/{o}", instance, "getClient")
+                        .with(user(agent)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"pathParams\":{\"id\":\"7\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(org.hamcrest.Matchers.containsString("12345678901234567890.123456789")));
+    }
+
+    @Test
+    void aMissingBodyIsAnEmptyArgumentSet() throws Exception {
+        mockMvc.perform(post("/api/connectors/{i}/reads/{o}", instance, "getClient").with(user(agent)).with(csrf()))
+                .andExpect(status().isBadRequest());
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder read(

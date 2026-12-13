@@ -210,4 +210,13 @@ class JsonResponseProjectorTest {
             }
         }
     }
+
+    @Test
+    void decimalsKeepAllTheirDigits() {
+        Map<String, Object> schema = obj(Map.of("amount", Map.of("type", "number")));
+        assertThat(project(Map.of(), schema, "{\"amount\":12345678901234567890.123456789}"))
+                .contains("12345678901234567890.123456789");
+        assertThat(project(Map.of(), schema, "{\"amount\":0.1000000000000000055511151231257827}"))
+                .contains("0.1000000000000000055511151231257827");
+    }
 }

@@ -33,6 +33,8 @@ Cible : Myrmacta 0.1.x, serveur MCP `myrmacta` 0.1.x (tools, resources et prompt
 - Un `Authorization` fourni par l'appelant est supprimé quand l'instance porte une authentification.
 - Les URL sortantes sont filtrées (pas d'adresse interne) ; `localhost` n'est accepté qu'en environnement local.
 - Chaque environnement a ses propres URL : les déclarer comme paramètres d'environnement `{{NOM}}` dans le fichier du connecteur.
+- Lire un service depuis l'interface applicative : marquer l'opération (un `GET` du contrat) dans la clé `uiReads` de l'instance
+  (`{"getClient": ["AGENTS"]}`, groupes d'utilisateurs). Le contrat doit donner un schéma de réponse : seuls les champs qu'il nomme sont rendus.
 - Un contrat d'opération n'est **pas** dans le bundle : le noter dans `manual-steps` de la flavor (ou fournir le document OpenAPI dans `demo/`).
 - OAuth2 : `authMode=OAUTH2_CLIENT_CREDENTIALS`, `oauthTokenUrl`, `oauthClientId`, `oauthClientSecret` (secret), `oauthAllowedHosts`. Forme du fichier :
   `myrmacta-flavor/references/bundle-files.md`.

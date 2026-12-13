@@ -2496,6 +2496,37 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ConnectorResponse"
+  /api/connectors/{instance}/reads/{operationId}:
+    post:
+      tags:
+      - ui-read-controller
+      operationId: read
+      parameters:
+      - name: instance
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: operationId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
   /api/connectors/{id}/execute:
     post:
       tags:

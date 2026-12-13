@@ -1,6 +1,7 @@
 package be.myrmacta.infrastructure.web.connector;
 
 import be.myrmacta.domain.connector.contract.ConnectorContractNotFoundException;
+import be.myrmacta.domain.connector.contract.UiReadException;
 import be.myrmacta.domain.connector.model.CallbackAmbiguousCorrelationException;
 import be.myrmacta.domain.connector.model.CallbackNoMatchingInstanceException;
 import be.myrmacta.domain.connector.model.CallbackRetryLaterException;
@@ -48,6 +49,22 @@ public class ConnectorExceptionHandler {
     @ExceptionHandler(ConnectorInstanceQuotaExceededException.class)
     ProblemDetail handleQuotaExceeded(ConnectorInstanceQuotaExceededException ex) {
         return problem(HttpStatus.CONFLICT, "Connector instance quota exceeded", ex.getMessage());
+    }
+
+    @ExceptionHandler(UiReadException.class)
+    ProblemDetail handleUiRead(UiReadException ex) {
+        HttpStatus status = switch (ex.reason()) {
+            case NOT_EXPOSED -> HttpStatus.NOT_FOUND;
+            case FORBIDDEN -> HttpStatus.FORBIDDEN;
+            case INVALID_INPUT -> HttpStatus.BAD_REQUEST;
+            case UNAVAILABLE, TOO_LARGE -> HttpStatus.BAD_GATEWAY;
+        };
+        return problem(status, "Read refused", ex.getMessage());
+    }
+
+    @ExceptionHandler(UiReadRateLimitExceededException.class)
+    ProblemDetail handleUiReadRateLimit(UiReadRateLimitExceededException ex) {
+        return problem(HttpStatus.TOO_MANY_REQUESTS, "Read rate limit exceeded", ex.getMessage());
     }
 
     @ExceptionHandler(WebhookRateLimitExceededException.class)

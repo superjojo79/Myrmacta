@@ -67,7 +67,7 @@ class ExecuteUiReadUseCaseImplTest {
     }
 
     private void instance(String type, boolean enabled) {
-        Optional<ConnectorInstanceData> found = Optional.of(new ConnectorInstanceData(instanceId, TENANT, "n", type, enabled, Map.of()));
+        Optional<ConnectorInstanceData> found = Optional.of(new ConnectorInstanceData(instanceId, TENANT, "n", type, enabled, Map.of("baseUrl", "https://api.example.com")));
         when(instances.findByIdAndTenantId(instanceId, TENANT)).thenReturn(found);
     }
 
@@ -79,7 +79,8 @@ class ExecuteUiReadUseCaseImplTest {
 
     private static ConnectorOperation operation(String id, String method, Map<String, BodySpec> responses) {
         return new ConnectorOperation(id, method, "/clients/{id}", null,
-                Map.of("type", "object"), Map.of("type", "object"), null, null, responses);
+                Map.of("type", "object", "properties", Map.of("id", Map.of("type", "string"))),
+                Map.of("type", "object", "properties", Map.of("q", Map.of("type", "string"))), null, null, responses);
     }
 
     private UiReadException refused(Map<String, Object> args) {
@@ -195,19 +196,59 @@ class ExecuteUiReadUseCaseImplTest {
     }
 
     @Test
-    void theSchemaOf200IsPreferredThenTheSmallest2xxWithASchema() {
-        Map<String, Object> other = Map.of("type", "array");
+    void theSchemaIsChosenByTheActualStatusThenDefaultNeverAnotherStatus() {
+        Map<String, Object> s202 = Map.of("type", "string");
         Map<String, BodySpec> responses = new LinkedHashMap<>();
-        responses.put("203", new BodySpec("application/json", other));
-        responses.put("201", new BodySpec("application/json", null));
-        responses.put("202", new BodySpec("application/json", Map.of("type", "string")));
-        contract(operation("getClient", "GET", responses));
-        useCase.read(TENANT, USER, instanceId, "getClient", Map.of());
-        verify(projector).project(any(), org.mockito.ArgumentMatchers.eq(Map.of("type", "string")), anyString());
         responses.put("200", new BodySpec("application/json", RESPONSE_SCHEMA));
+        responses.put("202", new BodySpec("application/json", s202));
+        contract(operation("getClient", "GET", responses));
+        when(execute.execute(any(), anyString(), any(), any())).thenReturn(Map.of("status", 202, "body", "\"x\""));
+        useCase.read(TENANT, USER, instanceId, "getClient", Map.of());
+        verify(projector).project(any(), org.mockito.ArgumentMatchers.eq(s202), anyString());
+        when(execute.execute(any(), anyString(), any(), any())).thenReturn(Map.of("status", 201, "body", "{}"));
+        assertThat(refused(Map.of()).reason()).isEqualTo(Reason.UNAVAILABLE);
+        responses.put("default", new BodySpec("application/json", Map.of("type", "array")));
         contract(operation("getClient", "GET", responses));
         useCase.read(TENANT, USER, instanceId, "getClient", Map.of());
-        verify(projector).project(any(), org.mockito.ArgumentMatchers.eq(RESPONSE_SCHEMA), anyString());
+        verify(projector).project(any(), org.mockito.ArgumentMatchers.eq(Map.of("type", "array")), anyString());
+    }
+
+    @Test
+    void aBlankBodyIsReturnedEmptyWithoutProjection() {
+        when(execute.execute(any(), anyString(), any(), any())).thenReturn(Map.of("status", 204, "body", " "));
+        assertThat(useCase.read(TENANT, USER, instanceId, "getClient", Map.of())).containsEntry("status", 204).containsEntry("body", "");
+        when(execute.execute(any(), anyString(), any(), any())).thenReturn(Map.of("status", 204));
+        assertThat(useCase.read(TENANT, USER, instanceId, "getClient", Map.of())).containsEntry("body", "");
+        verify(projector, never()).project(any(), any(), anyString());
+    }
+
+    @Test
+    void keysTheContractDoesNotDeclareAreRefusedEvenWithoutAdditionalPropertiesFalse() {
+        contract(new ConnectorOperation("getClient", "GET", "/c/{id}", null,
+                Map.of("type", "object", "properties", Map.of("id", Map.of("type", "string"))),
+                Map.of("type", "object", "properties", Map.of("page", Map.of("type", "string"))), null, null,
+                Map.of("200", new BodySpec("application/json", RESPONSE_SCHEMA))));
+        assertThat(refused(Map.of("query", Map.of("$filter", "x"))).reason()).isEqualTo(Reason.INVALID_INPUT);
+        assertThat(refused(Map.of("query", Map.of("page", "1", "other", "x"))).reason()).isEqualTo(Reason.INVALID_INPUT);
+        assertThat(refused(Map.of("pathParams", Map.of("id", "1", "x", "y"))).reason()).isEqualTo(Reason.INVALID_INPUT);
+        assertThat(useCase.read(TENANT, USER, instanceId, "getClient",
+                Map.of("pathParams", Map.of("id", "1"), "query", Map.of("page", "2")))).containsEntry("status", 200);
+        assertThat(useCase.read(TENANT, USER, instanceId, "getClient", Map.of("query", Map.of()))).containsEntry("status", 200);
+    }
+
+    @Test
+    void anOperationDeclaringNoQueryAtAllRefusesAnyQueryKey() {
+        contract(new ConnectorOperation("getClient", "GET", "/c", null, null, null, null, null,
+                Map.of("200", new BodySpec("application/json", RESPONSE_SCHEMA))));
+        assertThat(refused(Map.of("query", Map.of("a", "b"))).reason()).isEqualTo(Reason.INVALID_INPUT);
+        assertThat(refused(Map.of("pathParams", Map.of("a", "b"))).reason()).isEqualTo(Reason.INVALID_INPUT);
+    }
+
+    @Test
+    void anInstanceWithoutBaseUrlIsUnavailable() {
+        Optional<ConnectorInstanceData> found = Optional.of(new ConnectorInstanceData(instanceId, TENANT, "n", "http-rest", true, Map.of("baseUrl", " ")));
+        when(instances.findByIdAndTenantId(instanceId, TENANT)).thenReturn(found);
+        assertThat(refused(Map.of()).reason()).isEqualTo(Reason.UNAVAILABLE);
     }
 
     @Test
@@ -264,7 +305,11 @@ class ExecuteUiReadUseCaseImplTest {
         }
         when(execute.execute(any(), anyString(), any(), any())).thenReturn(Map.of("body", "x"));
         assertThat(refused(Map.of()).reason()).isEqualTo(Reason.UNAVAILABLE);
-        for (int status : new int[] {200, 204, 299}) {
+        for (int status : new int[] {200, 299}) {
+            Map<String, BodySpec> withDefault = new LinkedHashMap<>();
+            withDefault.put("200", new BodySpec("application/json", RESPONSE_SCHEMA));
+            withDefault.put("default", new BodySpec("application/json", RESPONSE_SCHEMA));
+            contract(operation("getClient", "GET", withDefault));
             when(execute.execute(any(), anyString(), any(), any())).thenReturn(Map.of("status", status, "body", "{}"));
             assertThat(useCase.read(TENANT, USER, instanceId, "getClient", Map.of())).containsEntry("status", status);
         }
@@ -285,13 +330,5 @@ class ExecuteUiReadUseCaseImplTest {
         assertThat(refused(Map.of()).reason()).isEqualTo(Reason.UNAVAILABLE);
         org.mockito.Mockito.doThrow(new be.myrmacta.domain.connector.port.out.ResponseTooComplexException("deep")).when(projector).project(any(), any(), anyString());
         assertThat(refused(Map.of()).reason()).isEqualTo(Reason.TOO_LARGE);
-    }
-
-    @Test
-    void aMissingBodyIsProjectedAsEmptyText() {
-        when(execute.execute(any(), anyString(), any(), any())).thenReturn(Map.of("status", 204));
-        when(projector.project(any(), any(), anyString())).thenThrow(new IllegalArgumentException("not JSON"));
-        assertThat(refused(Map.of()).reason()).isEqualTo(Reason.UNAVAILABLE);
-        verify(projector).project(any(), any(), org.mockito.ArgumentMatchers.eq(""));
     }
 }

@@ -153,16 +153,59 @@ class JsonResponseProjectorTest {
 
     @Test
     void theSchemaPartsBoundIsExact() {
-        for (int parts : new int[] {ResponseProjector.MAX_NODES, ResponseProjector.MAX_NODES + 1}) {
+        for (int parts : new int[] {ResponseProjector.MAX_SCHEMA_PARTS, ResponseProjector.MAX_SCHEMA_PARTS + 1}) {
             List<Object> all = new java.util.ArrayList<>();
             for (int i = 0; i < parts; i++) {
                 all.add(Map.of("type", "object"));
             }
             Map<String, Object> schema = Map.of("allOf", all);
-            if (parts == ResponseProjector.MAX_NODES) {
+            if (parts == ResponseProjector.MAX_SCHEMA_PARTS) {
                 assertThat(project(Map.of(), schema, "{}")).isEqualTo("{}");
             } else {
                 assertThatThrownBy(() -> project(Map.of(), schema, "{}"))
+                        .isInstanceOf(be.myrmacta.domain.connector.port.out.ResponseTooComplexException.class);
+            }
+        }
+    }
+
+    @Test
+    void shapesThatDeclareNoFieldNeverLetDataThrough() {
+        assertThat(project(Map.of(), Map.of("type", "object", "additionalProperties", true), "{\"a\":1}")).isEqualTo("{}");
+        assertThat(project(Map.of(), Map.of("type", "object", "additionalProperties", Map.of("type", "integer")), "{\"a\":1}")).isEqualTo("{}");
+        assertThat(project(Map.of(), Map.of("type", "object", "patternProperties", Map.of("^a", Map.of("type", "integer"))), "{\"a\":1}")).isEqualTo("{}");
+        assertThat(project(Map.of(), Map.of("type", "array", "prefixItems", List.of(Map.of("type", "integer"))), "[1]")).isEqualTo("[]");
+        assertThat(project(Map.of(), Map.of("type", "array", "items", true), "[1]")).isEqualTo("[]");
+        assertThat(project(Map.of(), Map.of("type", "array", "items", List.of(Map.of("type", "integer"))), "[1]")).isEqualTo("[]");
+        assertThat(project(Map.of(), Map.of("type", List.of("object", "null"), "properties", Map.of("a", Map.of("type", "integer"))), "{\"a\":1,\"b\":2}")).isEqualTo("{\"a\":1}");
+    }
+
+    @Test
+    void nestedArraysAndNullsAreProjected() {
+        Map<String, Object> inner = Map.of("type", "array", "items", obj(Map.of("a", Map.of("type", "integer"))));
+        Map<String, Object> schema = Map.of("type", "array", "items", inner);
+        assertThat(project(Map.of(), schema, "[[{\"a\":1,\"b\":2}],[]]")).isEqualTo("[[{\"a\":1}],[]]");
+        assertThat(project(Map.of(), obj(Map.of("a", obj(Map.of("x", Map.of("type", "integer"))))), "{\"a\":null,\"b\":1}")).isEqualTo("{\"a\":null}");
+    }
+
+    @Test
+    void siblingKeysOfARefAreStillHonoured() {
+        Map<String, Map<String, Object>> named = Map.of("C", obj(Map.of("id", Map.of("type", "string"))));
+        Map<String, Object> schema = Map.of("$ref", "#/schemas/C", "properties", Map.of("extra", Map.of("type", "string")));
+        assertThat(project(named, schema, "{\"id\":\"1\",\"extra\":\"e\",\"x\":1}")).isEqualTo("{\"id\":\"1\",\"extra\":\"e\"}");
+    }
+
+    @Test
+    void unionNestingDepthIsBoundedExactly() {
+        for (int levels : new int[] {ResponseProjector.MAX_DEPTH, ResponseProjector.MAX_DEPTH + 1}) {
+            Map<String, Object> schema = obj(Map.of("a", Map.of("type", "integer")));
+            for (int i = 0; i < levels; i++) {
+                schema = Map.of("allOf", List.of(schema));
+            }
+            Map<String, Object> root = schema;
+            if (levels == ResponseProjector.MAX_DEPTH) {
+                assertThat(project(Map.of(), root, "{\"a\":1,\"b\":2}")).isEqualTo("{\"a\":1}");
+            } else {
+                assertThatThrownBy(() -> project(Map.of(), root, "{\"a\":1}"))
                         .isInstanceOf(be.myrmacta.domain.connector.port.out.ResponseTooComplexException.class);
             }
         }

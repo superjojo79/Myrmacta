@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -72,6 +71,10 @@ public final class ExecuteUiReadUseCaseImpl implements ExecuteUiReadUseCase {
                 .filter(ConnectorInstanceData::enabled)
                 .filter(i -> ManageConnectorContractUseCaseImpl.HTTP_REST_TYPE.equals(i.connectorType()))
                 .orElseThrow(() -> new UiReadException(Reason.NOT_EXPOSED));
+        Object baseUrl = instance.config().get("baseUrl");
+        if (baseUrl == null || baseUrl.toString().isBlank()) {
+            throw new UiReadException(Reason.UNAVAILABLE);
+        }
         UiReads reads;
         try {
             reads = reader.of(instance.config());
@@ -91,8 +94,9 @@ public final class ExecuteUiReadUseCaseImpl implements ExecuteUiReadUseCase {
         if (!"GET".equalsIgnoreCase(operation.method())) {
             throw new UiReadException(Reason.NOT_EXPOSED);
         }
-        Map<String, Object> responseSchema = responseSchema(operation)
-                .orElseThrow(() -> new UiReadException(Reason.NOT_EXPOSED));
+        if (!exposesA2xxSchema(operation)) {
+            throw new UiReadException(Reason.NOT_EXPOSED);
+        }
 
         Map<String, Object> args = arguments(arguments);
         validate(contract, operation, args);
@@ -121,6 +125,14 @@ public final class ExecuteUiReadUseCaseImpl implements ExecuteUiReadUseCase {
         if (body.length() > MAX_BODY_CHARS) {
             throw new UiReadException(Reason.TOO_LARGE);
         }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", status.intValue());
+        if (body.isBlank()) { // 204 ou corps vide : rien à réduire
+            out.put("body", "");
+            return out;
+        }
+        Map<String, Object> responseSchema = responseSchema(operation, status.intValue())
+                .orElseThrow(() -> new UiReadException(Reason.UNAVAILABLE));
         String projected;
         try {
             projected = projector.project(contract.schemas(), responseSchema, body);
@@ -129,23 +141,25 @@ public final class ExecuteUiReadUseCaseImpl implements ExecuteUiReadUseCase {
         } catch (IllegalArgumentException e) {
             throw new UiReadException(Reason.UNAVAILABLE);
         }
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("status", status.intValue());
         out.put("body", projected);
         return out;
     }
 
-    /** Le schéma de la réponse « 200 », sinon celui du plus petit statut 2xx qui en déclare un. */
-    private static Optional<Map<String, Object>> responseSchema(ConnectorOperation operation) {
-        BodySpec ok = operation.responses().get("200");
-        if (ok != null && ok.schema() != null) {
-            return Optional.of(ok.schema());
+    /** Une lecture n'est exposée que si le contrat décrit au moins une réponse 2xx par un schéma. */
+    private static boolean exposesA2xxSchema(ConnectorOperation operation) {
+        return operation.responses().entrySet().stream()
+                .anyMatch(e -> e.getKey().matches("2\\d\\d") && e.getValue() != null && e.getValue().schema() != null);
+    }
+
+    /** Le schéma du statut reçu, sinon celui de {@code default} ; jamais celui d'un autre statut. */
+    private static Optional<Map<String, Object>> responseSchema(ConnectorOperation operation, int status) {
+        for (String key : List.of(String.valueOf(status), "default")) {
+            BodySpec spec = operation.responses().get(key);
+            if (spec != null && spec.schema() != null) {
+                return Optional.of(spec.schema());
+            }
         }
-        Map<String, BodySpec> sorted = new TreeMap<>(operation.responses());
-        return sorted.entrySet().stream()
-                .filter(e -> e.getKey().matches("2\\d\\d") && e.getValue() != null && e.getValue().schema() != null)
-                .map(e -> e.getValue().schema())
-                .findFirst();
+        return Optional.empty();
     }
 
     private static Map<String, Object> arguments(Map<String, Object> raw) {
@@ -165,8 +179,24 @@ public final class ExecuteUiReadUseCaseImpl implements ExecuteUiReadUseCase {
 
     private void validate(ConnectorContract contract, ConnectorOperation op, Map<String, Object> args) {
         String base = contract.sha256() + ":" + op.operationId() + ":";
+        requireDeclaredKeys(op.pathParams(), args.get("pathParams"));
+        requireDeclaredKeys(op.query(), args.get("query"));
         check(base + "path", contract, op.pathParams(), args.get("pathParams"));
         check(base + "query", contract, op.query(), args.get("query"));
+    }
+
+    /**
+     * Une clé que le contrat ne déclare pas est refusée, que le schéma l'interdise ou non (il n'a presque jamais
+     * {@code additionalProperties: false}) : l'interface ne peut pas ajouter de filtre ni d'identifiant au service.
+     */
+    private static void requireDeclaredKeys(Map<String, Object> schema, Object value) {
+        if (!(value instanceof Map<?, ?> given) || given.isEmpty()) {
+            return;
+        }
+        Set<?> declared = schema != null && schema.get("properties") instanceof Map<?, ?> properties ? properties.keySet() : Set.of();
+        if (!declared.containsAll(given.keySet())) {
+            throw new UiReadException(Reason.INVALID_INPUT);
+        }
     }
 
     private void check(String key, ConnectorContract contract, Map<String, Object> schema, Object value) {

@@ -91,7 +91,7 @@ public class JsonResponseProjector implements ResponseProjector {
 
     /** Déplie {@code $ref}, {@code allOf}, {@code oneOf} et {@code anyOf} en une liste de schémas « feuilles ». */
     private void flatten(Map<String, Object> schema, Map<String, Map<String, Object>> named, List<Map<String, Object>> out, int depth) {
-        if (depth > MAX_DEPTH || out.size() > MAX_NODES) {
+        if (depth > MAX_DEPTH || out.size() > MAX_SCHEMA_PARTS) {
             throw new ResponseTooComplexException("the schema is too deep or too large");
         }
         out.add(schema);

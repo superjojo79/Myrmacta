@@ -881,6 +881,20 @@ class HttpRestConnectorTest {
     }
 
     @Test
+    void validate_uiReadsMustBeAWellFormedMarking() {
+        connector.validate(serviceConfig(Map.of("uiReads", "{\"getEmployee\":[\"RH\"]}")));
+        connector.validate(serviceConfig(Map.of("uiReads", "  ")));
+        for (String json : List.of("not json", "[\"RH\"]", "{\"getEmployee\":\"RH\"}", "{\"getEmployee\":[]}",
+                "{\"get employee\":[\"RH\"]}", "{\"getEmployee\":[\"rh\"]}")) {
+            assertThatThrownBy(() -> connector.validate(serviceConfig(Map.of("uiReads", json))))
+                    .as(json)
+                    .isInstanceOf(ConnectorValidationException.class);
+        }
+        assertThat(connector.getConfigSchema().stream().filter(f -> f.name().equals("uiReads")).findFirst().orElseThrow().type())
+                .isEqualTo(ConfigFieldType.STRING);
+    }
+
+    @Test
     void validate_basicRequiresBaseUrl() {
         Map<String, Object> config = new HashMap<>(Map.of("webhookEnabled", false,
                 "authMode", "BASIC", "basicUsername", "u", "basicPassword", "p"));

@@ -18,6 +18,11 @@ public record UserGroup(String tenantId, String code, String label, String idpGr
 
     private static final Pattern CODE = Pattern.compile("[A-Z][A-Z0-9_]{1," + (MAX_CODE_CHARS - 1) + "}");
 
+    /** Un code de groupe valide : le même contrôle que le constructeur, sans le lever. */
+    public static boolean isValidCode(String code) {
+        return code != null && CODE.matcher(code).matches();
+    }
+
     public UserGroup {
         Objects.requireNonNull(tenantId, "tenantId");
         if (code == null || !CODE.matcher(code).matches()) {

@@ -246,6 +246,16 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
                                 + "does not match the contract in connectorResult.contract; ENFORCE fails the activity "
                                 + "(the request has already been sent); OFF does not validate."),
                 new ConfigField(
+                        UiReadsConfig.KEY,
+                        "Reads exposed to the application interface",
+                        ConfigFieldType.STRING,
+                        false,
+                        null,
+                        List.of(),
+                        "JSON object {\"operationId\": [\"GROUP_CODE\", ...]}. Only read operations (GET) of the instance "
+                                + "contract can be called from the interface, by users of the listed groups; the browser never "
+                                + "calls the service itself. Empty: nothing is exposed."),
+                new ConfigField(
                         "basicUsername",
                         "Basic user name",
                         ConfigFieldType.STRING,
@@ -363,6 +373,7 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
         }
         validateOutboundAuth(config);
         validateContractModes(config);
+        validateUiReads(config);
         Map<String, String> instanceHeaders = validateCustomHeaders(config.get("customHeaders"));
         // D-HTTP-BASIC / D-HTTP-INSTANCE-HEADERS : sans baseUrl l'URL est libre, les secrets d'instance fuiraient.
         boolean hasBaseUrl = stringOr(config.get("baseUrl"), null) != null;
@@ -372,6 +383,18 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
         if (!hasBaseUrl && !instanceHeaders.isEmpty()) {
             throw new ConnectorValidationException(
                     "customHeaders requires baseUrl so headers cannot leave the base host; to clear, send {}");
+        }
+    }
+
+    /**
+     * Lectures exposées à l'interface : forme, bornes et codes de groupes contrôlés à l'enregistrement. Que l'opération existe, soit un
+     * GET et déclare une réponse est contrôlé à l'appel, car le contrat peut changer après coup.
+     */
+    private void validateUiReads(Map<String, Object> config) {
+        try {
+            new UiReadsConfig(objectMapper).parse(config.get(UiReadsConfig.KEY));
+        } catch (IllegalArgumentException e) {
+            throw new ConnectorValidationException(e.getMessage());
         }
     }
 

@@ -23,20 +23,34 @@ class UiReadsConfigTest {
     }
 
     @Test
-    void aJsonTextAndAnObjectGiveTheSameMarking() {
-        var fromText = config.parse("{\"getEmployee\":[\"RH\",\"MANAGER\"]}");
-        var fromObject = config.parse(Map.of("getEmployee", List.of("RH", "MANAGER")));
-        assertThat(fromText.rolesOf("getEmployee")).containsExactly("RH", "MANAGER");
-        assertThat(fromObject.rolesOf("getEmployee")).containsExactly("RH", "MANAGER");
+    void aJsonTextGivesTheMarking() {
+        var reads = config.parse("{\"getEmployee\":[\"RH\",\"MANAGER\"]}");
+        assertThat(reads.rolesOf("getEmployee")).containsExactly("RH", "MANAGER");
     }
 
     @Test
-    void malformedValuesAreRefusedWithoutEchoingThem() {
-        for (Object bad : List.of("not json", "[\"a\"]", "\"text\"", "{\"op\":\"RH\"}", "{\"op\":[]}", 5, List.of("x"),
-                "{\"op\":[\"rh\"]}", "{\"a b\":[\"RH\"]}")) {
-            assertThatThrownBy(() -> config.parse(bad)).as(String.valueOf(bad)).isInstanceOf(IllegalArgumentException.class);
+    void anOperationIdentifierThatLooksLikeASecretKeyIsAnOrdinaryIdentifier() {
+        assertThat(config.parse("{\"getClientSecret\":[\"RH\"]}").rolesOf("getClientSecret")).containsExactly("RH");
+    }
+
+    @Test
+    void anObjectIsRefusedBecauseOnlyATextSurvivesTheSecretChecksOfPromotion() {
+        assertThatThrownBy(() -> config.parse(Map.of("getEmployee", List.of("RH")))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("text");
+    }
+
+    @Test
+    void duplicateKeysAreRefusedBecauseAnotherReaderMightKeepTheOtherValue() {
+        assertThatThrownBy(() -> config.parse("{\"op\":[\"A1\"],\"op\":[\"B2\"]}")).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("not valid JSON");
+    }
+
+    @Test
+    void nestedShapesAreRefusedWithoutEchoingAnyValue() {
+        for (String bad : List.of("{\"op\":{\"a\":1}}", "{\"op\":[[\"RH\"]]}", "{\"op\":[null]}", "{\"op\":null}")) {
+            assertThatThrownBy(() -> config.parse(bad)).as(bad).isInstanceOf(IllegalArgumentException.class);
         }
-        assertThatThrownBy(() -> config.parse("{\"op\":[\"rh-secret\"]}")).hasMessageNotContaining("rh-secret");
+        assertThatThrownBy(() -> config.parse("{\"bad id-secret\":[\"RH\"]}")).hasMessageNotContaining("secret");
     }
 
     @Test

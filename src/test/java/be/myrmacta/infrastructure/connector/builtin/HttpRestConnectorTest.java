@@ -884,6 +884,8 @@ class HttpRestConnectorTest {
     void validate_uiReadsMustBeAWellFormedMarking() {
         connector.validate(serviceConfig(Map.of("uiReads", "{\"getEmployee\":[\"RH\"]}")));
         connector.validate(serviceConfig(Map.of("uiReads", "  ")));
+        assertThatThrownBy(() -> connector.validate(serviceConfig(Map.of("uiReads", Map.of("getEmployee", List.of("RH"))))))
+                .isInstanceOf(ConnectorValidationException.class);
         for (String json : List.of("not json", "[\"RH\"]", "{\"getEmployee\":\"RH\"}", "{\"getEmployee\":[]}",
                 "{\"get employee\":[\"RH\"]}", "{\"getEmployee\":[\"rh\"]}")) {
             assertThatThrownBy(() -> connector.validate(serviceConfig(Map.of("uiReads", json))))

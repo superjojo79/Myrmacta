@@ -58,6 +58,18 @@ class UiReadsTest {
     }
 
     @Test
+    void aNullOperationIdentifierIsRefusedNotAnError() {
+        Map<String, Object> withNull = new java.util.HashMap<>();
+        withNull.put(null, List.of("RH"));
+        assertThatThrownBy(() -> UiReads.parse(withNull)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void anInvalidOperationIdentifierIsNeverEchoed() {
+        assertThatThrownBy(() -> UiReads.parse(of("bad id-secret", List.of("RH")))).hasMessageNotContaining("secret");
+    }
+
+    @Test
     void operationCountBoundsAreExact() {
         Map<String, Object> atMax = new LinkedHashMap<>();
         for (int i = 0; i < UiReads.MAX_OPERATIONS; i++) {

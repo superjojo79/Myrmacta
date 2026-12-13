@@ -580,6 +580,52 @@ class ConfigurationPromotionUseCaseTest {
     }
 
     @Test
+    void aBundleWithoutUiReadsRevokesTheReadsTheTargetExposes() {
+        when(connectors.listByTenantId(TENANT)).thenReturn(List.of(existing("ERP", false,
+                Map.of("processKey", "p", "uiReads", "{\"getEmployee\":[\"RH\"]}"))));
+        var doc = new ConnectorDoc("ERP", "http-rest", true, Map.of("processKey", "p"), List.of());
+        var b = bundle(json(ArtifactType.CONNECTOR_INSTANCE, "erp", doc));
+
+        var planned = useCase.plan(ADMIN, b, Map.of()).entries().getFirst();
+        assertThat(planned.action()).isEqualTo(be.myrmacta.domain.promotion.model.PlanAction.UPDATE);
+        assertThat(planned.reason()).contains("uiReads").contains("reads exposed to the application interface change");
+
+        useCase.apply(ADMIN, b, Map.of(), Map.of(), null, Channel.ADMIN);
+        var captor = org.mockito.ArgumentCaptor.forClass(ManageConnectorInstanceUseCase.UpdateCommand.class);
+        verify(manageConnector).update(captor.capture(), any());
+        assertThat(captor.getValue().config()).containsEntry("uiReads", "{}");
+    }
+
+    @Test
+    void absentOrEmptyReadsOnTheTargetAreLeftAloneAndOtherTypesAreNeverTouched() {
+        var doc = new ConnectorDoc("ERP", "http-rest", true, Map.of("processKey", "p"), List.of());
+        for (Map<String, Object> config : List.of(Map.<String, Object>of("processKey", "p"),
+                Map.<String, Object>of("processKey", "p", "uiReads", " "), Map.<String, Object>of("processKey", "p", "uiReads", "{}"))) {
+            assertThat(ImportConfigurationUseCaseImpl.revokingMissingReads(doc, config)).isSameAs(doc);
+        }
+        var other = new ConnectorDoc("K", "kafka", true, Map.of(), List.of());
+        assertThat(ImportConfigurationUseCaseImpl.revokingMissingReads(other, Map.of("uiReads", "{\"op\":[\"RH\"]}"))).isSameAs(other);
+        var declared = new ConnectorDoc("ERP", "http-rest", true, Map.of("uiReads", "{\"x\":[\"RH\"]}"), List.of());
+        assertThat(ImportConfigurationUseCaseImpl.revokingMissingReads(declared, Map.of("uiReads", "{\"op\":[\"RH\"]}"))).isSameAs(declared);
+        var nonText = new ConnectorDoc("ERP", "http-rest", true, Map.of("processKey", "p"), List.of());
+        assertThat(ImportConfigurationUseCaseImpl.revokingMissingReads(nonText, Map.of("uiReads", 5))).isSameAs(nonText);
+    }
+
+    @Test
+    void aChangeOfExposedReadsIsWarnedAtThePlan() {
+        when(connectors.listByTenantId(TENANT)).thenReturn(List.of(existing("ERP", true,
+                Map.of("processKey", "p", "uiReads", "{\"getEmployee\":[\"RH\"]}"))));
+        var widened = new ConnectorDoc("ERP", "http-rest", true,
+                Map.of("processKey", "p", "uiReads", "{\"getEmployee\":[\"RH\",\"MANAGER\"]}"), List.of());
+        var planned = useCase.plan(ADMIN, bundle(json(ArtifactType.CONNECTOR_INSTANCE, "erp", widened)), Map.of()).entries().getFirst();
+        assertThat(planned.reason()).contains("reads exposed to the application interface change");
+        var unchanged = new ConnectorDoc("ERP", "http-rest", true,
+                Map.of("processKey", "p", "uiReads", "{\"getEmployee\":[\"RH\"]}"), List.of());
+        var same = useCase.plan(ADMIN, bundle(json(ArtifactType.CONNECTOR_INSTANCE, "erp", unchanged)), Map.of()).entries().getFirst();
+        assertThat(same.action()).isEqualTo(be.myrmacta.domain.promotion.model.PlanAction.UNCHANGED);
+    }
+
+    @Test
     void theWarningAboutAnEnabledConnectorsAddressSurvivesTruncation_reviewD4MB() {
         String longValue = "https://recette.example/" + "x".repeat(300);
         when(connectors.listByTenantId(TENANT)).thenReturn(List.of(existing("ERP", true, Map.of("baseUrl", longValue))));

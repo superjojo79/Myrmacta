@@ -44,7 +44,7 @@ public final class UiReads {
         }
         Map<String, List<String>> parsed = new LinkedHashMap<>();
         for (Map.Entry<String, Object> entry : raw.entrySet()) {
-            if (!ContractRules.OPERATION_ID.matcher(entry.getKey()).matches()) {
+            if (entry.getKey() == null || !ContractRules.OPERATION_ID.matcher(entry.getKey()).matches()) {
                 throw new IllegalArgumentException("uiReads: an operation identifier is invalid");
             }
             parsed.put(entry.getKey(), roles(entry.getValue()));

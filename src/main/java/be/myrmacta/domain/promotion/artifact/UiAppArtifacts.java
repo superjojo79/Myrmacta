@@ -5,6 +5,7 @@ import be.myrmacta.domain.promotion.model.BundleEntry;
 import be.myrmacta.domain.promotion.model.InvalidBundleException;
 import be.myrmacta.domain.promotion.model.PlanAction;
 import be.myrmacta.domain.promotion.model.PlanEntry;
+import be.myrmacta.domain.promotion.model.UiAppFiles;
 import be.myrmacta.domain.promotion.model.UiAppSnapshot;
 import be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc;
 import be.myrmacta.domain.promotion.port.out.ArtifactCodec;
@@ -45,9 +46,24 @@ public final class UiAppArtifacts {
                 .orElse(List.of());
     }
 
-    public PlanEntry plan(BundleEntry entry) {
+    /**
+     * @param context configuration actuelle, lue seulement si un validateur est en service ; @param incoming entrées du bundle qui seront
+     *     appliquées, préparées : l'interface est validée contre l'état résultant
+     */
+    public PlanEntry plan(BundleEntry entry, Supplier<List<BundleEntry>> context, List<BundleEntry> incoming) {
         UiAppDoc doc = decode(entry);
-        UiValidator.Result result = validator.validate(doc.files());
+        UiValidator.Result result;
+        if (!validator.available()) {
+            result = UiValidator.Result.unavailable();
+        } else {
+            try {
+                result = validator.validate(UiValidationInput.assemble(context.get(), incoming, doc.files()));
+            } catch (InvalidBundleException e) {
+                return blocked(entry, e.getMessage());
+            } catch (RuntimeException e) {
+                return blocked(entry, "the configuration of this instance could not be read to validate the interface");
+            }
+        }
         if (!result.available()) {
             return blocked(entry, "no interface validator is in service on this instance: the interface is not imported");
         }
@@ -58,7 +74,7 @@ public final class UiAppArtifacts {
         PlanEntry planned;
         if (current.isEmpty()) {
             planned = new PlanEntry(entry.type(), entry.key(), PlanAction.CREATE, "interface of " + doc.files().size() + " files");
-        } else if (current.get().sha256().equals(BundleEntry.sha256(entry.content()))) {
+        } else if (current.get().sha256().equals(UiAppFiles.fingerprint(doc.files()))) {
             planned = new PlanEntry(entry.type(), entry.key(), PlanAction.UNCHANGED, "");
         } else {
             planned = new PlanEntry(entry.type(), entry.key(), PlanAction.UPDATE,
@@ -67,15 +83,17 @@ public final class UiAppArtifacts {
         return PromotionSupport.warn(planned, String.join("; ", result.warnings()));
     }
 
-    public String apply(String actorId, BundleEntry entry, PlanAction action) {
+    public String apply(String actorId, BundleEntry entry, PlanAction action, Supplier<List<BundleEntry>> context) {
         UiAppDoc doc = decode(entry);
-        UiValidator.Result result = validator.validate(doc.files());
+        UiValidator.Result result = validator.available()
+                ? validator.validate(UiValidationInput.assemble(context.get(), List.of(), doc.files()))
+                : UiValidator.Result.unavailable();
         if (!result.isValid()) {
             throw new IllegalStateException(result.available()
                     ? "the interface is no longer valid"
                     : "no interface validator is in service on this instance");
         }
-        UiAppSnapshot saved = repository.replace(tenantId, doc.files(), BundleEntry.sha256(entry.content()), actorId, clock.get());
+        UiAppSnapshot saved = repository.replace(tenantId, doc.files(), UiAppFiles.fingerprint(doc.files()), actorId, clock.get());
         return (action == PlanAction.CREATE ? "created" : "updated") + " (version " + saved.version() + ")";
     }
 

@@ -106,6 +106,20 @@ describe('ConfigurationPromotionView (TODO §83, D4)', () => {
     expect(wrapper.get('[data-testid="report-table"]').text()).toContain('Gabarit de notification')
   })
 
+  it('names the application interface in the plan with its label, never its raw type', async () => {
+    vi.mocked(api.planImport).mockResolvedValue({
+      ...plan,
+      entries: [{ type: 'UI_APP', key: 'app', action: 'CREATE', reason: 'interface of 3 files', secretsRequired: [] }],
+    })
+    const wrapper = await mountView()
+    await pickFile(wrapper)
+    await wrapper.get('form.promotion__import').trigger('submit')
+    await flushPromises()
+    const row = wrapper.get('[data-testid="plan-UI_APP-app"]')
+    expect(row.text()).toContain('Interface applicative')
+    expect(row.text()).not.toContain('UI_APP')
+  })
+
   it('refuses invalid parameters before calling the server', async () => {
     const wrapper = await mountView()
     await pickFile(wrapper)

@@ -15,7 +15,7 @@ class UiAppFilesTest {
 
     @Test
     void saneRelativePathsAreAccepted() {
-        for (String p : List.of("app.yaml", "screens/arrivee.yaml", "i18n/fr.yaml", "a/b/c/d/e.yaml", "theme-1_x.v2.yaml")) {
+        for (String p : List.of("app.yaml", "screens/arrivee.yaml", "i18n/fr.yaml", "a/b/c/d/e.yaml", "a/b/c/d/e/f/g/h.yaml", "theme-1_x.v2.yaml")) {
             assertThatCode(() -> UiAppFiles.requireSafePath(p)).as(p).doesNotThrowAnyException();
         }
     }
@@ -79,5 +79,99 @@ class UiAppFilesTest {
     void multiByteContentCountsInBytes() {
         String oneOver = "é".repeat(UiAppFiles.MAX_FILE_BYTES / 2) + "x";
         assertThatThrownBy(() -> new UiAppDoc(Map.of("a.yaml", oneOver))).isInstanceOf(InvalidBundleException.class);
+    }
+
+    @Test
+    void controlCharactersCountTheirEscapedSizeAndAnOverlongEscapedDocumentIsRefused() {
+        // 0x01 s'échappe en \u0001 (6 octets) : 2 Mio de ces caractères dépassent largement les 11 Mio du document canonique
+        String controls = "\u0001".repeat(UiAppFiles.MAX_FILE_BYTES);
+        Map<String, String> files = new LinkedHashMap<>();
+        for (int i = 0; i < 4; i++) {
+            files.put("f" + i + ".yaml", controls);
+        }
+        assertThatThrownBy(() -> new UiAppDoc(files)).isInstanceOf(InvalidBundleException.class).hasMessageContaining("escaped");
+        // les mêmes volumes en caractères ordinaires restent acceptés
+        Map<String, String> plain = Map.of("a.yaml", "x".repeat(UiAppFiles.MAX_FILE_BYTES), "b.yaml", "y\n".repeat(1_000_000));
+        assertThatCode(() -> new UiAppDoc(plain)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void pathsThatCollideByCaseOrByFileAndFolderAreRefused() {
+        assertThatThrownBy(() -> new UiAppDoc(Map.of("App.yaml", "a", "app.yaml", "b"))).isInstanceOf(InvalidBundleException.class)
+                .hasMessageContaining("collide");
+        assertThatThrownBy(() -> new UiAppDoc(Map.of("screens", "a", "screens/a.yaml", "b"))).isInstanceOf(InvalidBundleException.class)
+                .hasMessageContaining("collide");
+        assertThatCode(() -> new UiAppDoc(Map.of("screens/a.yaml", "a", "screens/b.yaml", "b", "i18n/fr.yaml", "c"))).doesNotThrowAnyException();
+    }
+
+    @Test
+    void theFingerprintOnlyDependsOnPathsAndFileBytes() {
+        Map<String, String> a = new LinkedHashMap<>();
+        a.put("b.yaml", "2");
+        a.put("a.yaml", "1");
+        Map<String, String> b = new LinkedHashMap<>();
+        b.put("a.yaml", "1");
+        b.put("b.yaml", "2");
+        assertThat(UiAppFiles.fingerprint(a)).isEqualTo(UiAppFiles.fingerprint(b)).hasSize(64);
+        // sha256("a.yaml " + sha256("1") + "\n" + "b.yaml " + sha256("2") + "\n"), reproductible hors Java
+        String expected = BundleEntry.sha256(("a.yaml " + BundleEntry.sha256("1".getBytes(java.nio.charset.StandardCharsets.UTF_8)) + "\n"
+                + "b.yaml " + BundleEntry.sha256("2".getBytes(java.nio.charset.StandardCharsets.UTF_8)) + "\n")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(UiAppFiles.fingerprint(a)).isEqualTo(expected);
+        assertThat(UiAppFiles.fingerprint(Map.of("a.yaml", "1", "b.yaml", "3"))).isNotEqualTo(expected);
+    }
+
+    @Test
+    void theBoundsCheckValidatesEveryPathItself() {
+        assertThatThrownBy(() -> UiAppFiles.requireWithinBounds(Map.of("../x.yaml", "a"))).isInstanceOf(InvalidBundleException.class);
+    }
+
+    /** Fichiers dont la taille JSON échappée vaut exactement la borne, avec {@code count} caractères {@code probe} de coût connu. */
+    private static Map<String, String> escapedAtLimit(char probe, int count, long extra) {
+        long target = UiAppFiles.MAX_ESCAPED_BYTES + extra;
+        // trois fichiers a/b/c.yaml : 6 octets de nom + 6 de structure chacun ; a et b pleins de sauts de ligne (2 octets échappés chacun)
+        long rest = target - 36 - 2L * UiAppFiles.MAX_FILE_BYTES * 2 - (long) count * cost(probe);
+        long newlinesBudget = rest / 2;
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("a.yaml", "\n".repeat(UiAppFiles.MAX_FILE_BYTES));
+        files.put("b.yaml", "\n".repeat(UiAppFiles.MAX_FILE_BYTES));
+        files.put("c.yaml", String.valueOf(probe).repeat(count) + "x".repeat((int) (rest % 2)) + "\n".repeat((int) newlinesBudget));
+        return files;
+    }
+
+    private static int cost(char c) {
+        return c < 0x20 ? 6 : c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+    }
+
+    @Test
+    void theEscapedSizeCountsEachCharacterClassExactly() {
+        for (char probe : new char[] {'\u001f', ' ', 'x', '\u007f', '\u0080', '\u07ff', '\u0800', '\u20ac'}) {
+            Map<String, String> atLimit = escapedAtLimit(probe, 1000, 0);
+            assertThatCode(() -> new UiAppDoc(atLimit)).as("à la borne : " + (int) probe).doesNotThrowAnyException();
+            Map<String, String> over = new LinkedHashMap<>(atLimit);
+            over.put("c.yaml", over.get("c.yaml") + "x");
+            assertThatThrownBy(() -> new UiAppDoc(over)).as("un octet de plus : " + (int) probe).isInstanceOf(InvalidBundleException.class)
+                    .hasMessageContaining("escaped");
+        }
+    }
+
+    @Test
+    void quotesBackslashesAndTabsCostTwoEscapedBytes() {
+        for (char probe : new char[] {'"', '\\', '\t', '\r', '\b', '\f'}) {
+            Map<String, String> files = escapedAtLimitWithTwoByteProbe(probe);
+            assertThatCode(() -> new UiAppDoc(files)).as("à la borne : " + (int) probe).doesNotThrowAnyException();
+            Map<String, String> over = new LinkedHashMap<>(files);
+            over.put("c.yaml", over.get("c.yaml") + "x");
+            assertThatThrownBy(() -> new UiAppDoc(over)).as("un octet de plus : " + (int) probe).isInstanceOf(InvalidBundleException.class);
+        }
+    }
+
+    private static Map<String, String> escapedAtLimitWithTwoByteProbe(char probe) {
+        long newlines = (UiAppFiles.MAX_ESCAPED_BYTES - 36 - 2L * UiAppFiles.MAX_FILE_BYTES * 2 - 2000) / 2;
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("a.yaml", "\n".repeat(UiAppFiles.MAX_FILE_BYTES));
+        files.put("b.yaml", "\n".repeat(UiAppFiles.MAX_FILE_BYTES));
+        files.put("c.yaml", String.valueOf(probe).repeat(1000) + "\n".repeat((int) newlines));
+        return files;
     }
 }

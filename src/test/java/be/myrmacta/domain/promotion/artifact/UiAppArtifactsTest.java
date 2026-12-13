@@ -68,7 +68,7 @@ class UiAppArtifactsTest {
     @Test
     void withoutAValidatorTheImportIsBlockedAndNothingIsWritten() {
         Memory repo = new Memory();
-        PlanEntry plan = artifacts(repo, f -> UiValidator.Result.unavailable()).plan(entry(files));
+        PlanEntry plan = artifacts(repo, f -> UiValidator.Result.unavailable()).plan(entry(files), List::of, List.of());
         assertThat(plan.action()).isEqualTo(PlanAction.BLOCKED);
         assertThat(plan.reason()).contains("validator");
         assertThat(repo.current).isNull();
@@ -77,7 +77,7 @@ class UiAppArtifactsTest {
     @Test
     void anInvalidInterfaceIsBlockedWithItsDiagnosticsCapped() {
         String error = "x".repeat(PromotionSupport.MAX_REASON_CHARS * 2);
-        PlanEntry plan = artifacts(new Memory(), f -> UiValidator.Result.invalid(List.of("UI-SCH-001 " + error))).plan(entry(files));
+        PlanEntry plan = artifacts(new Memory(), f -> UiValidator.Result.invalid(List.of("UI-SCH-001 " + error))).plan(entry(files), List::of, List.of());
         assertThat(plan.action()).isEqualTo(PlanAction.BLOCKED);
         assertThat(plan.reason()).startsWith("UI-SCH-001").hasSizeLessThanOrEqualTo(PromotionSupport.MAX_REASON_CHARS + 1);
     }
@@ -86,20 +86,20 @@ class UiAppArtifactsTest {
     void createsUpdatesAndRecognisesAnUnchangedInterface() {
         Memory repo = new Memory();
         UiAppArtifacts a = artifacts(repo, OK);
-        assertThat(a.plan(entry(files)).action()).isEqualTo(PlanAction.CREATE);
-        assertThat(a.apply("u1", entry(files), PlanAction.CREATE)).contains("created");
+        assertThat(a.plan(entry(files), List::of, List.of()).action()).isEqualTo(PlanAction.CREATE);
+        assertThat(a.apply("u1", entry(files), PlanAction.CREATE, List::of)).contains("created");
         assertThat(repo.current.version()).isEqualTo(1);
         assertThat(repo.lastActor).isEqualTo("u1");
-        assertThat(a.plan(entry(files)).action()).isEqualTo(PlanAction.UNCHANGED);
+        assertThat(a.plan(entry(files), List::of, List.of()).action()).isEqualTo(PlanAction.UNCHANGED);
         Map<String, String> changed = Map.of("app.yaml", "id: demo2\n");
-        assertThat(a.plan(entry(changed)).action()).isEqualTo(PlanAction.UPDATE);
-        assertThat(a.apply("u1", entry(changed), PlanAction.UPDATE)).contains("updated").contains("version 2");
+        assertThat(a.plan(entry(changed), List::of, List.of()).action()).isEqualTo(PlanAction.UPDATE);
+        assertThat(a.apply("u1", entry(changed), PlanAction.UPDATE, List::of)).contains("updated").contains("version 2");
         assertThat(repo.current.files()).isEqualTo(changed);
     }
 
     @Test
     void validatorWarningsAreKeptInTheirPlanRow() {
-        PlanEntry plan = artifacts(new Memory(), f -> UiValidator.Result.valid(List.of("UI-REF-009 écran inutilisé"))).plan(entry(files));
+        PlanEntry plan = artifacts(new Memory(), f -> UiValidator.Result.valid(List.of("UI-REF-009 écran inutilisé"))).plan(entry(files), List::of, List.of());
         assertThat(plan.action()).isEqualTo(PlanAction.CREATE);
         assertThat(plan.reason()).startsWith(PromotionSupport.WARNING + "UI-REF-009");
     }
@@ -107,7 +107,7 @@ class UiAppArtifactsTest {
     @Test
     void theApplicationRevalidatesAndRefusesWhatThePlanWouldBlock() {
         Memory repo = new Memory();
-        assertThatThrownBy(() -> artifacts(repo, f -> UiValidator.Result.unavailable()).apply("u1", entry(files), PlanAction.CREATE))
+        assertThatThrownBy(() -> artifacts(repo, f -> UiValidator.Result.unavailable()).apply("u1", entry(files), PlanAction.CREATE, List::of))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("validator");
         assertThat(repo.current).isNull();
     }
@@ -115,6 +115,32 @@ class UiAppArtifactsTest {
     @Test
     void aKeyOtherThanAppIsRefused() {
         BundleEntry wrong = new BundleEntry(ArtifactType.UI_APP, "other", codec.encode(new UiAppDoc(files)));
-        assertThatThrownBy(() -> artifacts(new Memory(), OK).plan(wrong)).isInstanceOf(InvalidBundleException.class);
+        assertThatThrownBy(() -> artifacts(new Memory(), OK).plan(wrong, List::of, List.of())).isInstanceOf(InvalidBundleException.class);
+    }
+
+    @Test
+    void theApplicationRevalidatesAgainstTheCurrentConfigurationAndReadsItOnlyThen() {
+        var seen = new java.util.concurrent.atomic.AtomicReference<Map<String, String>>();
+        var reads = new java.util.concurrent.atomic.AtomicInteger();
+        UiValidator validator = f -> {
+            seen.set(f);
+            return UiValidator.Result.valid(List.of());
+        };
+        var dossier = new BundleEntry(ArtifactType.DOSSIER_TYPE, "D", "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Memory repo = new Memory();
+        artifacts(repo, validator).apply("u1", entry(files), PlanAction.CREATE, () -> {
+            reads.incrementAndGet();
+            return List.of(dossier);
+        });
+        assertThat(reads).hasValue(1);
+        assertThat(seen.get().keySet()).contains("bundle/dossier-types/D.json", "ui/app.yaml");
+    }
+
+    @Test
+    void anOversizedContextBlocksThePlanWithAFixedMessage() {
+        var big = new BundleEntry(ArtifactType.BPMN, "p", new byte[(int) be.myrmacta.domain.promotion.artifact.UiValidationInput.MAX_BYTES]);
+        PlanEntry plan = artifacts(new Memory(), OK).plan(entry(files), () -> List.of(big), List.of());
+        assertThat(plan.action()).isEqualTo(PlanAction.BLOCKED);
+        assertThat(plan.reason()).contains("too large");
     }
 }

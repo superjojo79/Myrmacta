@@ -217,4 +217,39 @@ class ConfigurationBundleCodecTest {
         assertThat(ConfigurationBundle.MAX_FORMAT_VERSION).isEqualTo(4);
         assertThat(ConfigurationBundle.FORMAT_VERSION).isEqualTo(3);
     }
+
+    @Test
+    void anExportAtTheLimitsReadsBackWithTheInterfaceFilesCountedApart() {
+        Map<String, String> files = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < be.myrmacta.domain.promotion.model.UiAppFiles.MAX_FILES; i++) {
+            files.put("f" + i + ".yaml", "");
+        }
+        List<BundleEntry> entries = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            entries.add(new BundleEntry(ArtifactType.DMN, "grid" + i, "<dmn/>".getBytes(StandardCharsets.UTF_8)));
+        }
+        entries.add(new BundleEntry(ArtifactType.UI_APP, "app", json.encode(new UiAppDoc(files))));
+        ConfigurationBundle bundle = new ConfigurationBundle(4, Instant.parse("2026-12-12T10:00:00Z"), "x", "", entries);
+        assertThat(zip.read(zip.write(bundle))).isEqualTo(bundle);
+    }
+
+    /** L'empreinte se recalcule hors de Java : une archive assemblée par un autre outil, sans l'encodage JSON de Jackson, se relit. */
+    @Test
+    void anArchiveBuiltByAnotherToolFromTheSameFilesIsReadable() throws Exception {
+        byte[] app = "id: demo\n".getBytes(StandardCharsets.UTF_8);
+        byte[] screen = "id: a\n".getBytes(StandardCharsets.UTF_8);
+        String fingerprint = BundleEntry.sha256(("app.yaml " + BundleEntry.sha256(app) + "\nscreens/a.yaml " + BundleEntry.sha256(screen) + "\n")
+                .getBytes(StandardCharsets.UTF_8));
+        String artifact = "{\"type\":\"UI_APP\",\"key\":\"app\",\"path\":\"ui/\",\"sha256\":\"" + fingerprint + "\",\"files\":["
+                + "{\"path\":\"ui/screens/a.yaml\",\"sha256\":\"" + BundleEntry.sha256(screen) + "\"},"
+                + "{\"path\":\"ui/app.yaml\",\"sha256\":\"" + BundleEntry.sha256(app) + "\"}]}";
+        byte[] archive = craft(Map.of("manifest.json", manifest("4", "[" + artifact + "]").getBytes(StandardCharsets.UTF_8),
+                "ui/app.yaml", app, "ui/screens/a.yaml", screen));
+        ConfigurationBundle read = zip.read(archive);
+        assertThat(json.decode(read.find(ArtifactType.UI_APP, "app").orElseThrow().content(), UiAppDoc.class).files())
+                .containsEntry("app.yaml", "id: demo\n").containsEntry("screens/a.yaml", "id: a\n");
+        String wrong = artifact.replace(fingerprint, "0".repeat(64));
+        assertThatThrownBy(() -> zip.read(craft(Map.of("manifest.json", manifest("4", "[" + wrong + "]").getBytes(StandardCharsets.UTF_8),
+                "ui/app.yaml", app, "ui/screens/a.yaml", screen)))).isInstanceOf(InvalidBundleException.class).hasMessageContaining("checksum");
+    }
 }

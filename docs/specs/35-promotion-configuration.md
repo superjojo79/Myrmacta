@@ -168,7 +168,7 @@ et `flowable:connectorInstanceId="{{connector:NOM}}"` devient l'identifiant de l
 
 Décision : [§167](../decisions/167-interface-applicative-dans-le-bundle-de-configuration.md). Un artefact `UI_APP`, clé `app`, porte
 l'arborescence `ui/` d'une flavor ; il est remplacé en bloc. Dans l'archive, `ui/<chemin>` conserve chaque fichier ; le manifeste
-liste l'artefact (`path: ui/`) et, pour chaque fichier, son chemin et sa somme SHA-256.
+liste l'artefact (`path: ui/`) et, pour chaque fichier, son chemin et sa somme SHA-256. **Empreinte de l'interface** (champ `sha256` de l'artefact, aussi stockée dans `ui_app` et comparée pour « inchangé ») : SHA-256 des lignes `chemin␠SHA-256 du fichier␊`, triées par chemin ; elle ne dépend d'aucun encodage JSON et se recalcule hors de Java.
 
 - **Format.** L'export écrit le format 4 si une interface est en place, le format 3 sinon. L'import lit les formats 1 à 4.
 - **Échec fermé.** Sans validateur d'interface en service, ou si l'interface est invalide, la ligne du plan est `BLOCKED` et rien
@@ -177,4 +177,12 @@ liste l'artefact (`path: ui/`) et, pour chaque fichier, son chemin et sa somme S
   recalculé de somme différente : le bundle est refusé.
 - **Stockage.** Table `ui_app` (une ligne par tenant, version incrémentée à chaque remplacement).
 - **MCP.** `export_configuration` liste l'interface sous `omitted`, sans son contenu.
+- **Validateur.** Un module WebAssembly fourni à l'exploitation (`app.ui.validator.wasm`, variables `APP_UI_VALIDATOR_*` pour la
+  mémoire, le délai, la simultanéité et la taille), exécuté par Chicory comme un overlay mais sans manifeste. Entrée
+  `{"files": {chemin: texte}}`, sortie `{"valid", "diagnostics": [{severity, code, file, line, column, message}]}` ; au plus 20
+  erreurs et 20 avertissements, chacun borné à 300 caractères, sans caractère de contrôle. Panne, délai, réponse illisible ou entrée
+  trop grande : l'interface est refusée.
+- **Bornes de l'interface.** 2 000 fichiers, 2 Mio chacun, 8 Mio d'octets UTF-8 au total, et 11 Mio une fois échappés en JSON (contrôlé avant de construire le document). Deux chemins égaux à la casse près, ou un fichier qui est aussi un dossier, sont refusés. L'archive peut porter jusqu'à 2 000 artefacts et 2 000 fichiers d'interface.
+- **Module épinglé.** `app.ui.validator.sha256` (facultatif, recommandé) : empreinte attendue du module ; une autre empreinte refuse le démarrage. Les diagnostics du module ne gardent ni caractère de contrôle ni caractère de formatage (dont les marques bidirectionnelles) ; une sévérité autre que `warning` ou `info` bloque.
+- **Écriture.** Le remplacement de `ui_app` verrouille la ligne du tenant : deux imports simultanés comptent chacun une version.
 

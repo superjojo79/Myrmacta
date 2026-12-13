@@ -107,6 +107,18 @@ class ConfigurationPromotionToolsTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("admin screen");
     }
 
+    @Test
+    void anExportExactlyAtTheAgentLimitIsAccepted() {
+        ExportConfigurationUseCase export = mock(ExportConfigurationUseCase.class);
+        String half = "x".repeat(ExportConfigurationTool.MAX_TOTAL_CHARS / 2);
+        var bundle = new ConfigurationBundle(1, Instant.now(), "", "", List.of(
+                new BundleEntry(ArtifactType.DMN, "a", half.getBytes(StandardCharsets.UTF_8)),
+                new BundleEntry(ArtifactType.DMN, "b", half.getBytes(StandardCharsets.UTF_8))));
+        when(export.export(any(), any())).thenReturn(bundle);
+        assertThat(McpActorScope.call(AGENT, () -> new ExportConfigurationTool(export, factory).exportConfiguration(null)))
+                .containsKey("entries");
+    }
+
     private static List<Map<String, Object>> entries() {
         return List.of(Map.of("type", "dmn", "key", "grid", "content", "<dmn/>"));
     }

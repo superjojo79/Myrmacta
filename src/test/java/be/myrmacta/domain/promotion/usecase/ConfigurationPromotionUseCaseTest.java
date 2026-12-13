@@ -199,6 +199,13 @@ class ConfigurationPromotionUseCaseTest {
 
     /** @param templateCodec codec des templates (un codec qui compte les lectures mesure le coût du plan) */
     private ImportConfigurationUseCaseImpl newUseCase(be.myrmacta.domain.promotion.port.out.ArtifactCodec templateCodec) {
+        return newUseCase(templateCodec, f -> be.myrmacta.domain.promotion.port.out.UiValidator.Result.unavailable(),
+                (actor, label) -> new ConfigurationBundle(1, Instant.parse("2026-10-01T10:00:00Z"), "", "", List.of()));
+    }
+
+    private ImportConfigurationUseCaseImpl newUseCase(be.myrmacta.domain.promotion.port.out.ArtifactCodec templateCodec,
+            be.myrmacta.domain.promotion.port.out.UiValidator uiValidator,
+            be.myrmacta.domain.promotion.port.in.ExportConfigurationUseCase exporter) {
         return new ImportConfigurationUseCaseImpl(TENANT, Clock.fixed(Instant.parse("2026-10-01T10:00:00Z"), ZoneOffset.UTC),
                 new TenantAdminGuard(), CODEC, types, createType, updateType, compat, schemas, saveSchema, connectors,
                 manageConnector, catalog, dmnDeployment, mock(DmnParserPort.class), workflowDeployment, bpmnParser, workflowConfigs,
@@ -209,7 +216,7 @@ class ConfigurationPromotionUseCaseTest {
                         new DocumentTemplateArtifacts(TENANT, templateCodec, templateRepo, createTemplate, templateSyntax, 1000),
                         new ParcoursArtifacts(TENANT, CODEC, parcoursRepo, manageParcours, workflowDeployment),
                         emptyNotificationTemplates(),
-                        emptyUi()));
+                        emptyUi(uiValidator)), exporter);
     }
 
     /** TODO §123 — les gabarits de notification ont leur propre test ({@code NotificationTemplateArtifactsTest}). */
@@ -1254,10 +1261,134 @@ class ConfigurationPromotionUseCaseTest {
     }
 
     /** L'interface applicative a son propre test ({@code UiAppArtifactsTest}) : ici aucune interface, aucun validateur. */
-    private static be.myrmacta.domain.promotion.artifact.UiAppArtifacts emptyUi() {
+    @Test
+    void theInterfaceIsValidatedAgainstTheResultingConfigurationNotAlone() {
+        var seen = new java.util.concurrent.atomic.AtomicReference<Map<String, String>>();
+        var current = new BundleEntry(ArtifactType.DOSSIER_TYPE, "OLD", "{\"code\":\"OLD\"}".getBytes(StandardCharsets.UTF_8));
+        var incoming = json(ArtifactType.DOSSIER_TYPE, "NEW", typeDoc("NEW"));
+        var ui = new BundleEntry(ArtifactType.UI_APP, "app", CODEC.encode(new be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc(
+                Map.of("app.yaml", "id: demo\n"))));
+        var useCase = newUseCase(CODEC, f -> {
+            seen.set(f);
+            return be.myrmacta.domain.promotion.port.out.UiValidator.Result.valid(List.of());
+        }, (actor, label) -> new ConfigurationBundle(4, Instant.now(), "", "", List.of(current, ui)));
+
+        var plan = useCase.plan(ADMIN, new ConfigurationBundle(4, Instant.parse("2026-10-01T09:00:00Z"), "recette", "t", List.of(incoming, ui)), Map.of());
+
+        assertThat(plan.entries()).anyMatch(e -> e.type() == ArtifactType.UI_APP && e.action() == be.myrmacta.domain.promotion.model.PlanAction.CREATE);
+        assertThat(seen.get().keySet()).contains("flavor.yaml", "ui/app.yaml", "bundle/dossier-types/OLD.json", "bundle/dossier-types/NEW.json")
+                .doesNotContain("bundle/ui/app.json");
+    }
+
+    private static final be.myrmacta.domain.promotion.port.out.UiValidator.Result VALID =
+            be.myrmacta.domain.promotion.port.out.UiValidator.Result.valid(List.of());
+
+    private static BundleEntry uiEntry() {
+        return new BundleEntry(ArtifactType.UI_APP, "app", CODEC.encode(new be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc(
+                Map.of("app.yaml", "id: demo\n"))));
+    }
+
+    private static ConfigurationBundle uiBundle(BundleEntry... entries) {
+        List<BundleEntry> all = new java.util.ArrayList<>(List.of(entries));
+        all.add(uiEntry());
+        return new ConfigurationBundle(4, Instant.parse("2026-10-01T09:00:00Z"), "recette", "t", all);
+    }
+
+    private static ConfigurationBundle current(BundleEntry... entries) {
+        return new ConfigurationBundle(4, Instant.now(), "", "", List.of(entries));
+    }
+
+    @Test
+    void theContextIsReadWithTheActorOfTheImport() {
+        var actors = new java.util.ArrayList<Object>();
+        var useCase = newUseCase(CODEC, f -> VALID, (actor, label) -> {
+            actors.add(actor);
+            return current();
+        });
+        useCase.plan(ADMIN, uiBundle(), Map.of());
+        assertThat(actors).containsExactly(ADMIN);
+    }
+
+    @Test
+    void aConnectorTheBundleReplacesByNameLeavesTheCurrentContext() {
+        var seen = new java.util.concurrent.atomic.AtomicReference<Map<String, String>>();
+        var old = json(ArtifactType.CONNECTOR_INSTANCE, "erp-old", new ConnectorDoc("ERP", "http-rest", true, Map.of(), List.of()));
+        var other = json(ArtifactType.CONNECTOR_INSTANCE, "crm", new ConnectorDoc("CRM", "http-rest", true, Map.of(), List.of()));
+        var replacing = json(ArtifactType.CONNECTOR_INSTANCE, "erp-new", new ConnectorDoc("ERP", "http-rest", true, Map.of(), List.of()));
+        var useCase = newUseCase(CODEC, f -> {
+            seen.set(f);
+            return VALID;
+        }, (actor, label) -> current(old, other));
+        useCase.plan(ADMIN, uiBundle(replacing), Map.of());
+        assertThat(seen.get().keySet()).contains("bundle/connectors/erp-new.json", "bundle/connectors/crm.json")
+                .doesNotContain("bundle/connectors/erp-old.json");
+    }
+
+    @Test
+    void incomingArtifactsEnterTheContextWithTheirParametersResolved() {
+        var seen = new java.util.concurrent.atomic.AtomicReference<Map<String, String>>();
+        var doc = json(ArtifactType.CONNECTOR_INSTANCE, "erp", new ConnectorDoc("ERP", "http-rest", true, Map.of("baseUrl", "{{u}}"), List.of()));
+        var useCase = newUseCase(CODEC, f -> {
+            seen.set(f);
+            return VALID;
+        }, (actor, label) -> current());
+        useCase.plan(ADMIN, uiBundle(doc), Map.of("u", "https://resolved.example"));
+        assertThat(seen.get().get("bundle/connectors/erp.json")).contains("https://resolved.example").doesNotContain("{{u}}");
+    }
+
+    @Test
+    void anArtifactThatWillNotBeAppliedNeverEntersTheContext() {
+        var seen = new java.util.concurrent.atomic.AtomicReference<Map<String, String>>();
+        var unresolved = json(ArtifactType.CONNECTOR_INSTANCE, "bad", new ConnectorDoc("BAD", "http-rest", true, Map.of("baseUrl", "{{absent}}"), List.of()));
+        var fine = json(ArtifactType.CONNECTOR_INSTANCE, "good", new ConnectorDoc("GOOD", "http-rest", true, Map.of(), List.of()));
+        var useCase = newUseCase(CODEC, f -> {
+            seen.set(f);
+            return VALID;
+        }, (actor, label) -> current());
+        useCase.plan(ADMIN, uiBundle(unresolved, fine), Map.of());
+        assertThat(seen.get().keySet()).contains("bundle/connectors/good.json").doesNotContain("bundle/connectors/bad.json");
+    }
+
+    @Test
+    void theConfigurationIsNotReadWhenNoValidatorIsInService() {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var unavailable = new be.myrmacta.domain.promotion.port.out.UiValidator() {
+            @Override
+            public Result validate(Map<String, String> files) {
+                return Result.unavailable();
+            }
+
+            @Override
+            public boolean available() {
+                return false;
+            }
+        };
+        var useCase = newUseCase(CODEC, unavailable, (actor, label) -> {
+            calls.incrementAndGet();
+            return current();
+        });
+        var plan = useCase.plan(ADMIN, uiBundle(), Map.of());
+        assertThat(calls).hasValue(0);
+        assertThat(plan.entries()).anyMatch(e -> e.type() == ArtifactType.UI_APP
+                && e.action() == be.myrmacta.domain.promotion.model.PlanAction.BLOCKED);
+    }
+
+    @Test
+    void aConfigurationThatCannotBeReadBlocksOnlyTheInterface() {
+        var useCase = newUseCase(CODEC, f -> VALID, (actor, label) -> {
+            throw new IllegalStateException("secret detail");
+        });
+        var plan = useCase.plan(ADMIN, uiBundle(json(ArtifactType.DOSSIER_TYPE, "NEW", typeDoc("NEW"))), Map.of());
+        var ui = plan.entries().stream().filter(e -> e.type() == ArtifactType.UI_APP).findFirst().orElseThrow();
+        assertThat(ui.action()).isEqualTo(be.myrmacta.domain.promotion.model.PlanAction.BLOCKED);
+        assertThat(ui.reason()).doesNotContain("secret detail");
+        assertThat(plan.entries()).hasSize(2);
+    }
+
+    private static be.myrmacta.domain.promotion.artifact.UiAppArtifacts emptyUi(be.myrmacta.domain.promotion.port.out.UiValidator validator) {
         var repository = mock(be.myrmacta.domain.promotion.port.out.UiAppRepository.class);
         org.mockito.Mockito.when(repository.find(org.mockito.ArgumentMatchers.anyString())).thenReturn(java.util.Optional.empty());
         return new be.myrmacta.domain.promotion.artifact.UiAppArtifacts("t1", new be.myrmacta.infrastructure.promotion.JsonArtifactCodec(),
-                repository, f -> be.myrmacta.domain.promotion.port.out.UiValidator.Result.unavailable(), java.time.Instant::now);
+                repository, validator, java.time.Instant::now);
     }
 }

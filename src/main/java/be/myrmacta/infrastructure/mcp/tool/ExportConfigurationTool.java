@@ -39,7 +39,7 @@ public class ExportConfigurationTool {
             description = "Export this instance's configuration as a versioned bundle of text files: user groups (without "
                     + "members), dossier types, task question schemas, connector instances (secret fields removed), deployed DMN "
                     + "tables and BPMN processes, workflow configurations, reply workflows and deadlines of dossier types, "
-                    + "journey (parcours) definitions. The application interface (ui/) is listed too. Document and notification templates are listed under 'omitted' without their bodies (never "
+                    + "journey (parcours) definitions. The application interface (ui/) is listed under 'omitted' as well, without its files. Document and notification templates are listed under 'omitted' without their bodies (never "
                     + "returned through MCP): use the admin screen's ZIP export to carry them. Read-only, never contains secrets. "
                     + "Feed the entries to import_configuration on another instance (dry-run plan first). Too large an export is "
                     + "refused: use the admin screen's ZIP export.")

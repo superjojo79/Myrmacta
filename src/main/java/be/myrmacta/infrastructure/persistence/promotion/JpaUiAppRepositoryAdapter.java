@@ -27,18 +27,15 @@ class JpaUiAppRepositoryAdapter implements UiAppRepository {
     @Override
     @Transactional(readOnly = true)
     public Optional<UiAppSnapshot> find(String tenantId) {
-        return repository.findById(tenantId).map(this::toDomain);
+        return repository.findById(tenantId).filter(e -> e.version > 0).map(this::toDomain);
     }
 
     @Override
     @Transactional
     public UiAppSnapshot replace(String tenantId, Map<String, String> files, String sha256, String actorId, Instant at) {
-        UiAppJpaEntity entity = repository.findById(tenantId).orElseGet(() -> {
-            UiAppJpaEntity created = new UiAppJpaEntity();
-            created.tenantId = tenantId;
-            created.version = 0;
-            return created;
-        });
+        // La ligne existe puis est verrouillée : deux remplacements simultanés se suivent, chacun compte une version.
+        repository.ensureRow(tenantId);
+        UiAppJpaEntity entity = repository.lockByTenantId(tenantId).orElseThrow();
         entity.files = mapper.writeValueAsString(files);
         entity.sha256 = sha256;
         entity.version = entity.version + 1;

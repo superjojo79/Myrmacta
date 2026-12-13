@@ -16,6 +16,7 @@ export type ArtifactType =
   | 'DOCUMENT_TEMPLATE'
   | 'NOTIFICATION_TEMPLATE'
   | 'PARCOURS'
+  | 'UI_APP'
 
 export interface PlanEntry {
   type: ArtifactType

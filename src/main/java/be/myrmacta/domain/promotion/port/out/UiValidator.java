@@ -11,6 +11,11 @@ public interface UiValidator {
 
     Result validate(Map<String, String> files);
 
+    /** Faux quand aucun validateur n'est en service : inutile alors de rassembler le contexte. */
+    default boolean available() {
+        return true;
+    }
+
     /** @param available faux = aucun validateur en service ; @param errors diagnostics bloquants ; @param warnings avertissements */
     record Result(boolean available, List<String> errors, List<String> warnings) {
 

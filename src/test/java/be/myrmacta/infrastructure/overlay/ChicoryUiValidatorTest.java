@@ -93,7 +93,7 @@ class ChicoryUiValidatorTest {
             Result r = v.validate(FILES);
             assertThat(r.available()).isTrue();
             assertThat(r.isValid()).isFalse();
-            assertThat(String.join(" ", r.errors())).isEqualTo("the validator failed");
+            assertThat(String.join(" ", r.errors())).isEqualTo("the interface validator failed: the validator failed");
         }
     }
 

@@ -1,6 +1,7 @@
 package be.myrmacta.infrastructure.connector.builtin;
 
 import be.myrmacta.domain.connector.contract.UiReads;
+import be.myrmacta.domain.connector.port.out.UiReadsReader;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -14,7 +15,7 @@ import tools.jackson.databind.ObjectReader;
  * imbriqué est refusé : les clés d'un objet imbriqué sont soumises aux contrôles de secrets de l'export, de l'import et de
  * l'assistant (un identifiant d'opération comme {@code getClientSecret} serait retiré ou refusé), pas un texte.
  */
-public final class UiReadsConfig {
+public final class UiReadsConfig implements UiReadsReader {
 
     public static final String KEY = "uiReads";
     public static final int MAX_JSON_CHARS = 8_000;
@@ -24,6 +25,11 @@ public final class UiReadsConfig {
     public UiReadsConfig(ObjectMapper mapper) {
         // les doublons de clés sont refusés : un autre lecteur du texte promu pourrait retenir l'autre valeur
         this.reader = Objects.requireNonNull(mapper, "mapper").readerFor(Object.class).with(StreamReadFeature.STRICT_DUPLICATE_DETECTION);
+    }
+
+    @Override
+    public UiReads of(Map<String, Object> instanceConfig) {
+        return parse(instanceConfig == null ? null : instanceConfig.get(KEY));
     }
 
     /** @throws IllegalArgumentException valeur illisible ou marquage invalide (le message ne recopie aucune valeur) */

@@ -47,15 +47,29 @@ public final class UiAppQueryUseCaseImpl implements UiAppQueryUseCase {
     };
     private long cachedChars;
 
+    /** Durée de validité de l'appartenance aux groupes d'un utilisateur, en nanosecondes (10 s). */
+    static final long MEMBERSHIP_TTL_NANOS = 10_000_000_000L;
+
+    /** Utilisateurs dont l'appartenance est gardée : au-delà, la table est vidée. */
+    static final int MAX_MEMBERSHIPS = 1000;
+
+    private final java.util.concurrent.ConcurrentHashMap<String, MemberOf> memberships = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.function.LongSupplier ticker;
     private final long maxCachedChars;
     private final long waitMillis;
 
     public UiAppQueryUseCaseImpl(String tenantId, UiAppRepository repository, UiAppAccessRepository access, UserGroupsUseCase groups) {
-        this(tenantId, repository, access, groups, MAX_CACHED_CHARS, WAIT_MILLIS);
+        this(tenantId, repository, access, groups, MAX_CACHED_CHARS, WAIT_MILLIS, System::nanoTime);
     }
 
     UiAppQueryUseCaseImpl(String tenantId, UiAppRepository repository, UiAppAccessRepository access, UserGroupsUseCase groups, long maxCachedChars,
             long waitMillis) {
+        this(tenantId, repository, access, groups, maxCachedChars, waitMillis, System::nanoTime);
+    }
+
+    UiAppQueryUseCaseImpl(String tenantId, UiAppRepository repository, UiAppAccessRepository access, UserGroupsUseCase groups, long maxCachedChars,
+            long waitMillis, java.util.function.LongSupplier ticker) {
+        this.ticker = Objects.requireNonNull(ticker, "ticker");
         this.access = Objects.requireNonNull(access, "access");
         this.groups = Objects.requireNonNull(groups, "groups");
         this.maxCachedChars = maxCachedChars;
@@ -95,6 +109,26 @@ public final class UiAppQueryUseCaseImpl implements UiAppQueryUseCase {
                 : Optional.of(new UiAppFile(path, text, BundleEntry.sha256((snapshot.sha256() + " " + path).getBytes(StandardCharsets.UTF_8))));
     }
 
+    /**
+     * Groupes de l'utilisateur, gardés {@link #MEMBERSHIP_TTL_NANOS} : une page charge plusieurs fichiers, et le calcul (tous les groupes
+     * du tenant) ne doit pas être refait à chaque requête. Un retrait de groupe est donc pris en compte au plus tard après ce délai.
+     */
+    private Set<String> groupsOf(String userId) {
+        long now = ticker.getAsLong();
+        MemberOf known = memberships.get(userId);
+        if (known != null && now - known.at() < MEMBERSHIP_TTL_NANOS) {
+            return known.groups();
+        }
+        Set<String> fresh = Set.copyOf(groups.groupsOf(userId));
+        if (memberships.size() >= MAX_MEMBERSHIPS) {
+            memberships.clear();
+        }
+        memberships.put(userId, new MemberOf(fresh, now));
+        return fresh;
+    }
+
+    private record MemberOf(Set<String> groups, long at) {}
+
     /** Administrateur du tenant, ou membre d'un groupe autorisé pour cette interface (aucun groupe autorisé : refusé). */
     private boolean allowed(String appId, UiAppViewer viewer) {
         if (viewer == null) {
@@ -103,11 +137,17 @@ public final class UiAppQueryUseCaseImpl implements UiAppQueryUseCase {
         if (viewer.admin()) {
             return true;
         }
-        Set<String> authorized = access.groups(tenantId, appId);
-        if (authorized.isEmpty() || viewer.userId() == null) {
+        if (viewer.userId() == null) {
             return false;
         }
-        for (String group : groups.groupsOf(viewer.userId())) {
+        // l'appartenance est toujours calculée, avant de savoir si l'interface existe ou a des groupes : même coût pour « refusé »
+        // et « inconnu » (aucune différence de temps exploitable)
+        Set<String> memberOf = groupsOf(viewer.userId());
+        Set<String> authorized = access.groups(tenantId, appId);
+        if (authorized.isEmpty()) {
+            return false;
+        }
+        for (String group : memberOf) {
             if (authorized.contains(group)) {
                 return true;
             }

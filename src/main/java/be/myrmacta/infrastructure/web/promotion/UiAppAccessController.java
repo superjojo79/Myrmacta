@@ -45,6 +45,9 @@ class UiAppAccessController {
         if (request == null || request.groups() == null) {
             throw new IllegalArgumentException("groups are required");
         }
+        if (request.groups().size() > be.myrmacta.domain.promotion.port.in.UiAppAccessUseCase.MAX_GROUPS) {
+            throw new IllegalArgumentException("too many groups");
+        }
         String actor = accessContextFactory.user(authentication).userId();
         var updated = useCase.setGroups(id, new HashSet<>(request.groups()));
         SecurityAuditLog.uiAppAccess(actor, updated.appId(), updated.groups().size());

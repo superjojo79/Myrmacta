@@ -321,4 +321,45 @@ class UiAppQueryUseCaseImplTest {
         assertThat(useCase.exists("ghost", new UiAppViewer("u1", false))).isFalse();
         assertThat(useCase.file("ghost", "app.yaml", new UiAppViewer("u1", false))).isEmpty();
     }
+
+    @Test
+    void membershipIsComputedForEveryNonAdminCallWhateverTheInterface() {
+        when(groups.groupsOf("u1")).thenReturn(Set.of("RH"));
+        when(access.groups("t1", "ghost")).thenReturn(Set.of());
+        var viewer = new UiAppViewer("u1", false);
+        assertThat(useCase.exists("ghost", viewer)).isFalse();
+        verify(groups).groupsOf("u1");   // même coût qu'une interface qui existe : pas de différence de temps exploitable
+    }
+
+    @Test
+    void membershipIsKeptForTenSecondsThenRecomputed() {
+        long[] now = {0};
+        var timed = new UiAppQueryUseCaseImpl("t1", repository, access, groups, UiAppQueryUseCaseImpl.MAX_CACHED_CHARS, 150, () -> now[0]);
+        when(access.groups("t1", "demo")).thenReturn(Set.of("RH"));
+        when(repository.exists("t1", "demo")).thenReturn(true);
+        when(groups.groupsOf("u1")).thenReturn(Set.of("RH"));
+        var viewer = new UiAppViewer("u1", false);
+        assertThat(timed.exists("demo", viewer)).isTrue();
+        when(groups.groupsOf("u1")).thenReturn(Set.of());
+        now[0] = UiAppQueryUseCaseImpl.MEMBERSHIP_TTL_NANOS - 1;
+        assertThat(timed.exists("demo", viewer)).isTrue();          // encore l'ancienne appartenance
+        verify(groups, times(1)).groupsOf("u1");
+        now[0] = UiAppQueryUseCaseImpl.MEMBERSHIP_TTL_NANOS;
+        assertThat(timed.exists("demo", viewer)).isFalse();         // recalculée : le groupe est perdu
+        verify(groups, times(2)).groupsOf("u1");
+    }
+
+    @Test
+    void theMembershipTableIsBounded() {
+        long[] now = {0};
+        var timed = new UiAppQueryUseCaseImpl("t1", repository, access, groups, UiAppQueryUseCaseImpl.MAX_CACHED_CHARS, 150, () -> now[0]);
+        when(access.groups("t1", "demo")).thenReturn(Set.of("RH"));
+        for (int i = 0; i < UiAppQueryUseCaseImpl.MAX_MEMBERSHIPS + 1; i++) {
+            when(groups.groupsOf("u" + i)).thenReturn(Set.of());
+            timed.exists("demo", new UiAppViewer("u" + i, false));
+        }
+        // la table a été vidée à la 1001e : u0 est recalculé
+        timed.exists("demo", new UiAppViewer("u0", false));
+        verify(groups, times(2)).groupsOf("u0");
+    }
 }

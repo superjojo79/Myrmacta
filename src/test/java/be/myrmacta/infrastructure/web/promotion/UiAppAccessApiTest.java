@@ -103,6 +103,23 @@ class UiAppAccessApiTest {
     }
 
     @Test
+    void duplicatesOrTooManyGroupsAreRefusedBeforeAnyLookup() throws Exception {
+        install("demo");
+        userGroups.create("ACCESS_RH", "RH", null);
+        StringBuilder many = new StringBuilder("{\"groups\":[");
+        for (int i = 0; i < 51; i++) {
+            many.append(i == 0 ? "" : ",").append("\"ACCESS_RH\"");   // 51 doublons : refusés sur la taille de la liste reçue
+        }
+        many.append("]}");
+        mockMvc.perform(put("/api/ui-apps/demo/access").with(admin()).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(many.toString()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/ui-apps/demo/access").with(admin()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"groups\":[\"ACCESS_RH\",\"ACCESS_RH\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.groups.length()").value(1));
+    }
+
+    @Test
     void onlyTheTenantAdministratorWithCsrfCanChangeOrListTheAccess() throws Exception {
         install("demo");
         userGroups.create("ACCESS_RH", "RH", null);

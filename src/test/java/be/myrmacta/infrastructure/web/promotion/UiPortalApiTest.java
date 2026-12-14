@@ -301,17 +301,17 @@ class UiPortalApiTest {
         install("demo");
         group("PORTAL_RH", "idp-rh");
         group("PORTAL_IT", "idp-it");
-        knownUser("u-rh", "idp-rh");
-        knownUser("u-it", "idp-it");
+        knownUser("u-rh-1", "idp-rh");
+        knownUser("u-it-1", "idp-it");
         accessUseCase.setGroups("demo", java.util.Set.of("PORTAL_RH"));
 
-        assertThat(mockMvc.perform(get("/app/demo/").with(member("u-rh"))).andReturn().getResponse().getStatus()).isEqualTo(200);
-        assertThat(mockMvc.perform(get("/app/demo/_ui/app.yaml").with(member("u-rh"))).andReturn().getResponse().getStatus()).isEqualTo(200);
+        assertThat(mockMvc.perform(get("/app/demo/").with(member("u-rh-1"))).andReturn().getResponse().getStatus()).isEqualTo(200);
+        assertThat(mockMvc.perform(get("/app/demo/_ui/app.yaml").with(member("u-rh-1"))).andReturn().getResponse().getStatus()).isEqualTo(200);
 
         // refusé = exactement ce que reçoit un identifiant inconnu (statut, corps, en-têtes)
         for (String path : new String[] {"/app/demo/", "/app/demo/screens/x", "/app/demo/_ui/app.yaml"}) {
-            MockHttpServletResponse refused = mockMvc.perform(get(path).with(member("u-it"))).andReturn().getResponse();
-            MockHttpServletResponse unknown = mockMvc.perform(get(path.replace("/app/demo", "/app/nope")).with(member("u-it"))).andReturn().getResponse();
+            MockHttpServletResponse refused = mockMvc.perform(get(path).with(member("u-it-1"))).andReturn().getResponse();
+            MockHttpServletResponse unknown = mockMvc.perform(get(path.replace("/app/demo", "/app/nope")).with(member("u-it-1"))).andReturn().getResponse();
             assertThat(refused.getStatus()).as(path).isEqualTo(404);
             assertThat(refused.getContentAsString()).as(path).isEmpty();
             assertThat(refused.getStatus()).isEqualTo(unknown.getStatus());
@@ -325,8 +325,8 @@ class UiPortalApiTest {
     void anInterfaceWithoutGroupsIsClosedToMembersAndOpenToTheTenantAdministrator() throws Exception {
         install("demo");
         group("PORTAL_RH", "idp-rh");
-        knownUser("u-rh", "idp-rh");
-        assertThat(mockMvc.perform(get("/app/demo/").with(member("u-rh"))).andReturn().getResponse().getStatus()).isEqualTo(404);
+        knownUser("u-rh-2", "idp-rh");
+        assertThat(mockMvc.perform(get("/app/demo/").with(member("u-rh-2"))).andReturn().getResponse().getStatus()).isEqualTo(404);
         assertThat(mockMvc.perform(get("/app/demo/").with(user())).andReturn().getResponse().getStatus()).isEqualTo(200);
         assertThat(mockMvc.perform(get("/app/demo/_ui/app.yaml").with(user())).andReturn().getResponse().getStatus()).isEqualTo(200);
     }
@@ -335,10 +335,10 @@ class UiPortalApiTest {
     void replacingTheFilesOfAnInterfaceKeepsItsAuthorizedGroups() throws Exception {
         install("demo");
         group("PORTAL_RH", "idp-rh");
-        knownUser("u-rh", "idp-rh");
+        knownUser("u-rh-3", "idp-rh");
         accessUseCase.setGroups("demo", java.util.Set.of("PORTAL_RH"));
         installFiles("demo", Map.of("app.yaml", "id: demo\nv: 2\n"));
-        assertThat(mockMvc.perform(get("/app/demo/_ui/app.yaml").with(member("u-rh"))).andReturn().getResponse().getContentAsString())
+        assertThat(mockMvc.perform(get("/app/demo/_ui/app.yaml").with(member("u-rh-3"))).andReturn().getResponse().getContentAsString())
                 .contains("v: 2");
     }
 
@@ -346,9 +346,26 @@ class UiPortalApiTest {
     void aMemberWhoLeftTheGroupLosesTheAccess() throws Exception {
         install("demo");
         group("PORTAL_RH", "idp-rh");
-        knownUser("u-rh", "idp-rh");
+        knownUser("u-rh-4", "idp-rh");
         accessUseCase.setGroups("demo", java.util.Set.of("PORTAL_RH"));
-        knownUser("u-rh");   // le jeton ne porte plus le groupe
-        assertThat(mockMvc.perform(get("/app/demo/").with(member("u-rh"))).andReturn().getResponse().getStatus()).isEqualTo(404);
+        knownUser("u-rh-4");   // le jeton ne porte plus le groupe
+        assertThat(mockMvc.perform(get("/app/demo/").with(member("u-rh-4"))).andReturn().getResponse().getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    void headAndConditionalRequestsOfARefusedUserAreTheUnknownInterface404() throws Exception {
+        install("demo");
+        group("PORTAL_RH", "idp-rh");
+        knownUser("u-it-5", "idp-it");
+        accessUseCase.setGroups("demo", java.util.Set.of("PORTAL_RH"));
+        String etag = mockMvc.perform(get("/app/demo/_ui/app.yaml").with(user())).andReturn().getResponse().getHeader("ETag");
+        for (String path : new String[] {"/app/demo/", "/app/demo/_ui/app.yaml"}) {
+            var refused = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head(path).with(member("u-it-5")))
+                    .andReturn().getResponse();
+            assertThat(refused.getStatus()).as(path).isEqualTo(404);
+        }
+        var conditional = mockMvc.perform(get("/app/demo/_ui/app.yaml").header("If-None-Match", etag).with(member("u-it-5"))).andReturn().getResponse();
+        assertThat(conditional.getStatus()).isEqualTo(404);
+        assertThat(conditional.getHeader("ETag")).isNull();
     }
 }

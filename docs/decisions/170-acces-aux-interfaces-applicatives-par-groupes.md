@@ -18,7 +18,8 @@ l'état intermédiaire (« tout connecté voit tout »).
   (corps `{"groups": [...]}`, remplacement complet). Refus : interface absente (404), groupe inexistant ou code mal formé ou liste
   absente (400), plus de 50 groupes par interface (400). Journal d'audit `ui_app_access` (acteur, interface, nombre de groupes).
 - **Limites connues.** Un groupe retiré à un utilisateur côté IdP est pris en compte à sa prochaine connexion (§168) ; un groupe supprimé
-  puis recréé sous le même code retrouve l'accès ; le temps de réponse ne distingue pas refusé et inconnu (un seul accès à la table
-  d'accès avant toute lecture).
+  puis recréé sous le même code retrouve l'accès ; l'appartenance aux groupes d'un utilisateur est gardée 10 s (une page charge plusieurs fichiers) : un retrait
+  de groupe peut mettre ce délai à jouer. Pour un non-administrateur, l'appartenance est calculée avant de savoir si l'interface existe : refusé
+  et inconnu coûtent la même chose.
 - **Hors périmètre.** L'écran d'administration (lot suivant, l'API suffit d'ici là) ; l'API de lecture du dossier pour le renderer
   (A3b.2), qui réutilisera cette règle.

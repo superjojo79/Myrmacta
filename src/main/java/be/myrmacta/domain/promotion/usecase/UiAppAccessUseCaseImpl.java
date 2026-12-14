@@ -58,11 +58,11 @@ public final class UiAppAccessUseCaseImpl implements UiAppAccessUseCase {
             }
         }
         Set<String> sorted = new TreeSet<>(groupCodes);
-        access.replace(tenantId, appId, sorted);
         Integer version = apps.versions(tenantId).get(appId);
         if (version == null) {
             throw new UiAppNotFoundException(appId);
         }
+        access.replace(tenantId, appId, sorted);
         return new UiAppAccess(appId, version, Set.copyOf(sorted));
     }
 }

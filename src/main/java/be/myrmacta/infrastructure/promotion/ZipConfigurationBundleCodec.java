@@ -40,11 +40,12 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
     static final String MANIFEST = "manifest.json";
     /** Répertoire de l'interface applicative dans l'archive : l'arborescence y est conservée, fichier par fichier. */
     static final String UI_DIR = "ui/";
-    static final String UI_KEY = "app";
+    /** Clé et chemin des bundles d'avant les interfaces multiples : une seule interface, à plat sous {@code ui/}. */
+    static final String LEGACY_UI_KEY = "app";
     private final JsonArtifactCodec artifactCodec = new JsonArtifactCodec();
     private static final long FIXED_TIME = 946684800000L; // 2000-01-01T00:00:00Z : archive reproductible
     /** Artefacts, plus les fichiers de l'interface (un artefact, mais jusqu'à {@code UiAppFiles.MAX_FILES} entrées d'archive), plus le manifeste. */
-    private static final int MAX_ARCHIVE_ENTRIES = ConfigurationBundle.MAX_ENTRIES + UiAppFiles.MAX_FILES + 1;
+    private static final long MAX_ARCHIVE_ENTRIES = ConfigurationBundle.MAX_ENTRIES + (long) UiAppFiles.MAX_FILES * UiAppFiles.MAX_APPS + 1;
 
     private final ObjectMapper mapper = JsonMapper.builder()
             .enable(tools.jackson.databind.SerializationFeature.INDENT_OUTPUT)
@@ -66,11 +67,11 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
             Map<String, Object> a = new LinkedHashMap<>();
             a.put("type", e.type().name());
             a.put("key", e.key());
-            a.put("path", e.type() == ArtifactType.UI_APP ? UI_DIR : e.type().path(e.key()));
+            a.put("path", e.type() == ArtifactType.UI_APP ? uiDir(e.key()) : e.type().path(e.key()));
             a.put("sha256", e.type() == ArtifactType.UI_APP ? UiAppFiles.fingerprint(uiFiles(e)) : e.sha256());
             if (e.type() == ArtifactType.UI_APP) {
                 a.put("files", uiFiles(e).entrySet().stream()
-                        .map(f -> Map.of("path", UI_DIR + f.getKey(), "sha256", BundleEntry.sha256(utf8(f.getValue()))))
+                        .map(f -> Map.of("path", uiDir(e.key()) + f.getKey(), "sha256", BundleEntry.sha256(utf8(f.getValue()))))
                         .toList());
             }
             artifacts.add(a);
@@ -82,7 +83,7 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
             for (BundleEntry e : entries) {
                 if (e.type() == ArtifactType.UI_APP) {
                     for (Map.Entry<String, String> f : uiFiles(e).entrySet()) {
-                        put(zip, UI_DIR + f.getKey(), utf8(f.getValue()));
+                        put(zip, uiDir(e.key()) + f.getKey(), utf8(f.getValue()));
                     }
                 } else {
                     put(zip, e.type().path(e.key()), e.content());
@@ -95,10 +96,15 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
         }
     }
 
-    /** Les fichiers de l'interface d'une entrée {@code UI_APP} (clé {@code app} seulement). */
+    /** Répertoire d'une interface dans l'archive : {@code ui/<id>/}. */
+    private static String uiDir(String appId) {
+        return UI_DIR + appId + "/";
+    }
+
+    /** Les fichiers de l'interface d'une entrée {@code UI_APP} (clé = identifiant d'interface). */
     private Map<String, String> uiFiles(BundleEntry entry) {
-        if (!UI_KEY.equals(entry.key())) {
-            throw new InvalidBundleException("the interface artifact key must be '" + UI_KEY + "'");
+        if (!UiAppFiles.isValidId(entry.key())) {
+            throw new InvalidBundleException("the interface artifact key must be an interface identifier");
         }
         return artifactCodec.decode(entry.content(), UiAppDoc.class).files();
     }
@@ -135,8 +141,9 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
         long total = 0;
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(archive), StandardCharsets.UTF_8)) {
             ZipEntry entry;
+            long seen = 0;
             while ((entry = zip.getNextEntry()) != null) {
-                if (files.size() >= MAX_ARCHIVE_ENTRIES) {
+                if (++seen > MAX_ARCHIVE_ENTRIES) {
                     throw new InvalidBundleException("the archive holds too many files");
                 }
                 String name = entry.getName();
@@ -181,6 +188,15 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
         }
         List<BundleEntry> entries = new ArrayList<>();
         Set<String> declaredPaths = new HashSet<>();
+        long listedInterfaces = 0;
+        for (JsonNode a : artifacts) {
+            if ("UI_APP".equals(a.path("type").asString(""))) {
+                listedInterfaces++;
+            }
+        }
+        if (listedInterfaces > UiAppFiles.MAX_APPS) {
+            throw new InvalidBundleException("a bundle holds at most " + UiAppFiles.MAX_APPS + " interfaces");
+        }
         for (JsonNode a : artifacts) {
             ArtifactType type;
             try {
@@ -228,7 +244,10 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
 
     /** Rassemble l'arborescence {@code ui/} : chaque fichier est listé, présent et de somme exacte ; le document est recalculé et recomparé. */
     private BundleEntry readUi(JsonNode a, String key, String path, Map<String, byte[]> files, Set<String> declaredPaths) {
-        if (!UI_KEY.equals(key) || !UI_DIR.equals(path)) {
+        // Ancien bundle (une interface à plat sous ui/, clé « app ») : relu, puis rangé sous l'identifiant que déclare son app.yaml.
+        boolean legacy = LEGACY_UI_KEY.equals(key) && UI_DIR.equals(path);
+        String dir = legacy ? UI_DIR : uiDir(key);
+        if (!legacy && (!UiAppFiles.isValidId(key) || !dir.equals(path))) {
             throw new InvalidBundleException("manifest path '" + path + "' does not match " + ArtifactType.UI_APP + " '" + key + "'");
         }
         JsonNode listed = a.path("files");
@@ -241,10 +260,10 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
         Map<String, String> texts = new java.util.TreeMap<>();
         for (JsonNode f : listed) {
             String filePath = f.path("path").asString("");
-            if (!filePath.startsWith(UI_DIR)) {
-                throw new InvalidBundleException("interface file outside " + UI_DIR + ": " + filePath);
+            if (!filePath.startsWith(dir)) {
+                throw new InvalidBundleException("interface file outside " + dir + ": " + filePath);
             }
-            String relative = filePath.substring(UI_DIR.length());
+            String relative = filePath.substring(dir.length());
             UiAppFiles.requireSafePath(relative);
             byte[] content = files.get(filePath);
             if (content == null) {
@@ -262,7 +281,12 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
         if (!UiAppFiles.fingerprint(texts).equals(a.path("sha256").asString(""))) {
             throw new InvalidBundleException("checksum mismatch for the interface: the files were altered");
         }
-        return new BundleEntry(ArtifactType.UI_APP, UI_KEY, artifactCodec.encode(new UiAppDoc(texts)));
+        String appId = key;
+        if (legacy) {
+            appId = UiAppFiles.declaredId(texts).orElseThrow(
+                    () -> new InvalidBundleException("the interface declares no valid id in app.yaml"));
+        }
+        return new BundleEntry(ArtifactType.UI_APP, appId, artifactCodec.encode(new UiAppDoc(texts)));
     }
 
     private static byte[] readBounded(InputStream in, String name) throws IOException {

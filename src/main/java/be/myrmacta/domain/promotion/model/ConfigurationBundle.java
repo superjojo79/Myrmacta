@@ -42,6 +42,9 @@ public record ConfigurationBundle(
         if (entries.size() > MAX_ENTRIES) {
             throw new InvalidBundleException("a bundle holds at most " + MAX_ENTRIES + " artifacts");
         }
+        if (entries.stream().filter(e -> e.type() == ArtifactType.UI_APP).count() > UiAppFiles.MAX_APPS) {
+            throw new InvalidBundleException("a bundle holds at most " + UiAppFiles.MAX_APPS + " interfaces");
+        }
         Set<String> seen = new HashSet<>();
         long total = 0;
         for (BundleEntry entry : entries) {

@@ -145,7 +145,7 @@ class ConfigurationBundleCodecTest {
     private ConfigurationBundle withUi(Map<String, String> files) {
         return new ConfigurationBundle(4, Instant.parse("2026-12-12T10:00:00Z"), "recette", "0.1", List.of(
                 new BundleEntry(ArtifactType.DMN, "grid", "<dmn/>".getBytes(StandardCharsets.UTF_8)),
-                new BundleEntry(ArtifactType.UI_APP, "app", json.encode(new UiAppDoc(files)))));
+                new BundleEntry(ArtifactType.UI_APP, "demo", json.encode(new UiAppDoc(files)))));
     }
 
     private static List<String> names(byte[] archive) throws IOException {
@@ -164,7 +164,7 @@ class ConfigurationBundleCodecTest {
         Map<String, String> files = Map.of("app.yaml", "id: demo\n", "screens/arrivee.yaml", "id: arrivee\n", "i18n/fr.yaml", "k: v\n");
         ConfigurationBundle bundle = withUi(files);
         byte[] archive = zip.write(bundle);
-        assertThat(names(archive)).contains("ui/app.yaml", "ui/screens/arrivee.yaml", "ui/i18n/fr.yaml").doesNotContain("ui/app.json");
+        assertThat(names(archive)).contains("ui/demo/app.yaml", "ui/demo/screens/arrivee.yaml", "ui/demo/i18n/fr.yaml").doesNotContain("ui/demo/app.json");
         assertThat(zip.read(archive)).isEqualTo(bundle);
         assertThat(zip.write(bundle)).isEqualTo(archive);
     }
@@ -179,13 +179,13 @@ class ConfigurationBundleCodecTest {
                 files.put(e.getName(), in.readAllBytes());
             }
         }
-        files.put("ui/app.yaml", "id: other\n".getBytes(StandardCharsets.UTF_8));
+        files.put("ui/demo/app.yaml", "id: other\n".getBytes(StandardCharsets.UTF_8));
         assertThatThrownBy(() -> zip.read(craft(files))).isInstanceOf(InvalidBundleException.class).hasMessageContaining("checksum");
-        files.put("ui/app.yaml", "id: demo\n".getBytes(StandardCharsets.UTF_8));
-        files.put("ui/extra.yaml", "x".getBytes(StandardCharsets.UTF_8));
+        files.put("ui/demo/app.yaml", "id: demo\n".getBytes(StandardCharsets.UTF_8));
+        files.put("ui/demo/extra.yaml", "x".getBytes(StandardCharsets.UTF_8));
         assertThatThrownBy(() -> zip.read(craft(files))).isInstanceOf(InvalidBundleException.class).hasMessageContaining("not declared");
-        files.remove("ui/extra.yaml");
-        files.remove("ui/app.yaml");
+        files.remove("ui/demo/extra.yaml");
+        files.remove("ui/demo/app.yaml");
         assertThatThrownBy(() -> zip.read(craft(files))).isInstanceOf(InvalidBundleException.class).hasMessageContaining("missing");
     }
 
@@ -194,7 +194,7 @@ class ConfigurationBundleCodecTest {
         byte[] archive = zip.write(withUi(Map.of("app.yaml", "id: demo\n")));
         String manifest = new String(unzip(archive).get("manifest.json"), StandardCharsets.UTF_8);
         Map<String, byte[]> files = unzip(archive);
-        files.put("manifest.json", manifest.replace("\"ui/app.yaml\"", "\"ui/../evil.yaml\"").getBytes(StandardCharsets.UTF_8));
+        files.put("manifest.json", manifest.replace("\"ui/demo/app.yaml\"", "\"ui/demo/../evil.yaml\"").getBytes(StandardCharsets.UTF_8));
         assertThatThrownBy(() -> zip.read(craft(files))).isInstanceOf(InvalidBundleException.class);
     }
 
@@ -212,7 +212,7 @@ class ConfigurationBundleCodecTest {
     @Test
     void aFormat3BundleCannotCarryTheUiAndFormat4IsReadable() {
         assertThatThrownBy(() -> new ConfigurationBundle(3, Instant.EPOCH, "x", "", List.of(
-                new BundleEntry(ArtifactType.UI_APP, "app", json.encode(new UiAppDoc(Map.of("app.yaml", "x")))))))
+                new BundleEntry(ArtifactType.UI_APP, "demo", json.encode(new UiAppDoc(Map.of("app.yaml", "x")))))))
                 .isInstanceOf(InvalidBundleException.class).hasMessageContaining("cannot contain");
         assertThat(ConfigurationBundle.MAX_FORMAT_VERSION).isEqualTo(4);
         assertThat(ConfigurationBundle.FORMAT_VERSION).isEqualTo(3);
@@ -228,7 +228,7 @@ class ConfigurationBundleCodecTest {
         for (int i = 0; i < 10; i++) {
             entries.add(new BundleEntry(ArtifactType.DMN, "grid" + i, "<dmn/>".getBytes(StandardCharsets.UTF_8)));
         }
-        entries.add(new BundleEntry(ArtifactType.UI_APP, "app", json.encode(new UiAppDoc(files))));
+        entries.add(new BundleEntry(ArtifactType.UI_APP, "demo", json.encode(new UiAppDoc(files))));
         ConfigurationBundle bundle = new ConfigurationBundle(4, Instant.parse("2026-12-12T10:00:00Z"), "x", "", entries);
         assertThat(zip.read(zip.write(bundle))).isEqualTo(bundle);
     }
@@ -246,10 +246,113 @@ class ConfigurationBundleCodecTest {
         byte[] archive = craft(Map.of("manifest.json", manifest("4", "[" + artifact + "]").getBytes(StandardCharsets.UTF_8),
                 "ui/app.yaml", app, "ui/screens/a.yaml", screen));
         ConfigurationBundle read = zip.read(archive);
-        assertThat(json.decode(read.find(ArtifactType.UI_APP, "app").orElseThrow().content(), UiAppDoc.class).files())
+        assertThat(read.find(ArtifactType.UI_APP, "app")).isEmpty(); // ancienne clé : rangée sous l'identifiant de app.yaml
+        assertThat(json.decode(read.find(ArtifactType.UI_APP, "demo").orElseThrow().content(), UiAppDoc.class).files())
                 .containsEntry("app.yaml", "id: demo\n").containsEntry("screens/a.yaml", "id: a\n");
         String wrong = artifact.replace(fingerprint, "0".repeat(64));
         assertThatThrownBy(() -> zip.read(craft(Map.of("manifest.json", manifest("4", "[" + wrong + "]").getBytes(StandardCharsets.UTF_8),
                 "ui/app.yaml", app, "ui/screens/a.yaml", screen)))).isInstanceOf(InvalidBundleException.class).hasMessageContaining("checksum");
+    }
+
+    private static BundleEntry ui(JsonArtifactCodec json, String id) {
+        return new BundleEntry(ArtifactType.UI_APP, id, json.encode(new UiAppDoc(Map.of("app.yaml", "id: " + id + "\n", "s/a.yaml", "x: 1\n"))));
+    }
+
+    @Test
+    void severalInterfacesTravelEachUnderItsOwnFolder() throws Exception {
+        ConfigurationBundle bundle = new ConfigurationBundle(4, Instant.parse("2026-12-14T10:00:00Z"), "x", "", List.of(
+                ui(json, "alpha"), ui(json, "beta")));
+        byte[] archive = zip.write(bundle);
+        assertThat(names(archive)).contains("ui/alpha/app.yaml", "ui/alpha/s/a.yaml", "ui/beta/app.yaml").doesNotContain("ui/app.yaml");
+        assertThat(zip.read(archive)).isEqualTo(bundle);
+    }
+
+    @Test
+    void anInterfaceNamedAppUsesItsOwnFolderAndIsNotTheLegacyLayout() {
+        ConfigurationBundle bundle = new ConfigurationBundle(4, Instant.parse("2026-12-14T10:00:00Z"), "x", "", List.of(ui(json, "app")));
+        assertThat(zip.read(zip.write(bundle))).isEqualTo(bundle);
+    }
+
+    @Test
+    void anOldArchiveWithoutADeclaredIdIsRefused() throws Exception {
+        byte[] app = "label: x\n".getBytes(StandardCharsets.UTF_8);
+        String artifact = "{\"type\":\"UI_APP\",\"key\":\"app\",\"path\":\"ui/\",\"sha256\":\""
+                + BundleEntry.sha256(("app.yaml " + BundleEntry.sha256(app) + "\n").getBytes(StandardCharsets.UTF_8)) + "\",\"files\":["
+                + "{\"path\":\"ui/app.yaml\",\"sha256\":\"" + BundleEntry.sha256(app) + "\"}]}";
+        byte[] archive = craft(Map.of("manifest.json", manifest("4", "[" + artifact + "]").getBytes(StandardCharsets.UTF_8), "ui/app.yaml", app));
+        assertThatThrownBy(() -> zip.read(archive)).isInstanceOf(InvalidBundleException.class).hasMessageContaining("declares no valid id");
+    }
+
+    @Test
+    void aFolderThatIsNotTheKeyOrAFileOutsideItIsRefused() throws Exception {
+        byte[] app = "id: alpha\n".getBytes(StandardCharsets.UTF_8);
+        String sha = BundleEntry.sha256(app);
+        String fingerprint = BundleEntry.sha256(("app.yaml " + sha + "\n").getBytes(StandardCharsets.UTF_8));
+        String wrongPath = "{\"type\":\"UI_APP\",\"key\":\"alpha\",\"path\":\"ui/beta/\",\"sha256\":\"" + fingerprint
+                + "\",\"files\":[{\"path\":\"ui/beta/app.yaml\",\"sha256\":\"" + sha + "\"}]}";
+        assertThatThrownBy(() -> zip.read(craft(Map.of("manifest.json", manifest("4", "[" + wrongPath + "]").getBytes(StandardCharsets.UTF_8),
+                "ui/beta/app.yaml", app)))).isInstanceOf(InvalidBundleException.class).hasMessageContaining("does not match");
+        String outside = "{\"type\":\"UI_APP\",\"key\":\"alpha\",\"path\":\"ui/alpha/\",\"sha256\":\"" + fingerprint
+                + "\",\"files\":[{\"path\":\"ui/beta/app.yaml\",\"sha256\":\"" + sha + "\"}]}";
+        assertThatThrownBy(() -> zip.read(craft(Map.of("manifest.json", manifest("4", "[" + outside + "]").getBytes(StandardCharsets.UTF_8),
+                "ui/beta/app.yaml", app)))).isInstanceOf(InvalidBundleException.class).hasMessageContaining("outside ui/alpha/");
+    }
+
+    @Test
+    void aBundleHoldsAtMostTwentyInterfaces() {
+        List<BundleEntry> entries = new java.util.ArrayList<>();
+        for (int i = 0; i < be.myrmacta.domain.promotion.model.UiAppFiles.MAX_APPS; i++) {
+            entries.add(ui(json, "app-" + (char) ('a' + i)));
+        }
+        assertThat(new ConfigurationBundle(4, Instant.EPOCH, "x", "", entries).entries()).hasSize(20);
+        entries.add(ui(json, "app-z"));
+        assertThatThrownBy(() -> new ConfigurationBundle(4, Instant.EPOCH, "x", "", entries))
+                .isInstanceOf(InvalidBundleException.class).hasMessageContaining("at most 20 interfaces");
+    }
+
+    @Test
+    void theTwentyFirstInterfaceOfAManifestIsRefusedBeforeItsFilesAreRead() throws Exception {
+        StringBuilder list = new StringBuilder("[");
+        for (int i = 0; i < 21; i++) {
+            list.append(i == 0 ? "" : ",").append("{\"type\":\"UI_APP\",\"key\":\"a").append(i)
+                    .append("\",\"path\":\"ui/a").append(i).append("/\",\"sha256\":\"x\",\"files\":[]}");
+        }
+        byte[] archive = craft(Map.of("manifest.json", manifest("4", list + "]").getBytes(StandardCharsets.UTF_8)));
+        assertThatThrownBy(() -> zip.read(archive)).isInstanceOf(InvalidBundleException.class).hasMessageContaining("at most 20 interfaces");
+    }
+
+    @Test
+    void exactlyTwentyInterfacesInAManifestPassTheCountAndFailLaterOnTheirFiles() throws Exception {
+        StringBuilder list = new StringBuilder("[");
+        for (int i = 0; i < 20; i++) {
+            list.append(i == 0 ? "" : ",").append("{\"type\":\"UI_APP\",\"key\":\"a").append(i)
+                    .append("\",\"path\":\"ui/a").append(i).append("/\",\"sha256\":\"x\",\"files\":[]}");
+        }
+        byte[] archive = craft(Map.of("manifest.json", manifest("4", list + "]").getBytes(StandardCharsets.UTF_8)));
+        assertThatThrownBy(() -> zip.read(archive)).isInstanceOf(InvalidBundleException.class).hasMessageContaining("lists no files");
+    }
+
+    @Test
+    void exactlyTheArchiveLimitOfEntriesIsNotYetTooMany() throws Exception {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(out)) {
+            for (int i = 0; i < 42_001; i++) {
+                z.putNextEntry(new ZipEntry("d" + i + "/"));
+                z.closeEntry();
+            }
+        }
+        assertThatThrownBy(() -> zip.read(out.toByteArray())).isInstanceOf(InvalidBundleException.class).hasMessageContaining("no manifest");
+    }
+
+    @Test
+    void emptyDirectoryEntriesCountTowardTheArchiveLimit() throws Exception {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(out)) {
+            for (int i = 0; i < 42_002; i++) {
+                z.putNextEntry(new ZipEntry("d" + i + "/"));
+                z.closeEntry();
+            }
+        }
+        assertThatThrownBy(() -> zip.read(out.toByteArray())).isInstanceOf(InvalidBundleException.class).hasMessageContaining("too many files");
     }
 }

@@ -1,0 +1,27 @@
+databaseChangeLog:
+  - changeSet:
+      id: 060-ui-app-multiple
+      author: myrmacta
+      comment: >-
+        Plusieurs interfaces applicatives par tenant : clé (tenant_id, app_id). L'identifiant des lignes existantes est celui que
+        déclare leur app.yaml (ligne « id: » de premier niveau), à défaut « app ».
+      changes:
+        - addColumn:
+            tableName: ui_app
+            columns:
+              - column: {name: app_id, type: varchar(64)}
+        - sql:
+            sql: >-
+              update ui_app set app_id = coalesce(
+              substring((files::json ->> 'app.yaml') from '(?n)^id:[ \t]+["'']?([a-z][a-z0-9-]{0,63})["'']?[ \t]*(#[^\n]*)?\r?$'), 'app')
+        - addNotNullConstraint:
+            tableName: ui_app
+            columnName: app_id
+            columnDataType: varchar(64)
+        - dropPrimaryKey:
+            tableName: ui_app
+            constraintName: pk_ui_app
+        - addPrimaryKey:
+            tableName: ui_app
+            columnNames: tenant_id, app_id
+            constraintName: pk_ui_app

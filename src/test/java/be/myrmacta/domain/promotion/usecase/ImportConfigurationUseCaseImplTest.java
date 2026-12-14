@@ -550,7 +550,9 @@ class ImportConfigurationUseCaseImplTest {
     /** L'interface applicative a son propre test ({@code UiAppArtifactsTest}) : ici aucune interface, aucun validateur. */
     private static be.myrmacta.domain.promotion.artifact.UiAppArtifacts emptyUi() {
         var repository = mock(be.myrmacta.domain.promotion.port.out.UiAppRepository.class);
-        org.mockito.Mockito.when(repository.find(org.mockito.ArgumentMatchers.anyString())).thenReturn(java.util.Optional.empty());
+        org.mockito.Mockito.when(repository.find(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(java.util.Optional.empty());
+        org.mockito.Mockito.when(repository.usageExcluding(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyCollection()))
+                .thenReturn(new be.myrmacta.domain.promotion.port.out.UiAppRepository.Usage(0, 0));
         return new be.myrmacta.domain.promotion.artifact.UiAppArtifacts("t1", new be.myrmacta.infrastructure.promotion.JsonArtifactCodec(),
                 repository, f -> be.myrmacta.domain.promotion.port.out.UiValidator.Result.unavailable(), java.time.Instant::now);
     }

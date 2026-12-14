@@ -98,7 +98,8 @@ public class ConnectorContractTool {
                     + "object {schemas?: {Name: JSON Schema}, operations: [{operationId, method, pathTemplate, summary?, "
                     + "pathParams?, query?, headers?, requestBody?: {contentType, schema, required?}, responses?: {status: "
                     + "{contentType, schema}}}]}. Schemas use a restricted JSON Schema subset; $ref only as "
-                    + "#/schemas/Name. Previous revisions stay readable. dryRun=true validates without storing.")
+                    + "#/schemas/Name. Previous revisions stay readable. dryRun=true validates without storing and lists exposedReadsRedefined: the operations exposed to the "
+                    + "application interface that this contract would redefine.")
     public Map<String, Object> defineConnectorContract(
             @McpToolParam(required = true, description = "Connector instance id (UUID)") String instanceId,
             @McpToolParam(required = true, description = "The contract: {schemas?, operations}") Map<String, Object> contract,
@@ -108,7 +109,8 @@ public class ConnectorContractTool {
         ContractDraft draft = read(contract);
         if (Boolean.TRUE.equals(dryRun)) {
             contracts.validate(id, tenantProperties.id(), draft, actor);
-            return Map.of("dryRun", true, "valid", true, "operations", draft.operations().size());
+            return Map.of("dryRun", true, "valid", true, "operations", draft.operations().size(),
+                    "exposedReadsRedefined", contracts.exposedReadsRedefinedBy(id, tenantProperties.id(), draft, actor));
         }
         ConnectorContract stored = contracts.replace(id, tenantProperties.id(), draft, actor);
         Map<String, Object> view = summary(stored);

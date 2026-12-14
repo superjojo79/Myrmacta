@@ -5,6 +5,8 @@ import be.myrmacta.domain.connector.contract.ConnectorContractNotFoundException;
 import be.myrmacta.domain.connector.contract.ContractDigest;
 import be.myrmacta.domain.connector.contract.ContractDraft;
 import be.myrmacta.domain.connector.contract.ContractRules;
+import be.myrmacta.domain.connector.contract.ExposedReadChanges;
+import be.myrmacta.domain.connector.contract.UiReads;
 import be.myrmacta.domain.connector.model.ConnectorInstanceData;
 import be.myrmacta.domain.connector.model.ConnectorInstanceNotFoundException;
 import be.myrmacta.domain.connector.model.ConnectorValidationException;
@@ -12,6 +14,8 @@ import be.myrmacta.domain.connector.port.in.ManageConnectorContractUseCase;
 import be.myrmacta.domain.connector.port.out.ConnectorContractRepository;
 import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
 import be.myrmacta.domain.connector.port.out.JsonSchemaChecker;
+import be.myrmacta.domain.connector.port.out.UiReadsAudit;
+import be.myrmacta.domain.connector.port.out.UiReadsReader;
 import be.myrmacta.domain.dossier.TenantAdminGuard;
 import be.myrmacta.domain.dossier.model.AccessContext;
 import java.time.Clock;
@@ -34,27 +38,57 @@ public final class ManageConnectorContractUseCaseImpl implements ManageConnector
     private final JsonSchemaChecker schemaChecker;
     private final TenantAdminGuard guard;
     private final Clock clock;
+    private final UiReadsReader uiReads;
+    private final UiReadsAudit audit;
 
     public ManageConnectorContractUseCaseImpl(
             ConnectorInstanceRepository instances,
             ConnectorContractRepository contracts,
             JsonSchemaChecker schemaChecker,
             TenantAdminGuard guard,
-            Clock clock) {
+            Clock clock,
+            UiReadsReader uiReads,
+            UiReadsAudit audit) {
         this.instances = Objects.requireNonNull(instances, "instances");
         this.contracts = Objects.requireNonNull(contracts, "contracts");
         this.schemaChecker = Objects.requireNonNull(schemaChecker, "schemaChecker");
         this.guard = Objects.requireNonNull(guard, "guard");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.uiReads = Objects.requireNonNull(uiReads, "uiReads");
+        this.audit = Objects.requireNonNull(audit, "audit");
     }
 
     @Override
     public ConnectorContract replace(UUID instanceId, String tenantId, ContractDraft draft, AccessContext.User actor) {
         guard.requireTenantAdminOrApiService(actor);
-        instance(instanceId, tenantId);
+        ConnectorInstanceData instance = instance(instanceId, tenantId);
         check(draft);
-        return contracts.appendRevision(
+        List<String> redefined = redefined(instance, tenantId, draft);
+        ConnectorContract stored = contracts.appendRevision(
                 tenantId, instanceId, draft, ContractDigest.of(draft), clock.instant(), actor.userId());
+        redefined.forEach(operationId -> audit.exposedReadRedefined(instanceId, operationId, actor.userId()));
+        return stored;
+    }
+
+    @Override
+    public List<String> exposedReadsRedefinedBy(UUID instanceId, String tenantId, ContractDraft draft, AccessContext.User actor) {
+        guard.requireTenantAdminOrApiService(actor);
+        ConnectorInstanceData instance = instance(instanceId, tenantId);
+        Objects.requireNonNull(draft, "draft");
+        return redefined(instance, tenantId, draft);
+    }
+
+    private List<String> redefined(ConnectorInstanceData instance, String tenantId, ContractDraft draft) {
+        UiReads reads;
+        try {
+            reads = uiReads.of(instance.config());
+        } catch (IllegalArgumentException e) {
+            return List.of(); // un marquage invalide n'expose rien (le cas d'usage de lecture le refuse)
+        }
+        if (reads.isEmpty()) {
+            return List.of();
+        }
+        return ExposedReadChanges.of(reads, contracts.findActive(tenantId, instance.id()).map(ConnectorContract::content).orElse(null), draft);
     }
 
     @Override

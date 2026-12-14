@@ -20,6 +20,12 @@ public interface ManageConnectorContractUseCase {
     /** Révisions de la plus récente à la plus ancienne. */
     List<ConnectorContract> history(UUID instanceId, String tenantId, AccessContext.User actor);
 
+    /**
+     * Opérations exposées à l'interface applicative ({@code uiReads} de l'instance) que ce contrat redéfinirait par rapport au
+     * contrat actif : à relire avant de l'activer. Vide s'il n'y a pas de contrat actif ou si rien n'est exposé.
+     */
+    List<String> exposedReadsRedefinedBy(UUID instanceId, String tenantId, ContractDraft draft, AccessContext.User actor);
+
     /** Valide sans enregistrer. */
     void validate(UUID instanceId, String tenantId, ContractDraft draft, AccessContext.User actor);
 }

@@ -83,7 +83,10 @@ public class ConnectorContractController {
         var actor = accessContextFactory.user(authentication);
         if (dryRun) {
             useCase.validate(id, tenantProperties.id(), draft, actor);
-            return Map.of("valid", true, "operations", draft.operations().size());
+            return Map.of(
+                    "valid", true,
+                    "operations", draft.operations().size(),
+                    "exposedReadsRedefined", useCase.exposedReadsRedefinedBy(id, tenantProperties.id(), draft, actor));
         }
         return ContractResponse.from(useCase.replace(id, tenantProperties.id(), draft, actor));
     }

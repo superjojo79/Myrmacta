@@ -86,9 +86,11 @@ public class ConnectorConfig {
             ConnectorInstanceRepository instances,
             ConnectorContractRepository contracts,
             JsonSchemaChecker schemaChecker,
-            TenantAdminGuard tenantAdminGuard) {
+            TenantAdminGuard tenantAdminGuard,
+            be.myrmacta.domain.connector.port.out.UiReadsReader uiReadsReader,
+            be.myrmacta.domain.connector.port.out.UiReadsAudit uiReadsAudit) {
         return new ManageConnectorContractUseCaseImpl(
-                instances, contracts, schemaChecker, tenantAdminGuard, java.time.Clock.systemUTC());
+                instances, contracts, schemaChecker, tenantAdminGuard, java.time.Clock.systemUTC(), uiReadsReader, uiReadsAudit);
     }
 
     @Bean

@@ -228,6 +228,35 @@ class UiReadApiTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void aContractThatRedefinesAnExposedReadIsReportedAtDryRunAndAuditedWhenActivated() throws Exception {
+        String changed = CONTRACT.replace("\"/clients/{id}\"", "\"/clients/{id}/full\"");
+        mockMvc.perform(put("/api/connectors/{id}/contract", instance).param("dryRun", "true")
+                        .with(user("seed-admin", "TENANT_ADMIN")).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(changed))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(true))
+                .andExpect(jsonPath("$.exposedReadsRedefined[0]").value("getClient"));
+        mockMvc.perform(put("/api/connectors/{id}/contract", instance).param("dryRun", "true")
+                        .with(user("seed-admin", "TENANT_ADMIN")).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(CONTRACT))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.exposedReadsRedefined").isEmpty());
+
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger("SECURITY_AUDIT");
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            mockMvc.perform(put("/api/connectors/{id}/contract", instance)
+                            .with(user("seed-admin", "TENANT_ADMIN")).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(changed))
+                    .andExpect(status().isOk());
+            org.assertj.core.api.Assertions.assertThat(appender.list.stream().map(e -> e.getFormattedMessage()))
+                    .anyMatch(m -> m.contains("event=ui_read_redefined") && m.contains("instanceId=" + instance)
+                            && m.contains("operationId=getClient") && m.contains("actor=seed-admin"));
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder read(
             String instanceId, String operationId, String userId, String body) {
         return post("/api/connectors/{i}/reads/{o}", instanceId, operationId)

@@ -42,12 +42,15 @@ class UiAppQueryUseCaseImplTest {
     }
 
     @Test
-    void aFileIsReturnedWithTheHashOfItsText() {
+    void aFileIsReturnedWithAnEtagThatChangesWithTheInterfaceAndThePath() {
         installed("demo", "s1", Map.of("app.yaml", "id: demo\n", "screens/a.yaml", "x: 1\n"));
         var file = useCase.file("demo", "screens/a.yaml").orElseThrow();
         assertThat(file.path()).isEqualTo("screens/a.yaml");
         assertThat(file.text()).isEqualTo("x: 1\n");
-        assertThat(file.sha256()).isEqualTo(BundleEntry.sha256("x: 1\n".getBytes(StandardCharsets.UTF_8)));
+        assertThat(file.etag()).isEqualTo(BundleEntry.sha256("s1 screens/a.yaml".getBytes(StandardCharsets.UTF_8)));
+        assertThat(useCase.file("demo", "app.yaml").orElseThrow().etag()).isNotEqualTo(file.etag());
+        installed("demo", "s2", Map.of("app.yaml", "id: demo\n", "screens/a.yaml", "x: 1\n"));
+        assertThat(useCase.file("demo", "screens/a.yaml").orElseThrow().etag()).isNotEqualTo(file.etag());
     }
 
     @Test
@@ -94,5 +97,66 @@ class UiAppQueryUseCaseImplTest {
         verify(repository, times(2)).find("t1", "app0");
         useCase.file("app" + UiAppQueryUseCaseImpl.CACHED_APPS, "app.yaml"); // la plus récente est restée
         verify(repository, times(1)).find("t1", "app" + UiAppQueryUseCaseImpl.CACHED_APPS);
+    }
+
+    /** Des requêtes simultanées sur une interface absente du cache ne la chargent qu'une fois. */
+    @Test
+    void concurrentRequestsLoadTheInterfaceOnlyOnce() throws Exception {
+        when(repository.fingerprint("t1", "demo")).thenReturn(Optional.of("s1"));
+        java.util.concurrent.CountDownLatch inside = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        when(repository.find("t1", "demo")).thenAnswer(call -> {
+            inside.countDown();
+            release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            return Optional.of(new UiAppSnapshot("demo", Map.of("app.yaml", "x\n"), "s1", 1));
+        });
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            java.util.List<java.util.concurrent.Future<Boolean>> calls = new java.util.ArrayList<>();
+            calls.add(pool.submit(() -> useCase.file("demo", "app.yaml").isPresent()));
+            assertThat(inside.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            for (int i = 0; i < 7; i++) {
+                calls.add(pool.submit(() -> useCase.file("demo", "app.yaml").isPresent()));
+            }
+            Thread.sleep(200);
+            release.countDown();
+            for (var call : calls) {
+                assertThat(call.get(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        verify(repository, times(1)).find("t1", "demo");
+    }
+
+    /** Pas plus de deux interfaces ne se chargent en même temps, quelles qu'elles soient. */
+    @Test
+    void atMostTwoInterfacesLoadAtTheSameTime() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger running = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger peak = new java.util.concurrent.atomic.AtomicInteger();
+        for (int i = 0; i < 6; i++) {
+            String id = "app" + i;
+            when(repository.fingerprint("t1", id)).thenReturn(Optional.of("s"));
+            when(repository.find("t1", id)).thenAnswer(call -> {
+                peak.accumulateAndGet(running.incrementAndGet(), Math::max);
+                Thread.sleep(100);
+                running.decrementAndGet();
+                return Optional.of(new UiAppSnapshot(id, Map.of("app.yaml", "x\n"), "s", 1));
+            });
+        }
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(6);
+        try {
+            java.util.List<java.util.concurrent.Future<?>> calls = new java.util.ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                String id = "app" + i;
+                calls.add(pool.submit(() -> useCase.file(id, "app.yaml")));
+            }
+            for (var call : calls) {
+                call.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(peak.get()).isEqualTo(UiAppQueryUseCaseImpl.MAX_LOADS);
     }
 }

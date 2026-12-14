@@ -186,6 +186,14 @@ class UiPortalApiTest {
                 .header("If-None-Match", response.getHeader("ETag"))).andReturn().getResponse();
         assertThat(again.getStatus()).isEqualTo(304);
         assertThat(again.getContentAsString()).isEmpty();
+        assertThat(again.getHeader("ETag")).isEqualTo(response.getHeader("ETag"));
+        assertThat(again.getHeader("Cache-Control")).contains("private").contains("no-cache");
+        assertThat(again.getHeader("Cross-Origin-Resource-Policy")).isEqualTo("same-origin");
+        assertThat(again.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+        MockHttpServletResponse stale = mockMvc.perform(get("/app/demo/_ui/screens/a.yaml").with(user())
+                .header("If-None-Match", "\"stale\"")).andReturn().getResponse();
+        assertThat(stale.getStatus()).isEqualTo(200);
+        assertThat(stale.getContentAsString()).isEqualTo("id: a\n");
     }
 
     @Test
@@ -196,6 +204,12 @@ class UiPortalApiTest {
         assertThat(response.getContentType()).isEqualTo("image/svg+xml");
         assertThat(response.getHeaders("Content-Security-Policy")).containsExactly("sandbox; default-src 'none'; style-src 'none'");
         assertThat(response.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+        // la revalidation garde la CSP du SVG : un navigateur fusionne les en-têtes d'un 304 dans sa copie
+        MockHttpServletResponse again = mockMvc.perform(get("/app/demo/_ui/assets/logo.svg").with(user())
+                .header("If-None-Match", response.getHeader("ETag"))).andReturn().getResponse();
+        assertThat(again.getStatus()).isEqualTo(304);
+        assertThat(again.getHeaders("Content-Security-Policy")).containsExactly("sandbox; default-src 'none'; style-src 'none'");
+        assertThat(again.getHeader("Cache-Control")).contains("private").contains("no-cache");
     }
 
     @Test
@@ -211,7 +225,8 @@ class UiPortalApiTest {
         installFiles("demo", Map.of("app.yaml", "id: demo\n", "evil.html", "<script>alert(1)</script>", "run.js", "alert(1)", "x.png", "png",
                 "noext", "x"));
         for (String path : new String[] {"evil.html", "run.js", "x.png", "noext", "missing.yaml", "../app.yaml", "screens/../app.yaml",
-                "%2e%2e/app.yaml", ".git/config", "app.yaml/", "APP.yaml", "app.yaml%00.svg"}) {
+                "%2e%2e/app.yaml", "%2e%2e%2fapp.yaml", "screens%2f..%2fapp.yaml", "screens%5c..%5capp.yaml", "screens;x/../app.yaml",
+                "%C3%A9.yaml", ".git/config", "app.yaml/", "APP.yaml", "app.yaml%00.svg"}) {
             MockHttpServletResponse response = mockMvc.perform(get("/app/demo/_ui/" + path).with(user())).andReturn().getResponse();
             assertThat(response.getStatus()).as(path).isIn(400, 404);
             assertThat(response.getContentAsString()).as(path).doesNotContain("alert").doesNotContain("id: demo");

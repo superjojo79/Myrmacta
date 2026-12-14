@@ -67,16 +67,18 @@ class UiPortalController {
         if (file.isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore()).build();
         }
-        String etag = "\"" + file.get().sha256() + "\"";
-        if (request.checkNotModified(etag)) {
-            return null;
-        }
-        ResponseEntity.BodyBuilder response = ResponseEntity.ok().contentType(MediaType.parseMediaType(type)).eTag(etag)
+        String etag = "\"" + file.get().etag() + "\"";
+        // mêmes en-têtes sur le 304 que sur le 200 : un navigateur les fusionne dans sa copie (CSP du SVG comprise)
+        boolean notModified = request.checkNotModified(etag);
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(notModified ? HttpStatus.NOT_MODIFIED : HttpStatus.OK).eTag(etag)
                 .cacheControl(CacheControl.noCache().cachePrivate()).header("Cross-Origin-Resource-Policy", "same-origin");
         if (type.startsWith("image/svg")) {
             response.header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'none'");
         }
-        return response.body(file.get().text().getBytes(StandardCharsets.UTF_8));
+        if (notModified) {
+            return response.build();
+        }
+        return response.contentType(MediaType.parseMediaType(type)).body(file.get().text().getBytes(StandardCharsets.UTF_8));
     }
 
     /** Le type d'un fichier servi d'après son extension, ou {@code null} : seul ce que {@code ui/} contient est servi. */

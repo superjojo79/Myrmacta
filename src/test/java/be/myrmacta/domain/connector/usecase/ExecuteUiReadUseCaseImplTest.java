@@ -245,6 +245,16 @@ class ExecuteUiReadUseCaseImplTest {
     }
 
     @Test
+    void aMissingBaseUrlNeverRevealsAnythingToAUserWhoCannotReadAnyway() {
+        Optional<ConnectorInstanceData> found = Optional.of(new ConnectorInstanceData(instanceId, TENANT, "n", "http-rest", true, Map.of()));
+        when(instances.findByIdAndTenantId(instanceId, TENANT)).thenReturn(found);
+        when(groups.groupsOf(USER)).thenReturn(Set.of("OTHERS"));
+        assertThat(refused(Map.of()).reason()).isEqualTo(Reason.FORBIDDEN);
+        when(reader.of(any())).thenReturn(UiReads.none());
+        assertThat(refused(Map.of()).reason()).isEqualTo(Reason.NOT_EXPOSED);
+    }
+
+    @Test
     void anInstanceWithoutBaseUrlIsUnavailable() {
         Optional<ConnectorInstanceData> found = Optional.of(new ConnectorInstanceData(instanceId, TENANT, "n", "http-rest", true, Map.of("baseUrl", " ")));
         when(instances.findByIdAndTenantId(instanceId, TENANT)).thenReturn(found);

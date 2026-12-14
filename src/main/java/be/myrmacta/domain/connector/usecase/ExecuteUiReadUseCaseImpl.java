@@ -71,10 +71,6 @@ public final class ExecuteUiReadUseCaseImpl implements ExecuteUiReadUseCase {
                 .filter(ConnectorInstanceData::enabled)
                 .filter(i -> ManageConnectorContractUseCaseImpl.HTTP_REST_TYPE.equals(i.connectorType()))
                 .orElseThrow(() -> new UiReadException(Reason.NOT_EXPOSED));
-        Object baseUrl = instance.config().get("baseUrl");
-        if (baseUrl == null || baseUrl.toString().isBlank()) {
-            throw new UiReadException(Reason.UNAVAILABLE);
-        }
         UiReads reads;
         try {
             reads = reader.of(instance.config());
@@ -88,6 +84,10 @@ public final class ExecuteUiReadUseCaseImpl implements ExecuteUiReadUseCase {
         Set<String> member = userId == null || userId.isBlank() ? Set.of() : groups.groupsOf(userId);
         if (allowed.stream().noneMatch(member::contains)) {
             throw new UiReadException(Reason.FORBIDDEN);
+        }
+        Object baseUrl = instance.config().get("baseUrl");
+        if (baseUrl == null || baseUrl.toString().isBlank()) {
+            throw new UiReadException(Reason.UNAVAILABLE);
         }
         ConnectorContract contract = contracts.findActive(tenantId, instanceId).orElseThrow(() -> new UiReadException(Reason.NOT_EXPOSED));
         ConnectorOperation operation = contract.operation(operationId).orElseThrow(() -> new UiReadException(Reason.NOT_EXPOSED));

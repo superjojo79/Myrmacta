@@ -2,6 +2,7 @@ package be.myrmacta.domain.promotion.usecase;
 
 import be.myrmacta.domain.promotion.model.BundleEntry;
 import be.myrmacta.domain.promotion.model.InvalidBundleException;
+import be.myrmacta.domain.promotion.model.UiAppBusyException;
 import be.myrmacta.domain.promotion.model.UiAppFile;
 import be.myrmacta.domain.promotion.model.UiAppFiles;
 import be.myrmacta.domain.promotion.model.UiAppSnapshot;
@@ -21,8 +22,15 @@ public final class UiAppQueryUseCaseImpl implements UiAppQueryUseCase {
     /** Lectures complètes d'une interface simultanées au plus (chacune charge jusqu'à une quinzaine de Mio). */
     static final int MAX_LOADS = 2;
 
+    /** Texte total gardé en mémoire (en caractères, jusqu'à 2 octets chacun sur le tas) : borne le cache en volume, en plus de {@link #CACHED_APPS}. */
+    static final long MAX_CACHED_CHARS = 32L * 1024 * 1024;
+
+    /** Attente maximale d'une lecture déjà en cours ou d'une place de lecture : au-delà, l'appel est refusé (occupé) plutôt que de bloquer un thread. */
+    static final long WAIT_MILLIS = 2_000;
+
     private final String tenantId;
-    private final java.util.concurrent.ConcurrentHashMap<String, Object> loadLocks = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock> loadLocks =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.Semaphore loads = new java.util.concurrent.Semaphore(MAX_LOADS);
     private final UiAppRepository repository;
     private final Map<String, UiAppSnapshot> cache = new LinkedHashMap<>(8, 0.75f, true) {
@@ -31,8 +39,18 @@ public final class UiAppQueryUseCaseImpl implements UiAppQueryUseCase {
             return size() > CACHED_APPS;
         }
     };
+    private long cachedChars;
+
+    private final long maxCachedChars;
+    private final long waitMillis;
 
     public UiAppQueryUseCaseImpl(String tenantId, UiAppRepository repository) {
+        this(tenantId, repository, MAX_CACHED_CHARS, WAIT_MILLIS);
+    }
+
+    UiAppQueryUseCaseImpl(String tenantId, UiAppRepository repository, long maxCachedChars, long waitMillis) {
+        this.maxCachedChars = maxCachedChars;
+        this.waitMillis = waitMillis;
         this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
         this.repository = Objects.requireNonNull(repository, "repository");
     }
@@ -55,7 +73,7 @@ public final class UiAppQueryUseCaseImpl implements UiAppQueryUseCase {
         Optional<String> fingerprint = repository.fingerprint(tenantId, appId);
         if (fingerprint.isEmpty()) {
             synchronized (cache) {
-                cache.remove(appId);
+                remove(appId);
             }
             return Optional.empty();
         }
@@ -78,27 +96,71 @@ public final class UiAppQueryUseCaseImpl implements UiAppQueryUseCase {
         if (cached != null) {
             return cached;
         }
-        Object lock = loadLocks.computeIfAbsent(appId, k -> new Object());
-        synchronized (lock) {
+        java.util.concurrent.locks.ReentrantLock lock = loadLocks.computeIfAbsent(appId, k -> new java.util.concurrent.locks.ReentrantLock());
+        boolean locked = false;
+        boolean permit = false;
+        try {
+            locked = lock.tryLock(waitMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+            if (!locked) {
+                throw new UiAppBusyException();
+            }
             cached = cached(appId, fingerprint);
             if (cached != null) {
                 return cached;
             }
-            loads.acquireUninterruptibly();
-            try {
-                UiAppSnapshot fresh = repository.find(tenantId, appId).orElse(null);
-                synchronized (cache) {
-                    if (fresh == null) {
-                        cache.remove(appId);
-                    } else {
-                        cache.put(appId, fresh);
-                    }
+            permit = loads.tryAcquire(waitMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+            if (!permit) {
+                throw new UiAppBusyException();
+            }
+            UiAppSnapshot fresh = repository.find(tenantId, appId).orElse(null);
+            synchronized (cache) {
+                remove(appId);
+                if (fresh != null) {
+                    cache.put(appId, fresh);
+                    cachedChars += chars(fresh);
+                    evictOverBudget(appId);
                 }
-                return fresh;
-            } finally {
+            }
+            return fresh;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new UiAppBusyException();
+        } finally {
+            if (permit) {
                 loads.release();
             }
+            if (locked) {
+                lock.unlock();
+            }
         }
+    }
+
+    /** À appeler sous {@code synchronized (cache)}. */
+    private void remove(String appId) {
+        UiAppSnapshot old = cache.remove(appId);
+        if (old != null) {
+            cachedChars -= chars(old);
+        }
+    }
+
+    /** Écarte les interfaces les moins récentes tant que le volume dépasse le budget (la dernière chargée reste). À appeler sous le verrou du cache. */
+    private void evictOverBudget(String keep) {
+        java.util.Iterator<Map.Entry<String, UiAppSnapshot>> it = cache.entrySet().iterator();
+        while (cachedChars > maxCachedChars && it.hasNext()) {
+            Map.Entry<String, UiAppSnapshot> eldest = it.next();
+            if (!eldest.getKey().equals(keep)) {
+                cachedChars -= chars(eldest.getValue());
+                it.remove();
+            }
+        }
+    }
+
+    private static long chars(UiAppSnapshot snapshot) {
+        long total = 0;
+        for (String text : snapshot.files().values()) {
+            total += text.length();
+        }
+        return total;
     }
 
     private UiAppSnapshot cached(String appId, String fingerprint) {

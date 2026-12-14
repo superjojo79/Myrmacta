@@ -44,7 +44,17 @@ métier. Seul un anonyme n'apprend rien (redirection vers la connexion). Le lot 
 celui d'un fichier (mêmes règles de segments que le bundle : jamais interprété, ni `..`, ni normalisation) ; le type vient de
 l'extension seule, liste blanche `yaml`/`yml`, `json`, `svg` (tout autre fichier, même présent dans l'interface, est un 404 : les
 actifs binaires ne passent pas encore par le bundle, qui ne porte que du texte UTF-8). Un SVG est servi avec sa propre CSP
-`sandbox; default-src 'none'; style-src 'none'` (aucun script ni ressource, même ouvert directement) ; tous : `nosniff`,
-`Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: private, no-cache` et `ETag` = SHA-256 du fichier (304 sur
+`sandbox; default-src 'none'; style-src 'none'; frame-ancestors 'none'` (aucun script ni ressource, même ouvert directement) ; tous : `nosniff`,
+`Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: private, no-cache` et `ETag` = SHA-256 (empreinte de l'interface + chemin : toute modification revalide tous les fichiers de l'interface) (304 sur
 `If-None-Match`). Interface ou fichier inconnu : même 404. Lecture : l'empreinte de l'interface est relue à chaque requête (requête
 légère) et les fichiers ne le sont que si elle a changé ; quatre interfaces au plus restent en mémoire (jusqu'à 8 Mio de texte chacune).
+Charge : au plus 2 lectures complètes d'interfaces simultanées pour l'instance, et une seule par interface ; un appel qui ne peut
+ni obtenir son tour ni la lecture en cours dans les 2 s reçoit un 503 (`Retry-After: 2`, `no-store`) au lieu de bloquer un thread. Le cache
+est borné en nombre (4) et en volume (32 Mi caractères de texte), la dernière interface lue restant toujours en place.
+
+**Clôture d'A3a (A3a.3, revue d'ensemble).** Limites connues et acceptées : (1) un `app.yaml` migré portant deux lignes `id:` prend la
+première en SQL alors que l'import Java le refuse : l'interface migrée s'exporte mais son ré-import exige de corriger le fichier ; la ligne
+de repli `app` occupe une place (sur 20) et une part du volume tant qu'aucune action de retrait n'existe ; (2) un `GET` anonyme sur
+`/app/<id>/_ui/…` est mémorisé par le cache de requêtes de la chaîne BFF : après connexion, l'utilisateur est renvoyé vers ce fichier brut
+(même origine, aucune redirection ouverte) ; (3) le temps de réponse d'un 404 diffère légèrement entre interface inconnue et fichier
+absent ; sans objet tant que la coquille révèle l'existence, à égaliser avec le contrôle de groupes (contrôle avant toute lecture).

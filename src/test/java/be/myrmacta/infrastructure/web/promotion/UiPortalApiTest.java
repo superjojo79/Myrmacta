@@ -202,13 +202,13 @@ class UiPortalApiTest {
         MockHttpServletResponse response = mockMvc.perform(get("/app/demo/_ui/assets/logo.svg").with(user())).andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(200);
         assertThat(response.getContentType()).isEqualTo("image/svg+xml");
-        assertThat(response.getHeaders("Content-Security-Policy")).containsExactly("sandbox; default-src 'none'; style-src 'none'");
+        assertThat(response.getHeaders("Content-Security-Policy")).containsExactly("sandbox; default-src 'none'; style-src 'none'; frame-ancestors 'none'");
         assertThat(response.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
         // la revalidation garde la CSP du SVG : un navigateur fusionne les en-têtes d'un 304 dans sa copie
         MockHttpServletResponse again = mockMvc.perform(get("/app/demo/_ui/assets/logo.svg").with(user())
                 .header("If-None-Match", response.getHeader("ETag"))).andReturn().getResponse();
         assertThat(again.getStatus()).isEqualTo(304);
-        assertThat(again.getHeaders("Content-Security-Policy")).containsExactly("sandbox; default-src 'none'; style-src 'none'");
+        assertThat(again.getHeaders("Content-Security-Policy")).containsExactly("sandbox; default-src 'none'; style-src 'none'; frame-ancestors 'none'");
         assertThat(again.getHeader("Cache-Control")).contains("private").contains("no-cache");
     }
 
@@ -253,6 +253,16 @@ class UiPortalApiTest {
         assertThat(UiPortalController.contentType("a.svg")).isEqualTo("image/svg+xml");
         for (String other : new String[] {"a.html", "a.js", "a.png", "a.svgz", "a", ".yaml.bak", "yaml", "a.yaml.html"}) {
             assertThat(UiPortalController.contentType(other)).as(other).isNull();
+        }
+    }
+
+    @Test
+    void aBareUiPathIsTheSame404() throws Exception {
+        install("demo");
+        for (String path : new String[] {"/app/demo/_ui", "/app/demo/_ui/"}) {
+            MockHttpServletResponse response = mockMvc.perform(get(path).with(user())).andReturn().getResponse();
+            assertThat(response.getStatus()).as(path).isEqualTo(404);
+            assertThat(response.getContentAsString()).as(path).isEmpty();
         }
     }
 }

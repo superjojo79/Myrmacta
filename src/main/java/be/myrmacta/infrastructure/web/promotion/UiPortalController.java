@@ -73,12 +73,17 @@ class UiPortalController {
         ResponseEntity.BodyBuilder response = ResponseEntity.status(notModified ? HttpStatus.NOT_MODIFIED : HttpStatus.OK).eTag(etag)
                 .cacheControl(CacheControl.noCache().cachePrivate()).header("Cross-Origin-Resource-Policy", "same-origin");
         if (type.startsWith("image/svg")) {
-            response.header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'none'");
+            response.header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'none'; frame-ancestors 'none'");
         }
         if (notModified) {
             return response.build();
         }
         return response.contentType(MediaType.parseMediaType(type)).body(file.get().text().getBytes(StandardCharsets.UTF_8));
+    }
+
+    @org.springframework.web.bind.annotation.ExceptionHandler(be.myrmacta.domain.promotion.model.UiAppBusyException.class)
+    ResponseEntity<Void> busy() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "2").cacheControl(CacheControl.noStore()).build();
     }
 
     /** Le type d'un fichier servi d'après son extension, ou {@code null} : seul ce que {@code ui/} contient est servi. */

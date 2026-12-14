@@ -41,6 +41,20 @@ public final class SecurityAuditLog {
     }
 
     /**
+     * Lecture exposée à l'interface : qui, quelle instance, quelle opération (identifiant déjà contrôlé), quel résultat. Jamais
+     * les paramètres ni la réponse.
+     */
+    public static void uiRead(HttpServletRequest request, String userId, UUID instanceId, String operationId, String outcome) {
+        LOGGER.info(
+                "event=ui_read method={} principal={} instanceId={} operationId={} outcome={}",
+                request.getMethod(),
+                userId,
+                instanceId,
+                operationId,
+                outcome);
+    }
+
+    /**
      * A {@code sensitive} dossier field was changed via {@code PATCH .../fields}. INFO level —
      * this is a legitimate, authorized edit, not a denial — logged for traceability only. Never
      * logs the field's value, only its name.

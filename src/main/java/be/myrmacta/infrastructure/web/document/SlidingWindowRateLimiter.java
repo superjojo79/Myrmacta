@@ -4,16 +4,16 @@ import java.time.Clock;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-final class SlidingWindowRateLimiter {
+public final class SlidingWindowRateLimiter {
 
     private final ConcurrentHashMap<String, WindowCounter> counters = new ConcurrentHashMap<>();
     private final Clock clock;
 
-    SlidingWindowRateLimiter(Clock clock) {
+    public SlidingWindowRateLimiter(Clock clock) {
         this.clock = clock;
     }
 
-    boolean tryConsume(String principal, int limitPerMinute) {
+    public boolean tryConsume(String principal, int limitPerMinute) {
         long window = clock.instant().getEpochSecond() / 60;
         AtomicBoolean allowed = new AtomicBoolean(true);
         counters.compute(principal, (id, current) -> {

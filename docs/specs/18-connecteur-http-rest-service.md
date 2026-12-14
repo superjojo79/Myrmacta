@@ -265,3 +265,16 @@ Une instance `http-rest` peut porter un **contrat** : un catalogue d'opérations
 
 Tests de référence : `ConnectorContractProcessIT` (vrai moteur), `ConnectorContractApiTest`, `OpenApiContractConverterTest` (documents hostiles).
 
+## Implémentation — lectures exposées à l'interface applicative (TODO §168)
+
+Une instance `http-rest` peut **exposer des lectures** à l'interface applicative d'une flavor (§167). Domaine :
+`UiReads`, `ExecuteUiReadUseCaseImpl` (`be.myrmacta.domain.connector`), réduction `JsonResponseProjector` ; point d'appel
+`UiReadController`.
+
+- **Marquage** : clé `uiReads` de la configuration de l'instance, texte JSON `{"getClient": ["AGENTS"]}` (identifiant d'opération du
+  contrat, codes de groupes d'utilisateurs). Seule une opération `GET` à réponse 2xx décrite par un schéma est appelable.
+- **Appel** : `POST /api/connectors/{instance}/reads/{operationId}`, corps `{pathParams, query}`. Réponse `{status, body}` ; `body` est
+  réduit au schéma de la réponse. 404 non exposé, 403 groupe, 400 entrée (clé non déclarée comprise), 502 service ou taille, 429 plafond.
+- **Sécurité** : jamais d'appel direct du navigateur au service ; le contrat valide l'entrée en `ENFORCE` ; rien du service
+  (en-têtes, erreurs) n'est relayé. Détails et limites : [§168](../decisions/168-lectures-exposees-a-l-interface-applicative.md).
+

@@ -34,7 +34,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@EnableConfigurationProperties({ConnectorProperties.class, InboundConnectorProperties.class})
+@EnableConfigurationProperties({ConnectorProperties.class, InboundConnectorProperties.class, UiReadsProperties.class})
 public class ConnectorConfig {
 
     @Bean

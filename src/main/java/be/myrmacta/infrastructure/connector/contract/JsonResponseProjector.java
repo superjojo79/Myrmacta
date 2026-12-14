@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectReader;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -25,16 +27,19 @@ public class JsonResponseProjector implements ResponseProjector {
     private static final String REF_PREFIX = "#/schemas/";
 
     private final ObjectMapper mapper;
+    private final ObjectReader exact;
 
     public JsonResponseProjector(ObjectMapper mapper) {
         this.mapper = mapper;
+        // les décimaux gardent toute leur précision (montants) : pas de passage par double
+        this.exact = mapper.readerFor(JsonNode.class).with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     }
 
     @Override
     public String project(Map<String, Map<String, Object>> named, Map<String, Object> schema, String json) {
         JsonNode root;
         try {
-            root = mapper.readTree(json == null ? "" : json);
+            root = exact.readTree(json == null ? "" : json);
         } catch (JacksonException e) {
             throw new IllegalArgumentException("the answer is not valid JSON");
         }

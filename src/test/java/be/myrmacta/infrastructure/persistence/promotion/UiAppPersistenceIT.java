@@ -144,6 +144,16 @@ class UiAppPersistenceIT {
     }
 
     @Test
+    void theFingerprintOfAnInstalledInterfaceIsReadWithoutItsFiles() {
+        assertThat(repository.fingerprint(TENANT, "alpha")).isEmpty();
+        repository.replace(TENANT, "alpha", Map.of("app.yaml", "id: alpha\n"), "fp-1", "u1", Instant.parse("2026-12-14T10:00:00Z"));
+        assertThat(repository.fingerprint(TENANT, "alpha")).contains("fp-1");
+        repository.replace(TENANT, "alpha", Map.of("app.yaml", "id: alpha\n", "x", "1"), "fp-2", "u1", Instant.parse("2026-12-14T10:00:00Z"));
+        assertThat(repository.fingerprint(TENANT, "alpha")).contains("fp-2");
+        assertThat(repository.fingerprint("other_tenant", "alpha")).isEmpty();
+    }
+
+    @Test
     void anInstanceWithoutInterfaceExportsFormat3() {
         assertThat(exportUseCase.export(ADMIN, "x").formatVersion()).isEqualTo(3);
     }

@@ -1,5 +1,6 @@
 package be.myrmacta.infrastructure.web.promotion;
 
+import be.myrmacta.domain.promotion.model.UiAppFile;
 import be.myrmacta.domain.promotion.port.in.UiAppQueryUseCase;
 import io.swagger.v3.oas.annotations.Hidden;
 import java.io.IOException;
@@ -14,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.util.HtmlUtils;
 
 /**
@@ -50,6 +52,45 @@ class UiPortalController {
 
     private static ResponseEntity<String> notFound() {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore()).build();
+    }
+
+    /**
+     * Un fichier de l'interface en place ({@code ui/}) : seuls les types de la liste blanche sont servis, le type vient de l'extension
+     * (jamais du contenu) et le chemin doit être exactement celui d'un fichier de l'interface. Un SVG est servi en bac à sable
+     * (aucun script, aucune ressource), même ouvert directement.
+     */
+    @GetMapping("/app/{id}/_ui/{*path}")
+    ResponseEntity<byte[]> file(@PathVariable("id") String id, @PathVariable("path") String path, WebRequest request) {
+        String relative = path.startsWith("/") ? path.substring(1) : path;
+        String type = contentType(relative);
+        java.util.Optional<UiAppFile> file = type == null ? java.util.Optional.empty() : apps.file(id, relative);
+        if (file.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore()).build();
+        }
+        String etag = "\"" + file.get().etag() + "\"";
+        // mêmes en-têtes sur le 304 que sur le 200 : un navigateur les fusionne dans sa copie (CSP du SVG comprise)
+        boolean notModified = request.checkNotModified(etag);
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(notModified ? HttpStatus.NOT_MODIFIED : HttpStatus.OK).eTag(etag)
+                .cacheControl(CacheControl.noCache().cachePrivate()).header("Cross-Origin-Resource-Policy", "same-origin");
+        if (type.startsWith("image/svg")) {
+            response.header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'none'");
+        }
+        if (notModified) {
+            return response.build();
+        }
+        return response.contentType(MediaType.parseMediaType(type)).body(file.get().text().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Le type d'un fichier servi d'après son extension, ou {@code null} : seul ce que {@code ui/} contient est servi. */
+    static String contentType(String path) {
+        int dot = path.lastIndexOf('.');
+        String extension = dot < 0 ? "" : path.substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
+        return switch (extension) {
+            case "yaml", "yml" -> "text/yaml;charset=UTF-8";
+            case "json" -> "application/json";
+            case "svg" -> "image/svg+xml";
+            default -> null;
+        };
     }
 
     @GetMapping({"/app/{id}", "/app/{id}/", "/app/{id}/{*route}"})

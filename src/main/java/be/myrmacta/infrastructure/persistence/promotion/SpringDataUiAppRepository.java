@@ -11,6 +11,9 @@ import org.springframework.data.repository.query.Param;
 
 interface SpringDataUiAppRepository extends JpaRepository<UiAppJpaEntity, UiAppId> {
 
+    @Query("select u.sha256 from UiAppJpaEntity u where u.id.tenantId = :tenantId and u.id.appId = :appId and u.version > 0")
+    Optional<String> fingerprintOf(@Param("tenantId") String tenantId, @Param("appId") String appId);
+
     boolean existsByIdAndVersionGreaterThan(UiAppId id, int version);
 
     /** La ligne d'une interface, verrouillée jusqu'à la fin de la transaction : deux remplacements se suivent. */

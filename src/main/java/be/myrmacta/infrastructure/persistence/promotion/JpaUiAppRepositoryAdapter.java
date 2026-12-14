@@ -33,6 +33,12 @@ class JpaUiAppRepositoryAdapter implements UiAppRepository {
 
     @Override
     @Transactional(readOnly = true)
+    public Optional<String> fingerprint(String tenantId, String appId) {
+        return repository.fingerprintOf(tenantId, appId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public boolean exists(String tenantId, String appId) {
         return repository.existsByIdAndVersionGreaterThan(new UiAppId(tenantId, appId), 0);
     }

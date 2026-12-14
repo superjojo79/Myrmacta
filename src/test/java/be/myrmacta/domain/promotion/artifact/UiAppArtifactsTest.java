@@ -43,6 +43,11 @@ class UiAppArtifactsTest {
         }
 
         @Override
+        public Optional<String> fingerprint(String tenantId, String appId) {
+            return Optional.ofNullable(apps.get(appId)).map(UiAppSnapshot::sha256);
+        }
+
+        @Override
         public boolean exists(String tenantId, String appId) {
             return apps.containsKey(appId);
         }

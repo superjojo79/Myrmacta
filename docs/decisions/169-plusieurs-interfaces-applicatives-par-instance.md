@@ -24,3 +24,18 @@ identifiant : `/app/<id>/…` (service du portail : lot suivant). Elles pourront
 - **Migration** (changeSet 060) : la ligne existante prend l'identifiant de son `app.yaml`, à défaut `app` (ce repli ne peut être ré-importé : l'interface devra être réimportée sous son id).
 - **Hors périmètre** : les appels d'une interface à une autre (à cadrer avant tout code : l'identifiant est leur espace de noms
   stable) ; le service HTTP des interfaces (lot suivant).
+
+**Portail applicatif — coquille et CSP (A3a.1, 2026-12-14).** Pas de seconde chaîne de sécurité : dupliquer la configuration OIDC dans une
+chaîne dédiée n'apporterait rien que la chaîne BFF (session, CSRF, `ApiAuthenticationEntryPoint`) ne fasse déjà, et ajouterait deux
+configurations de connexion à garder identiques. `/app/**` reste dans la chaîne BFF (`@Order(5)`) ; seule sa CSP diffère
+(`SecurityHeadersCustomizer` écrit exactement une CSP par réponse : `APP_CONTENT_SECURITY_POLICY` pour `/app` et `/app/**`, l'ancienne
+ailleurs). Celle du portail : `default-src 'none'`, `script-src`, `style-src`, `font-src`, `connect-src` à `'self'`, `img-src 'self' data:`,
+`form-action 'self'`, `frame-ancestors 'none'`, jamais `unsafe-inline` ni `unsafe-eval` (le thème sera un fichier servi). `GET /app/<id>`,
+`/app/<id>/` et `/app/<id>/<route>` rendent la coquille HTML (`no-store`, `<base href>` calculé depuis l'identifiant validé et le
+context-path) si l'interface existe, sinon un 404 vide identique (identifiant inconnu ou mal formé) ; un anonyme est renvoyé à la
+connexion avant toute distinction. Le portail n'est jamais replié sur le SPA d'administration. Le renderer (`/app-assets/renderer.js`)
+et le service des fichiers `ui/` viennent ensuite.
+
+**État intermédiaire assumé (jusqu'à l'accès par groupes, lot suivant) :** tout utilisateur connecté du tenant, sans groupe ni rôle,
+distingue une interface existante (coquille, 200) d'un identifiant inconnu (404) ; la coquille est statique et ne porte aucune donnée
+métier. Seul un anonyme n'apprend rien (redirection vers la connexion). Le lot suivant ferme l'accès par groupes, avec un 404 identique.

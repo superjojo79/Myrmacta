@@ -135,6 +135,15 @@ class UiAppPersistenceIT {
     }
 
     @Test
+    void anInterfaceExistsOnlyOnceInstalledAndForItsTenant() {
+        assertThat(repository.exists(TENANT, "alpha")).isFalse();
+        repository.replace(TENANT, "alpha", Map.of("app.yaml", "id: alpha\n"), "a", "u1", Instant.parse("2026-12-14T10:00:00Z"));
+        assertThat(repository.exists(TENANT, "alpha")).isTrue();
+        assertThat(repository.exists(TENANT, "beta")).isFalse();
+        assertThat(repository.exists("other_tenant", "alpha")).isFalse();
+    }
+
+    @Test
     void anInstanceWithoutInterfaceExportsFormat3() {
         assertThat(exportUseCase.export(ADMIN, "x").formatVersion()).isEqualTo(3);
     }

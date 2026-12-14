@@ -72,7 +72,8 @@ public class SpaFallbackConfig implements WebMvcConfigurer {
 
         /** Chemin de repli, ou {@code null} pour un chemin {@code api/}. Indépendant de la présence du fichier. */
         static String entryPoint(String resourcePath) {
-            if (resourcePath.startsWith("api/")) {
+            if (resourcePath.startsWith("api/") || resourcePath.equals("app") || resourcePath.startsWith("app/")
+                    || resourcePath.startsWith("app-assets/")) {
                 return null;
             }
             if (resourcePath.equals("portal") || resourcePath.startsWith("portal/")) {

@@ -33,6 +33,16 @@ class SecurityHeadersCustomizerTest {
             List.of("127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16");
 
     @Test
+    void appPortalContentSecurityPolicy_isStricterAndKeepsReporting() {
+        var customizer = new SecurityHeadersCustomizer(properties(), new MockEnvironment());
+        assertThat(customizer.effectiveAppContentSecurityPolicy()).isEqualTo(SecurityHeadersCustomizer.APP_CONTENT_SECURITY_POLICY
+                + "; report-uri /api/security/csp-reports; report-to csp-endpoint");
+        assertThat(SecurityHeadersCustomizer.APP_CONTENT_SECURITY_POLICY).doesNotContain("unsafe").contains("default-src 'none'")
+                .contains("style-src 'self';").contains("form-action 'self'").contains("frame-ancestors 'none'")
+                .contains("object-src 'none'").contains("base-uri 'self'");
+    }
+
+    @Test
     void contentSecurityPolicy_matchesDesignString() {
         assertThat(SecurityHeadersCustomizer.CONTENT_SECURITY_POLICY).isEqualTo(EXPECTED_CSP);
     }
@@ -131,10 +141,11 @@ class SecurityHeadersCustomizerTest {
         headersCaptor.getValue().customize(headers);
 
         ArgumentCaptor<HeaderWriter> headerWriterCaptor = ArgumentCaptor.forClass(HeaderWriter.class);
-        verify(headers).addHeaderWriter(headerWriterCaptor.capture());
+        verify(headers, org.mockito.Mockito.times(3)).addHeaderWriter(headerWriterCaptor.capture());
         MockHttpServletRequest request = new MockHttpServletRequest();
         var response = new org.springframework.mock.web.MockHttpServletResponse();
-        headerWriterCaptor.getValue().writeHeaders(request, response);
+        // trois rédacteurs : CSP du portail applicatif, CSP du reste, puis Reporting-Endpoints
+        headerWriterCaptor.getAllValues().get(2).writeHeaders(request, response);
         assertThat(response.getHeader("Reporting-Endpoints"))
                 .isEqualTo("csp-endpoint=\"/api/security/csp-reports\"");
 

@@ -11,7 +11,7 @@ directement depuis le navigateur. Seule une **lecture** (opération `GET` du con
   par opération ; doublons de clés refusés. Absente d'un bundle importé : la cible n'expose plus rien (avertissement au plan).
 - **Rôles** : les groupes d'utilisateurs de la flavor (`UserGroupsUseCase.groupsOf`), pas les rôles applicatifs.
 - **Appel** : `POST /api/connectors/{instance}/reads/{operationId}` (chaîne BFF, OIDC + CSRF), corps `{pathParams, query}` seulement.
-  Corps limité à 16 Kio (lu avec borne, même fragmenté ; 413 au-delà). Plafond par utilisateur et par instance du service : `app.connector.ui-reads.rate-limit-per-minute` (60). Les décimaux de la réponse gardent toute leur précision. Journal d'audit (`ui_read`) : utilisateur, instance,
+  Corps limité à 16 Kio (lu avec borne, même fragmenté ; 413 au-delà). Plafond par utilisateur (fenêtre fixe d'une minute, par JVM) : `app.connector.ui-reads.rate-limit-per-minute` (60) ; au plus `app.connector.ui-reads.max-concurrent` (16) lectures simultanées pour toute l'instance du service (429 au-delà). Les décimaux de la réponse gardent toute leur précision. Journal d'audit (`ui_read`) : utilisateur, instance,
   opération, résultat ; jamais les paramètres ni la réponse.
 - **Entrée** : toute clé que le contrat ne déclare pas est refusée (le schéma n'a presque jamais `additionalProperties: false`) ;
   validation contre le contrat en `ENFORCE`, non désactivable par `contractRequestMode`.
@@ -21,6 +21,8 @@ directement depuis le navigateur. Seule une **lecture** (opération `GET` du con
   laisser passer). Plafonds : 1 000 000 caractères, 16 niveaux, 20 000 nœuds, 256 schémas dépliés par nœud.
 - **Codes** : 404 non exposé (instance, opération, méthode, schéma), 403 groupe non autorisé, 400 entrée refusée, 502 service en
   échec ou réponse trop grande, 429 plafond. Messages fixes.
+
+**Limites connues.** (1) Le retrait d'un utilisateur d'un groupe de l'IdP ne joue qu'à sa prochaine connexion (les groupes IdP sont ceux de la dernière connexion, comme pour les tâches) ; un retrait de membre local est immédiat. (2) Le marquage vise un `operationId`, pas une révision du contrat : un nouveau contrat actif qui redéfinit la même opération (chemin, schéma plus large) est servi aux mêmes groupes sans avertissement. (3) Un code de groupe supprimé reste dans `uiReads` et retrouve l'accès si un groupe du même code est recréé. (4) La fenêtre du plafond par utilisateur n'est pas purgée (croissance bornée par le nombre d'utilisateurs) et vaut par JVM. (5) Une réponse jusqu'à 5 Mio est lue en mémoire avant d'être refusée au-delà de 1 000 000 caractères.
 
 **Reste ouvert.** Distinguer 404 et 403 laisse un utilisateur authentifié découvrir quelles opérations existent pour d'autres groupes
 (sans contenu) ; une faute de frappe d'`operationId` dans `uiReads` n'est vue qu'à l'appel ; le champ de saisie de `uiReads` est un

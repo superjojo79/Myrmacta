@@ -612,6 +612,32 @@ class ConfigurationPromotionUseCaseTest {
     }
 
     @Test
+    void anUpdateTheApplicationWouldRefuseIsBlockedAtThePlanAndNothingIsWritten() {
+        when(connectors.listByTenantId(TENANT)).thenReturn(List.of(existing("ERP", true,
+                Map.of("processKey", "p", "uiReads", "{\"getEmployee\":[\"RH\"]}"))));
+        var definition = catalog.get("http-rest");
+        org.mockito.Mockito.doThrow(new be.myrmacta.domain.connector.model.ConnectorValidationException("uiReads: a group code is invalid"))
+                .when(definition).validate(Map.of("processKey", "p", "uiReads", "{\"getEmployee\":[\"rh\"]}"));
+        var doc = new ConnectorDoc("ERP", "http-rest", true,
+                Map.of("processKey", "p", "uiReads", "{\"getEmployee\":[\"rh\"]}"), List.of());
+        var planned = useCase.plan(ADMIN, bundle(json(ArtifactType.CONNECTOR_INSTANCE, "erp", doc)), Map.of()).entries().getFirst();
+        assertThat(planned.action()).isEqualTo(be.myrmacta.domain.promotion.model.PlanAction.BLOCKED);
+        assertThat(planned.reason()).contains("cannot be updated").contains("uiReads").doesNotContain("rh");
+    }
+
+    @Test
+    void exposedReadsSurviveTheExportUnalteredAndTheReimportIsUnchanged() {
+        String reads = "{\"getClientSecret\":[\"RH\"],\"getEmployee\":[\"RH\",\"MANAGER\"]}";
+        Map<String, Object> config = Map.of("processKey", "p", "uiReads", reads);
+        var exported = ExportConfigurationUseCaseImpl.connectorDoc("ERP", "http-rest", true, config, catalog);
+        assertThat(exported.config()).containsEntry("uiReads", reads);
+        assertThat(exported.secretFields()).isEmpty();
+        when(connectors.listByTenantId(TENANT)).thenReturn(List.of(existing("ERP", true, config)));
+        var planned = useCase.plan(ADMIN, bundle(json(ArtifactType.CONNECTOR_INSTANCE, "erp", exported)), Map.of()).entries().getFirst();
+        assertThat(planned.action()).isEqualTo(be.myrmacta.domain.promotion.model.PlanAction.UNCHANGED);
+    }
+
+    @Test
     void aChangeOfExposedReadsIsWarnedAtThePlan() {
         when(connectors.listByTenantId(TENANT)).thenReturn(List.of(existing("ERP", true,
                 Map.of("processKey", "p", "uiReads", "{\"getEmployee\":[\"RH\"]}"))));

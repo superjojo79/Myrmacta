@@ -14,6 +14,7 @@ import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -43,6 +44,7 @@ public class UiReadController {
     /** Taille maximale du corps de la requête : deux tables de paramètres courtes. */
     public static final int MAX_BODY_BYTES = 16 * 1024;
 
+    private final Semaphore concurrent;
     private final SlidingWindowRateLimiter rateLimiter = new SlidingWindowRateLimiter(Clock.systemUTC());
 
     public UiReadController(
@@ -56,6 +58,7 @@ public class UiReadController {
         this.accessContextFactory = accessContextFactory;
         this.properties = properties;
         this.mapper = mapper;
+        this.concurrent = new Semaphore(properties.maxConcurrent());
         this.numbers = mapper.readerFor(JsonNode.class).with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     }
 
@@ -73,6 +76,10 @@ public class UiReadController {
             throw new UiReadRateLimitExceededException();
         }
         Map<String, Object> arguments = arguments(request);
+        if (!concurrent.tryAcquire()) {
+            SecurityAuditLog.uiRead(request, userId, instance, loggedOperation, "BUSY");
+            throw new UiReadRateLimitExceededException();
+        }
         try {
             Map<String, Object> result = useCase.read(tenantProperties.id(), userId, instance, operationId, arguments);
             SecurityAuditLog.uiRead(request, userId, instance, loggedOperation, "OK");
@@ -83,6 +90,8 @@ public class UiReadController {
         } catch (UiReadException e) {
             SecurityAuditLog.uiRead(request, userId, instance, loggedOperation, e.reason().name());
             throw e;
+        } finally {
+            concurrent.release();
         }
     }
 

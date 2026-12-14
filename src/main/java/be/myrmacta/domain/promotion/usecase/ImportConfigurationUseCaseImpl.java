@@ -451,6 +451,16 @@ public final class ImportConfigurationUseCaseImpl implements ImportConfiguration
             if (changes.isEmpty()) {
                 return new PlanEntry(entry.type(), entry.key(), PlanAction.UNCHANGED, "", List.of(), doc.name());
             }
+            // Comme à la création : une configuration que l'application refuserait est bloquée AU PLAN, pas ratée à l'apply
+            // (sinon un bundle qui voulait restreindre une exposition laisse l'ancienne en place pendant que le reste s'applique).
+            Map<String, Object> merged = new LinkedHashMap<>(current.config());
+            merged.putAll(revokingMissingReads(doc, current.config()).config());
+            try {
+                catalog.get(doc.connectorType()).validate(merged);
+            } catch (RuntimeException e) {
+                return new PlanEntry(entry.type(), entry.key(), PlanAction.BLOCKED,
+                        cap("cannot be updated: " + e.getMessage()), List.of(), doc.name());
+            }
             // Revue D4 M3 : le plan DIT ce qui change (valeurs non secrètes) et signale les adresses : un connecteur activé garde
             // ses secrets et les enverrait à une nouvelle adresse.
             boolean address = changes.keySet().stream().anyMatch(k -> isAddressKey(k, doc.config().get(k)));

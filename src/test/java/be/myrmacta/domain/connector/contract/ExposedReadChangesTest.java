@@ -95,9 +95,10 @@ class ExposedReadChangesTest {
         ContractDraft before = draft(Map.of(), op("getClient", "GET", "/a", CLIENT), op("other", "GET", "/o", CLIENT));
         ContractDraft after = draft(Map.of(), op("getClient", "GET", "/b", CLIENT), op("other", "GET", "/p", CLIENT));
         assertThat(changed(before, after)).containsExactly("getClient"); // « other » n'est pas exposée
-        // supprimée ou ajoutée : l'appel est refusé (404) ou la lecture n'était pas servie, pas de changement silencieux
+        // retirée : l'appel est refusé (404), rien n'est servi de plus
         assertThat(changed(before, draft(Map.of(), op("other", "GET", "/o", CLIENT)))).isEmpty();
-        assertThat(changed(draft(Map.of(), op("other", "GET", "/o", CLIENT)), after)).isEmpty();
+        // marquée avant d'être définie : la nouvelle révision la rend lisible
+        assertThat(changed(draft(Map.of(), op("other", "GET", "/o", CLIENT)), after)).containsExactly("getClient");
     }
 
     @Test
@@ -106,7 +107,8 @@ class ExposedReadChangesTest {
         ContractDraft after = draft(Map.of(), op("listClients", "GET", "/l2", CLIENT), op("getClient", "GET", "/b", CLIENT));
         assertThat(changed(before, after)).containsExactly("getClient", "listClients");
         assertThat(ExposedReadChanges.of(UiReads.none(), before, after)).isEmpty();
-        assertThat(ExposedReadChanges.of(READS, null, after)).isEmpty();
+        assertThat(ExposedReadChanges.of(READS, null, after)).containsExactly("getClient", "listClients");
+        assertThat(ExposedReadChanges.of(READS, null, draft(Map.of(), op("other", "GET", "/o", CLIENT)))).isEmpty();
     }
 
     @Test

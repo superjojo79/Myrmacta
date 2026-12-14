@@ -14,8 +14,9 @@ import java.util.TreeSet;
  * Compare deux révisions d'un contrat pour les opérations exposées à l'interface applicative ({@link UiReads}) : le marquage
  * désigne un {@code operationId}, pas une définition ; un nouveau contrat qui redéfinit la même opération (autre chemin, autre
  * méthode, entrées ou réponse élargies) serait donc servi aux mêmes groupes. Une opération est « changée » si sa méthode, son
- * chemin, ses schémas d'entrée ou ses réponses diffèrent, ou si un schéma nommé qu'elles atteignent diffère. Une opération
- * absente d'une des deux révisions n'est pas comparée (retirée : l'appel est refusé ; ajoutée : elle n'était pas servie).
+ * chemin, ses schémas d'entrée ou ses réponses diffèrent, ou si un schéma nommé qu'elles atteignent diffère.. Une opération marquée que la nouvelle révision définit alors
+ * qu'elle ne la définissait pas (ou qu'il n'y avait pas de contrat) est aussi signalée : elle devient lisible. Une opération retirée
+ * n'est pas signalée : l'appel est refusé.
  */
 public final class ExposedReadChanges {
 
@@ -25,18 +26,20 @@ public final class ExposedReadChanges {
 
     private ExposedReadChanges() {}
 
-    /** @return les identifiants des opérations exposées dont la définition change, triés ; vide s'il n'y a pas de révision précédente */
+    /** @return les identifiants des opérations exposées dont la définition change ou qui deviennent définies, triés */
     public static List<String> of(UiReads reads, ContractDraft before, ContractDraft after) {
         Objects.requireNonNull(reads, "reads");
         Objects.requireNonNull(after, "after");
-        if (before == null || reads.isEmpty()) {
+        if (reads.isEmpty()) {
             return List.of();
         }
+        ContractDraft previousContract = before == null ? new ContractDraft(Map.of(), List.of()) : before;
         Set<String> changed = new TreeSet<>();
         for (String operationId : reads.operations()) {
-            Optional<ConnectorOperation> previous = find(before, operationId);
+            Optional<ConnectorOperation> previous = find(previousContract, operationId);
             Optional<ConnectorOperation> next = find(after, operationId);
-            if (previous.isPresent() && next.isPresent() && !fingerprint(previous.get(), before).equals(fingerprint(next.get(), after))) {
+            // marquée avant d'être définie (ou sans contrat actif) : la nouvelle révision la rend lisible, c'est aussi une exposition
+            if (next.isPresent() && (previous.isEmpty() || !fingerprint(previous.get(), previousContract).equals(fingerprint(next.get(), after)))) {
                 changed.add(operationId);
             }
         }
@@ -47,7 +50,10 @@ public final class ExposedReadChanges {
         return draft.operations().stream().filter(op -> op.operationId().equals(operationId)).findFirst();
     }
 
-    /** Tout ce qui définit le comportement servi (le résumé, texte libre, n'en fait pas partie). */
+    /**
+     * Tout ce qui définit le comportement servi (le résumé, texte libre, n'en fait pas partie). Ni les en-têtes ni le corps de requête :
+     * une lecture exposée n'en porte pas ; si cela change, cette comparaison doit suivre.
+     */
     private static Map<String, Object> fingerprint(ConnectorOperation op, ContractDraft contract) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("method", op.method());

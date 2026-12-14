@@ -157,15 +157,13 @@ class ManageConnectorContractUseCaseImplTest {
     }
 
     @Test
-    void replace_doesNotAuditAnUnchangedOrUnexposedOperationNorAFirstContract() {
+    void replace_doesNotAuditAnUnchangedOrUnexposedOperation() {
         ContractDraft same = withPath("/c");
         when(contracts.appendRevision(any(), any(), any(), any(), any(), any()))
                 .thenReturn(new ConnectorContract(instanceId, TENANT, 2, true, same, "h".repeat(64), NOW, "admin"));
         when(reader.of(any())).thenReturn(be.myrmacta.domain.connector.contract.UiReads.parse(Map.of("getClient", java.util.List.of("RH"))));
         when(contracts.findActive(TENANT, instanceId)).thenReturn(Optional.of(active(same)));
         useCase.replace(instanceId, TENANT, withPath("/c"), admin);
-        when(contracts.findActive(TENANT, instanceId)).thenReturn(Optional.empty());
-        useCase.replace(instanceId, TENANT, withPath("/other"), admin);
         when(reader.of(any())).thenReturn(be.myrmacta.domain.connector.contract.UiReads.none());
         when(contracts.findActive(TENANT, instanceId)).thenReturn(Optional.of(active(same)));
         useCase.replace(instanceId, TENANT, withPath("/other"), admin);
@@ -182,5 +180,16 @@ class ManageConnectorContractUseCaseImplTest {
         assertThat(useCase.exposedReadsRedefinedBy(instanceId, TENANT, withPath("/a"), admin)).isEmpty();
         assertThatThrownBy(() -> useCase.exposedReadsRedefinedBy(instanceId, TENANT, withPath("/b"), viewer))
                 .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void replace_auditsAMarkedReadTheFirstContractMakesReadable() {
+        when(reader.of(any())).thenReturn(be.myrmacta.domain.connector.contract.UiReads.parse(Map.of("getClient", java.util.List.of("RH"))));
+        when(contracts.findActive(TENANT, instanceId)).thenReturn(Optional.empty());
+        ContractDraft first = withPath("/c");
+        when(contracts.appendRevision(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new ConnectorContract(instanceId, TENANT, 1, true, first, "h".repeat(64), NOW, "admin"));
+        useCase.replace(instanceId, TENANT, first, admin);
+        verify(audit).exposedReadRedefined(instanceId, "getClient", "admin");
     }
 }

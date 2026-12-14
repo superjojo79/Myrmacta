@@ -69,7 +69,7 @@ class ConnectorContractToolTest {
 
         @Override
         public java.util.List<String> exposedReadsRedefinedBy(UUID id, String tenant, ContractDraft d, AccessContext.User actor) {
-            return java.util.List.of();
+            return java.util.List.of("getClient");
         }
 
         @Override
@@ -141,7 +141,8 @@ class ConnectorContractToolTest {
     @Test
     void definesARevisionOrOnlyValidatesInDryRun() {
         var dry = asAgent(() -> tool.defineConnectorContract(INSTANCE.toString(), pingContract(), true));
-        assertThat(dry).containsEntry("dryRun", true).containsEntry("valid", true).containsEntry("operations", 1);
+        assertThat(dry).containsEntry("dryRun", true).containsEntry("valid", true).containsEntry("operations", 1)
+                .containsEntry("exposedReadsRedefined", java.util.List.of("getClient"));
         assertThat(calls).containsExactly("validate");
         assertThat(lastDraft.operations()).extracting(ConnectorOperation::operationId).containsExactly("ping");
 

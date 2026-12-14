@@ -37,6 +37,16 @@ class SpaFallbackConfigTest {
         assertThat(fallbackFor("api/portal/unknown")).isNull();
     }
 
+    /** §169 — le portail applicatif n'est jamais replié sur le SPA d'administration : un chemin inconnu y est un 404. */
+    @Test
+    void appPortalRoutes_areNeverFallenBackToTheAdministrationSpa() {
+        assertThat(fallbackFor("app")).isNull();
+        assertThat(fallbackFor("app/")).isNull();
+        assertThat(fallbackFor("app/demo/screens/x")).isNull();
+        assertThat(fallbackFor("apple/route")).isEqualTo("static/index.html");
+        assertThat(fallbackFor("application")).isEqualTo("static/index.html");
+    }
+
     /** Issue #95 — un point d'entrée absent ne doit pas être renvoyé, même si le vrai fichier est construit. */
     @Test
     void missingEntryPoint_isNotResolved() throws IOException {

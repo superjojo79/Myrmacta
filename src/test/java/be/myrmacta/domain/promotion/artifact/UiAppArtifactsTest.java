@@ -43,6 +43,11 @@ class UiAppArtifactsTest {
         }
 
         @Override
+        public boolean exists(String tenantId, String appId) {
+            return apps.containsKey(appId);
+        }
+
+        @Override
         public List<UiAppSnapshot> list(String tenantId) {
             return List.copyOf(apps.values());
         }

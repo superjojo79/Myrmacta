@@ -12,6 +12,8 @@ public interface UiAppRepository {
 
     Optional<UiAppSnapshot> find(String tenantId, String appId);
 
+    boolean exists(String tenantId, String appId);
+
     /** Les interfaces en place, triées par identifiant. */
     List<UiAppSnapshot> list(String tenantId);
 

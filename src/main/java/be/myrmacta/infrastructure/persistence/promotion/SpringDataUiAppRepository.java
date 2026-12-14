@@ -11,6 +11,8 @@ import org.springframework.data.repository.query.Param;
 
 interface SpringDataUiAppRepository extends JpaRepository<UiAppJpaEntity, UiAppId> {
 
+    boolean existsByIdAndVersionGreaterThan(UiAppId id, int version);
+
     /** La ligne d'une interface, verrouillée jusqu'à la fin de la transaction : deux remplacements se suivent. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from UiAppJpaEntity u where u.id.tenantId = :tenantId and u.id.appId = :appId")

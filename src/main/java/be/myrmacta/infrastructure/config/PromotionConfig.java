@@ -146,4 +146,10 @@ class PromotionConfig {
                 compatibility, schemas, saveSchema, connectors, manageConnector, catalog, dmnDeployment, dmnParser,
                 workflowDeployment, bpmnParser, workflowConfigs, saveWorkflowConfig, propose, journal, additional, exporter);
     }
+
+    @Bean
+    be.myrmacta.domain.promotion.port.in.UiAppQueryUseCase uiAppQueryUseCase(
+            TenantProperties tenantProperties, be.myrmacta.domain.promotion.port.out.UiAppRepository uiAppRepository) {
+        return new be.myrmacta.domain.promotion.usecase.UiAppQueryUseCaseImpl(tenantProperties.id(), uiAppRepository);
+    }
 }

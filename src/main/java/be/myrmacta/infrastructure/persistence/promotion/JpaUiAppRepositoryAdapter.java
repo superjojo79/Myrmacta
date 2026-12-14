@@ -33,6 +33,12 @@ class JpaUiAppRepositoryAdapter implements UiAppRepository {
 
     @Override
     @Transactional(readOnly = true)
+    public boolean exists(String tenantId, String appId) {
+        return repository.existsByIdAndVersionGreaterThan(new UiAppId(tenantId, appId), 0);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<UiAppSnapshot> list(String tenantId) {
         return repository.listByTenant(tenantId).stream().map(this::toDomain).toList();
     }

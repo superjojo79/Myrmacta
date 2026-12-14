@@ -43,6 +43,8 @@ class SpaFallbackConfigTest {
         assertThat(fallbackFor("app")).isNull();
         assertThat(fallbackFor("app/")).isNull();
         assertThat(fallbackFor("app/demo/screens/x")).isNull();
+        assertThat(fallbackFor("app-assets/renderer.js")).isNull();
+        assertThat(fallbackFor("app-assetsx/y")).isEqualTo("static/index.html");
         assertThat(fallbackFor("apple/route")).isEqualTo("static/index.html");
         assertThat(fallbackFor("application")).isEqualTo("static/index.html");
     }

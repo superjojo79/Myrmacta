@@ -35,3 +35,7 @@ ailleurs). Celle du portail : `default-src 'none'`, `script-src`, `style-src`, `
 context-path) si l'interface existe, sinon un 404 vide identique (identifiant inconnu ou mal formé) ; un anonyme est renvoyé à la
 connexion avant toute distinction. Le portail n'est jamais replié sur le SPA d'administration. Le renderer (`/app-assets/renderer.js`)
 et le service des fichiers `ui/` viennent ensuite.
+
+**État intermédiaire assumé (jusqu'à l'accès par groupes, lot suivant) :** tout utilisateur connecté du tenant, sans groupe ni rôle,
+distingue une interface existante (coquille, 200) d'un identifiant inconnu (404) ; la coquille est statique et ne porte aucune donnée
+métier. Seul un anonyme n'apprend rien (redirection vers la connexion). Le lot suivant ferme l'accès par groupes, avec un 404 identique.

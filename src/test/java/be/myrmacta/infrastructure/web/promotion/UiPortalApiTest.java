@@ -100,6 +100,44 @@ class UiPortalApiTest {
         assertThat(mockMvc.perform(get("/app/nope/")).andReturn().getResponse().getStatus()).isEqualTo(302);
     }
 
+    /** Un seul en-tête CSP par réponse, du portail pour /app et /app/**, de l'administration ailleurs, sous le context-path réel. */
+    @Test
+    void theCspFollowsThePathUnderTheRealContextPathToo() throws Exception {
+        install("demo");
+        String[] portal = {"/app", "/app/", "/app/x/y", "/app/demo/"};
+        String[] other = {"/appx", "/APP/x", "/application", "/app-x/y", "/apps"};
+        for (String prefix : new String[] {"", "/tenant_dev"}) {
+            for (String path : portal) {
+                MockHttpServletResponse r = mockMvc.perform(get(prefix + path).contextPath(prefix).with(user())).andReturn().getResponse();
+                assertThat(r.getHeaders("Content-Security-Policy")).as(prefix + path).hasSize(1);
+                assertThat(r.getHeader("Content-Security-Policy")).as(prefix + path)
+                        .startsWith(SecurityHeadersCustomizer.APP_CONTENT_SECURITY_POLICY);
+            }
+            for (String path : other) {
+                MockHttpServletResponse r = mockMvc.perform(get(prefix + path).contextPath(prefix).with(user())).andReturn().getResponse();
+                assertThat(r.getHeaders("Content-Security-Policy")).as(prefix + path).hasSize(1);
+                assertThat(r.getHeader("Content-Security-Policy")).as(prefix + path)
+                        .startsWith(SecurityHeadersCustomizer.CONTENT_SECURITY_POLICY);
+            }
+        }
+    }
+
+    /** État assumé jusqu'en A3b : tout utilisateur connecté du tenant, sans groupe ni rôle, voit la coquille d'une interface existante. */
+    @Test
+    void untilGroupsApplyAnyAuthenticatedUserSeesTheShell() throws Exception {
+        install("demo");
+        RequestPostProcessor plain = oidcLogin().idToken(token -> token.claim("tenant_id", TENANT).claim("email", "x@example.org").claim("name", "X"));
+        assertThat(mockMvc.perform(get("/app/demo/").with(plain)).andReturn().getResponse().getStatus()).isEqualTo(200);
+        assertThat(mockMvc.perform(get("/app/nope/").with(plain)).andReturn().getResponse().getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    void aSubstitutedValueIsNeverReadAsANewField() throws Exception {
+        install("demo");
+        String html = mockMvc.perform(get("/app/demo/").with(user())).andReturn().getResponse().getContentAsString();
+        assertThat(html).doesNotContain("{{").contains("data-ui-root=\"/tenant_dev/app/demo/_ui/\"");
+    }
+
     @Test
     void onlyReadsAreServed() throws Exception {
         install("demo");

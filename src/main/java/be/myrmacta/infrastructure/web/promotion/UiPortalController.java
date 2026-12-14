@@ -26,6 +26,8 @@ import org.springframework.web.util.HtmlUtils;
 @RestController
 class UiPortalController {
 
+    private static final java.util.regex.Pattern FIELD = java.util.regex.Pattern.compile("\\{\\{(BASE|ROOT|ID)}}");
+
     private final UiAppQueryUseCase apps;
     private final String shell;
     private final String contextPath;
@@ -40,13 +42,29 @@ class UiPortalController {
         }
     }
 
+    /** {@code /app} seul n'est l'interface d'aucun identifiant : même 404 que pour un identifiant inconnu. */
+    @GetMapping({"/app", "/app/"})
+    ResponseEntity<String> noInterface() {
+        return notFound();
+    }
+
+    private static ResponseEntity<String> notFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore()).build();
+    }
+
     @GetMapping({"/app/{id}", "/app/{id}/", "/app/{id}/{*route}"})
     ResponseEntity<String> shell(@PathVariable("id") String id) {
         if (!apps.exists(id)) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore()).build();
+            return notFound();
         }
         String root = HtmlUtils.htmlEscape(contextPath);
-        String html = shell.replace("{{BASE}}", root + "/app/" + id + "/").replace("{{ROOT}}", root).replace("{{ID}}", id);
+        // une seule passe : une valeur substituée n'est jamais relue comme un nouveau champ
+        String html = FIELD.matcher(shell).replaceAll(field -> java.util.regex.Matcher.quoteReplacement(
+                switch (field.group(1)) {
+                    case "BASE" -> root + "/app/" + id + "/";
+                    case "ROOT" -> root;
+                    default -> id;
+                }));
         return ResponseEntity.ok().contentType(new MediaType("text", "html", StandardCharsets.UTF_8))
                 .cacheControl(CacheControl.noStore()).body(html);
     }

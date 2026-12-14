@@ -39,3 +39,12 @@ et le service des fichiers `ui/` viennent ensuite.
 **État intermédiaire assumé (jusqu'à l'accès par groupes, lot suivant) :** tout utilisateur connecté du tenant, sans groupe ni rôle,
 distingue une interface existante (coquille, 200) d'un identifiant inconnu (404) ; la coquille est statique et ne porte aucune donnée
 métier. Seul un anonyme n'apprend rien (redirection vers la connexion). Le lot suivant ferme l'accès par groupes, avec un 404 identique.
+
+**Fichiers de l'interface (A3a.2).** `GET /app/<id>/_ui/<chemin>` sert un fichier de l'interface en place. Le chemin doit être exactement
+celui d'un fichier (mêmes règles de segments que le bundle : jamais interprété, ni `..`, ni normalisation) ; le type vient de
+l'extension seule, liste blanche `yaml`/`yml`, `json`, `svg` (tout autre fichier, même présent dans l'interface, est un 404 : les
+actifs binaires ne passent pas encore par le bundle, qui ne porte que du texte UTF-8). Un SVG est servi avec sa propre CSP
+`sandbox; default-src 'none'; style-src 'none'` (aucun script ni ressource, même ouvert directement) ; tous : `nosniff`,
+`Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: private, no-cache` et `ETag` = SHA-256 du fichier (304 sur
+`If-None-Match`). Interface ou fichier inconnu : même 404. Lecture : l'empreinte de l'interface est relue à chaque requête (requête
+légère) et les fichiers ne le sont que si elle a changé ; quatre interfaces au plus restent en mémoire (jusqu'à 8 Mio de texte chacune).

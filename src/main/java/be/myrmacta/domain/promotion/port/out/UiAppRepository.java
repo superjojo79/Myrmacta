@@ -14,6 +14,9 @@ public interface UiAppRepository {
 
     boolean exists(String tenantId, String appId);
 
+    /** L'empreinte de l'interface en place (sans lire ses fichiers) : vide si elle n'existe pas. */
+    Optional<String> fingerprint(String tenantId, String appId);
+
     /** Les interfaces en place, triées par identifiant. */
     List<UiAppSnapshot> list(String tenantId);
 

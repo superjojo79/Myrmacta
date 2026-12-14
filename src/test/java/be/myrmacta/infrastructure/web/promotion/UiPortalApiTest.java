@@ -50,6 +50,10 @@ class UiPortalApiTest {
         repository.replace(TENANT, id, Map.of("app.yaml", "id: " + id + "\n"), "sha", "u1", Instant.parse("2026-12-14T10:00:00Z"));
     }
 
+    private void installFiles(String id, Map<String, String> files) {
+        repository.replace(TENANT, id, files, "sha-" + files.hashCode(), "u1", Instant.parse("2026-12-14T10:00:00Z"));
+    }
+
     private static RequestPostProcessor user() {
         return oidcLogin()
                 .idToken(token -> token.claim("tenant_id", TENANT).claim("email", "ada@example.com").claim("name", "Ada"))
@@ -161,5 +165,79 @@ class UiPortalApiTest {
         assertThat(response.getHeader("X-Frame-Options")).isEqualTo("DENY");
         assertThat(response.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
         assertThat(response.getHeader("Referrer-Policy")).isEqualTo("strict-origin-when-cross-origin");
+    }
+
+    // ---- fichiers de l'interface (A3a.2)
+
+    @Test
+    void aSpecFileIsServedWithItsTypeAnEtagAndPrivateRevalidation() throws Exception {
+        installFiles("demo", Map.of("app.yaml", "id: demo\n", "screens/a.yaml", "id: a\n"));
+        MockHttpServletResponse response = mockMvc.perform(get("/app/demo/_ui/screens/a.yaml").with(user())).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getContentType()).isEqualTo("text/yaml;charset=UTF-8");
+        assertThat(response.getContentAsString()).isEqualTo("id: a\n");
+        assertThat(response.getHeader("ETag")).startsWith("\"").hasSize(66);
+        assertThat(response.getHeader("Cache-Control")).contains("private").contains("no-cache");
+        assertThat(response.getHeader("Cross-Origin-Resource-Policy")).isEqualTo("same-origin");
+        assertThat(response.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(response.getHeaders("Content-Security-Policy")).hasSize(1);
+        assertThat(response.getHeader("Content-Security-Policy")).startsWith(SecurityHeadersCustomizer.APP_CONTENT_SECURITY_POLICY);
+        MockHttpServletResponse again = mockMvc.perform(get("/app/demo/_ui/screens/a.yaml").with(user())
+                .header("If-None-Match", response.getHeader("ETag"))).andReturn().getResponse();
+        assertThat(again.getStatus()).isEqualTo(304);
+        assertThat(again.getContentAsString()).isEmpty();
+    }
+
+    @Test
+    void aSvgIsServedInASandboxWithNoPermissionAtAll() throws Exception {
+        installFiles("demo", Map.of("app.yaml", "id: demo\n", "assets/logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"));
+        MockHttpServletResponse response = mockMvc.perform(get("/app/demo/_ui/assets/logo.svg").with(user())).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getContentType()).isEqualTo("image/svg+xml");
+        assertThat(response.getHeaders("Content-Security-Policy")).containsExactly("sandbox; default-src 'none'; style-src 'none'");
+        assertThat(response.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+    }
+
+    @Test
+    void aChangedInterfaceIsServedAtOnceNotFromAStaleCopy() throws Exception {
+        installFiles("demo", Map.of("app.yaml", "id: demo\nv: 1\n"));
+        assertThat(mockMvc.perform(get("/app/demo/_ui/app.yaml").with(user())).andReturn().getResponse().getContentAsString()).contains("v: 1");
+        installFiles("demo", Map.of("app.yaml", "id: demo\nv: 2\n"));
+        assertThat(mockMvc.perform(get("/app/demo/_ui/app.yaml").with(user())).andReturn().getResponse().getContentAsString()).contains("v: 2");
+    }
+
+    @Test
+    void onlyAllowedTypesAndExactPathsAreServedAndEverythingElseIsTheSame404() throws Exception {
+        installFiles("demo", Map.of("app.yaml", "id: demo\n", "evil.html", "<script>alert(1)</script>", "run.js", "alert(1)", "x.png", "png",
+                "noext", "x"));
+        for (String path : new String[] {"evil.html", "run.js", "x.png", "noext", "missing.yaml", "../app.yaml", "screens/../app.yaml",
+                "%2e%2e/app.yaml", ".git/config", "app.yaml/", "APP.yaml", "app.yaml%00.svg"}) {
+            MockHttpServletResponse response = mockMvc.perform(get("/app/demo/_ui/" + path).with(user())).andReturn().getResponse();
+            assertThat(response.getStatus()).as(path).isIn(400, 404);
+            assertThat(response.getContentAsString()).as(path).doesNotContain("alert").doesNotContain("id: demo");
+        }
+        MockHttpServletResponse unknown = mockMvc.perform(get("/app/nope/_ui/app.yaml").with(user())).andReturn().getResponse();
+        assertThat(unknown.getStatus()).isEqualTo(404);
+        assertThat(unknown.getContentAsString()).isEmpty();
+    }
+
+    @Test
+    void anAnonymousVisitorGetsNoFile() throws Exception {
+        installFiles("demo", Map.of("app.yaml", "id: demo\n"));
+        MockHttpServletResponse response = mockMvc.perform(get("/app/demo/_ui/app.yaml")).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(302);
+        assertThat(response.getContentAsString()).doesNotContain("id: demo");
+    }
+
+    @Test
+    void theContentTypeComesFromTheExtensionOnly() {
+        assertThat(UiPortalController.contentType("a.yaml")).isEqualTo("text/yaml;charset=UTF-8");
+        assertThat(UiPortalController.contentType("a.YML")).isEqualTo("text/yaml;charset=UTF-8");
+        assertThat(UiPortalController.contentType("i18n/fr.yaml")).isEqualTo("text/yaml;charset=UTF-8");
+        assertThat(UiPortalController.contentType("a.json")).isEqualTo("application/json");
+        assertThat(UiPortalController.contentType("a.svg")).isEqualTo("image/svg+xml");
+        for (String other : new String[] {"a.html", "a.js", "a.png", "a.svgz", "a", ".yaml.bak", "yaml", "a.yaml.html"}) {
+            assertThat(UiPortalController.contentType(other)).as(other).isNull();
+        }
     }
 }

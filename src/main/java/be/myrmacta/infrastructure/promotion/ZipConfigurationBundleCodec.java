@@ -141,8 +141,9 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
         long total = 0;
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(archive), StandardCharsets.UTF_8)) {
             ZipEntry entry;
+            long seen = 0;
             while ((entry = zip.getNextEntry()) != null) {
-                if (files.size() >= MAX_ARCHIVE_ENTRIES) {
+                if (++seen > MAX_ARCHIVE_ENTRIES) {
                     throw new InvalidBundleException("the archive holds too many files");
                 }
                 String name = entry.getName();
@@ -187,6 +188,15 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
         }
         List<BundleEntry> entries = new ArrayList<>();
         Set<String> declaredPaths = new HashSet<>();
+        long listedInterfaces = 0;
+        for (JsonNode a : artifacts) {
+            if ("UI_APP".equals(a.path("type").asString(""))) {
+                listedInterfaces++;
+            }
+        }
+        if (listedInterfaces > UiAppFiles.MAX_APPS) {
+            throw new InvalidBundleException("a bundle holds at most " + UiAppFiles.MAX_APPS + " interfaces");
+        }
         for (JsonNode a : artifacts) {
             ArtifactType type;
             try {

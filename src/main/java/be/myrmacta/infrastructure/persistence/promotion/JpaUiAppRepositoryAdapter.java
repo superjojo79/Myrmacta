@@ -39,8 +39,11 @@ class JpaUiAppRepositoryAdapter implements UiAppRepository {
 
     @Override
     @Transactional(readOnly = true)
-    public Usage usageExcluding(String tenantId, String appId) {
-        Object[] row = repository.usageExcluding(tenantId, appId).getFirst();
+    public Usage usageExcluding(String tenantId, java.util.Collection<String> appIds) {
+        if (appIds.isEmpty()) {
+            throw new IllegalArgumentException("appIds");
+        }
+        Object[] row = repository.usageExcluding(tenantId, appIds).getFirst();
         return new Usage(((Number) row[0]).intValue(), ((Number) row[1]).longValue());
     }
 

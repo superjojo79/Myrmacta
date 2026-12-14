@@ -2,6 +2,7 @@ package be.myrmacta.domain.promotion.port.out;
 
 import be.myrmacta.domain.promotion.model.UiAppSnapshot;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -14,11 +15,11 @@ public interface UiAppRepository {
     /** Les interfaces en place, triées par identifiant. */
     List<UiAppSnapshot> list(String tenantId);
 
-    /** Ce que les autres interfaces occupent : leur nombre et leurs fichiers cumulés (unités de texte), {@code appId} exclu. */
-    Usage usageExcluding(String tenantId, String appId);
+    /** Ce que les interfaces en place occupent hors {@code appIds} : leur nombre et leur taille cumulée (octets du document stocké). */
+    Usage usageExcluding(String tenantId, Collection<String> appIds);
 
     /** Remplace l'interface {@code appId} (création si absente) et rend la nouvelle version (1 à la création, puis +1). */
     UiAppSnapshot replace(String tenantId, String appId, Map<String, String> files, String sha256, String actorId, Instant at);
 
-    record Usage(int apps, long chars) {}
+    record Usage(int apps, long bytes) {}
 }

@@ -188,13 +188,24 @@ class UiAppFilesTest {
     }
 
     @Test
+    void encodedBytesMatchTheJsonDocumentAndStayAMajorant() throws Exception {
+        Map<String, String> files = Map.of("app.yaml", "id: demo\n", "s/a.yaml", "x: \"é€\"\n");
+        long actual = new tools.jackson.databind.ObjectMapper().writeValueAsBytes(files).length;
+        assertThat(UiAppFiles.encodedBytes(files)).isGreaterThanOrEqualTo(actual);
+    }
+
+    @Test
     void theDeclaredIdIsTheTopLevelIdLineOfAppYaml() {
         assertThat(UiAppFiles.declaredId(Map.of("app.yaml", "ui-format: 0.1.0\nid: demo-1\nlabel: x\n"))).contains("demo-1");
         assertThat(UiAppFiles.declaredId(Map.of("app.yaml", "id: demo\r\nlabel: x\r\n"))).contains("demo");
         assertThat(UiAppFiles.declaredId(Map.of("app.yaml", "id: demo"))).contains("demo");
         assertThat(UiAppFiles.declaredId(Map.of("app.yaml", "  id: nested\n"))).isEmpty();
         assertThat(UiAppFiles.declaredId(Map.of("app.yaml", "id: Demo\n"))).isEmpty();
-        assertThat(UiAppFiles.declaredId(Map.of("app.yaml", "id: \"demo\"\n"))).isEmpty();
+        assertThat(UiAppFiles.declaredId(Map.of("app.yaml", "id: \"demo\"\n"))).contains("demo");
+        assertThat(UiAppFiles.declaredId(Map.of("app.yaml", "id: 'demo'\n"))).contains("demo");
+        assertThat(UiAppFiles.declaredId(Map.of("app.yaml", "id: demo # note\n"))).contains("demo");
+        assertThat(UiAppFiles.declaredId(Map.of("app.yaml", "id: demo\nlabel: x\nid: other\n"))).isEmpty();
+        assertThat(UiAppFiles.declaredId(Map.of("app.yaml", "k: |\n  a\u2028id: demo\n"))).isEmpty();
         assertThat(UiAppFiles.declaredId(Map.of("app.yaml", "id: demo extra\n"))).isEmpty();
         assertThat(UiAppFiles.declaredId(Map.of("screens/a.yaml", "id: demo\n"))).isEmpty();
         assertThat(UiAppFiles.declaredId(Map.of("app.yaml", "id: " + "a".repeat(65) + "\n"))).isEmpty();

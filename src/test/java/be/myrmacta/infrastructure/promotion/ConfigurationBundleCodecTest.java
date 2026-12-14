@@ -309,4 +309,50 @@ class ConfigurationBundleCodecTest {
         assertThatThrownBy(() -> new ConfigurationBundle(4, Instant.EPOCH, "x", "", entries))
                 .isInstanceOf(InvalidBundleException.class).hasMessageContaining("at most 20 interfaces");
     }
+
+    @Test
+    void theTwentyFirstInterfaceOfAManifestIsRefusedBeforeItsFilesAreRead() throws Exception {
+        StringBuilder list = new StringBuilder("[");
+        for (int i = 0; i < 21; i++) {
+            list.append(i == 0 ? "" : ",").append("{\"type\":\"UI_APP\",\"key\":\"a").append(i)
+                    .append("\",\"path\":\"ui/a").append(i).append("/\",\"sha256\":\"x\",\"files\":[]}");
+        }
+        byte[] archive = craft(Map.of("manifest.json", manifest("4", list + "]").getBytes(StandardCharsets.UTF_8)));
+        assertThatThrownBy(() -> zip.read(archive)).isInstanceOf(InvalidBundleException.class).hasMessageContaining("at most 20 interfaces");
+    }
+
+    @Test
+    void exactlyTwentyInterfacesInAManifestPassTheCountAndFailLaterOnTheirFiles() throws Exception {
+        StringBuilder list = new StringBuilder("[");
+        for (int i = 0; i < 20; i++) {
+            list.append(i == 0 ? "" : ",").append("{\"type\":\"UI_APP\",\"key\":\"a").append(i)
+                    .append("\",\"path\":\"ui/a").append(i).append("/\",\"sha256\":\"x\",\"files\":[]}");
+        }
+        byte[] archive = craft(Map.of("manifest.json", manifest("4", list + "]").getBytes(StandardCharsets.UTF_8)));
+        assertThatThrownBy(() -> zip.read(archive)).isInstanceOf(InvalidBundleException.class).hasMessageContaining("lists no files");
+    }
+
+    @Test
+    void exactlyTheArchiveLimitOfEntriesIsNotYetTooMany() throws Exception {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(out)) {
+            for (int i = 0; i < 42_001; i++) {
+                z.putNextEntry(new ZipEntry("d" + i + "/"));
+                z.closeEntry();
+            }
+        }
+        assertThatThrownBy(() -> zip.read(out.toByteArray())).isInstanceOf(InvalidBundleException.class).hasMessageContaining("no manifest");
+    }
+
+    @Test
+    void emptyDirectoryEntriesCountTowardTheArchiveLimit() throws Exception {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(out)) {
+            for (int i = 0; i < 42_002; i++) {
+                z.putNextEntry(new ZipEntry("d" + i + "/"));
+                z.closeEntry();
+            }
+        }
+        assertThatThrownBy(() -> zip.read(out.toByteArray())).isInstanceOf(InvalidBundleException.class).hasMessageContaining("too many files");
+    }
 }

@@ -1460,7 +1460,7 @@ class ConfigurationPromotionUseCaseTest {
     private static be.myrmacta.domain.promotion.artifact.UiAppArtifacts emptyUi(be.myrmacta.domain.promotion.port.out.UiValidator validator) {
         var repository = mock(be.myrmacta.domain.promotion.port.out.UiAppRepository.class);
         org.mockito.Mockito.when(repository.find(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(java.util.Optional.empty());
-        org.mockito.Mockito.when(repository.usageExcluding(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+        org.mockito.Mockito.when(repository.usageExcluding(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyCollection()))
                 .thenReturn(new be.myrmacta.domain.promotion.port.out.UiAppRepository.Usage(0, 0));
         return new be.myrmacta.domain.promotion.artifact.UiAppArtifacts("t1", new be.myrmacta.infrastructure.promotion.JsonArtifactCodec(),
                 repository, validator, java.time.Instant::now);

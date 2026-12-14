@@ -116,20 +116,21 @@ class UiAppPersistenceIT {
         assertThat(repository.list(TENANT)).extracting("appId").containsExactly("alpha", "beta");
         assertThat(repository.find(TENANT, "alpha").orElseThrow().version()).isEqualTo(2);
         assertThat(repository.find(TENANT, "beta").orElseThrow().version()).isEqualTo(1);
-        long betaChars = jdbc.queryForObject("select length(files) from ui_app where app_id = 'beta'", Long.class);
-        assertThat(repository.usageExcluding(TENANT, "alpha")).isEqualTo(new UiAppRepository.Usage(1, betaChars));
-        assertThat(repository.usageExcluding(TENANT, "gamma").apps()).isEqualTo(2);
+        long betaChars = jdbc.queryForObject("select octet_length(files) from ui_app where app_id = 'beta'", Long.class);
+        assertThat(repository.usageExcluding(TENANT, java.util.Set.of("alpha"))).isEqualTo(new UiAppRepository.Usage(1, betaChars));
+        assertThat(repository.usageExcluding(TENANT, java.util.Set.of("gamma")).apps()).isEqualTo(2);
     }
 
     /** L'expression de la migration 060 : l'identifiant d'une ligne existante est celui de son app.yaml, à défaut « app ». */
     @Test
     void theMigrationDerivesTheIdFromAppYamlOrFallsBackToApp() {
         String sql = "select coalesce(substring((?::json ->> 'app.yaml') from "
-                + "'(?n)^id:[ \\t]+([a-z][a-z0-9-]{0,63})[ \\t]*\\r?$'), 'app')";
+                + "'(?n)^id:[ \\t]+[\"'']?([a-z][a-z0-9-]{0,63})[\"'']?[ \\t]*(#[^\\n]*)?\\r?$'), 'app')";
         assertThat(jdbc.queryForObject(sql, String.class, "{\"app.yaml\":\"ui-format: 0.1.0\\nid: onboarding-collaborateur\\nlabel: x\\n\"}"))
                 .isEqualTo("onboarding-collaborateur");
         assertThat(jdbc.queryForObject(sql, String.class, "{\"app.yaml\":\"label: x\\n\"}")).isEqualTo("app");
         assertThat(jdbc.queryForObject(sql, String.class, "{}")).isEqualTo("app");
+        assertThat(jdbc.queryForObject(sql, String.class, "{\"app.yaml\":\"id: \\\"quoted-id\\\" # note\\nlabel: x\\n\"}")).isEqualTo("quoted-id");
         assertThat(jdbc.queryForObject(sql, String.class, "{\"app.yaml\":\"  id: nested\\n\"}")).isEqualTo("app");
     }
 

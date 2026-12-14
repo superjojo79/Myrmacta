@@ -8,6 +8,7 @@ import be.myrmacta.domain.promotion.model.BundleEntry;
 import be.myrmacta.domain.promotion.model.InvalidBundleException;
 import be.myrmacta.domain.promotion.model.PlanAction;
 import be.myrmacta.domain.promotion.model.PlanEntry;
+import be.myrmacta.domain.promotion.model.ConfigurationBundle;
 import be.myrmacta.domain.promotion.model.UiAppFiles;
 import be.myrmacta.domain.promotion.model.UiAppSnapshot;
 import be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc;
@@ -47,13 +48,12 @@ class UiAppArtifactsTest {
         }
 
         @Override
-        public Usage usageExcluding(String tenantId, String appId) {
+        public Usage usageExcluding(String tenantId, java.util.Collection<String> appIds) {
             if (usageOverride != null) {
                 return usageOverride;
             }
-            long chars = apps.values().stream().filter(a -> !a.appId().equals(appId))
-                    .mapToLong(a -> a.files().values().stream().mapToLong(String::length).sum()).sum();
-            return new Usage((int) apps.keySet().stream().filter(k -> !k.equals(appId)).count(), chars);
+            var others = apps.values().stream().filter(a -> !appIds.contains(a.appId())).toList();
+            return new Usage(others.size(), others.stream().mapToLong(a -> UiAppFiles.encodedBytes(a.files())).sum());
         }
 
         @Override
@@ -156,8 +156,8 @@ class UiAppArtifactsTest {
         Map<String, String> bad = Map.of("app.yaml", "id: Demo\n");
         assertThat(artifacts(new Memory(), OK).plan(new BundleEntry(ArtifactType.UI_APP, "Demo", codec.encode(new UiAppDoc(bad))),
                 List::of, List.of()).action()).isEqualTo(PlanAction.BLOCKED);
-        Map<String, String> quoted = Map.of("app.yaml", "id: \"demo\"\n");
-        assertThat(artifacts(new Memory(), OK).plan(entry(quoted), List::of, List.of()).action()).isEqualTo(PlanAction.BLOCKED);
+        Map<String, String> twice = Map.of("app.yaml", "id: demo\nid: demo\n");
+        assertThat(artifacts(new Memory(), OK).plan(entry(twice), List::of, List.of()).action()).isEqualTo(PlanAction.BLOCKED);
     }
 
     @Test
@@ -187,38 +187,54 @@ class UiAppArtifactsTest {
         assertThat(plan.reason()).contains("at most 20 interfaces");
         assertThatThrownBy(() -> artifacts(repo, OK).apply("u1", entry(files), PlanAction.CREATE, List::of))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("at most 20");
-        repo.apps.put("demo", new UiAppSnapshot("demo", Map.of("app.yaml", "id: demo\n", "z", "1"), "z", 1));
-        assertThat(artifacts(repo, OK).plan(entry(files), List::of, List.of()).action()).isEqualTo(PlanAction.UPDATE);
+        Memory full = new Memory();
+        for (int i = 0; i < UiAppFiles.MAX_APPS - 1; i++) {
+            full.apps.put("x" + i, new UiAppSnapshot("x" + i, Map.of("app.yaml", "id: x" + i + "\n"), "s", 1));
+        }
+        full.apps.put("demo", new UiAppSnapshot("demo", Map.of("app.yaml", "id: demo\n", "z", "1"), "z", 1));
+        assertThat(artifacts(full, OK).plan(entry(files), List::of, List.of()).action()).isEqualTo(PlanAction.UPDATE);
+    }
+
+    /** Plan et application s'accordent : les interfaces que le même bundle a déjà planifiées comptent, celles qu'il remplace une seule fois. */
+    @Test
+    void theInterfacesAlreadyPlannedByTheSameBundleCountTowardTheLimits() {
+        Memory repo = new Memory();
+        for (int i = 0; i < 10; i++) {
+            repo.apps.put("x" + i, new UiAppSnapshot("x" + i, Map.of("app.yaml", "id: x" + i + "\n"), "s", 1));
+        }
+        List<BundleEntry> planned = new java.util.ArrayList<>();
+        for (int i = 0; i < 9; i++) { // 10 en place + 9 déjà planifiées + celle-ci = 20
+            planned.add(new BundleEntry(ArtifactType.UI_APP, "n" + i, codec.encode(new UiAppDoc(Map.of("app.yaml", "id: n" + i + "\n")))));
+        }
+        assertThat(artifacts(repo, OK).plan(entry(files), List::of, planned).action()).isEqualTo(PlanAction.CREATE);
+        planned.add(new BundleEntry(ArtifactType.UI_APP, "n9", codec.encode(new UiAppDoc(Map.of("app.yaml", "id: n9\n")))));
+        assertThat(artifacts(repo, OK).plan(entry(files), List::of, planned).action()).isEqualTo(PlanAction.BLOCKED);
+        // une interface déjà en place et replacée par le bundle ne compte qu'une fois
+        planned.removeLast();
+        planned.add(new BundleEntry(ArtifactType.UI_APP, "x0", codec.encode(new UiAppDoc(Map.of("app.yaml", "id: x0\n", "k", "v")))));
+        assertThat(artifacts(repo, OK).plan(entry(files), List::of, planned).action()).isEqualTo(PlanAction.CREATE);
     }
 
     @Test
-    void theInterfacesOfAnInstanceAreBoundedInVolume() {
+    void theInterfacesOfAnInstanceAreBoundedInEncodedBytes() {
         Memory repo = new Memory();
-        long room = UiAppFiles.MAX_INSTANCE_CHARS - files.values().stream().mapToLong(String::length).sum();
+        long room = UiAppFiles.MAX_INSTANCE_BYTES - UiAppFiles.encodedBytes(files);
         repo.usageOverride = new UiAppRepository.Usage(1, room);
         assertThat(artifacts(repo, OK).plan(entry(files), List::of, List.of()).action()).isEqualTo(PlanAction.CREATE);
         repo.usageOverride = new UiAppRepository.Usage(1, room + 1);
         PlanEntry plan = artifacts(repo, OK).plan(entry(files), List::of, List.of());
         assertThat(plan.action()).isEqualTo(PlanAction.BLOCKED);
-        assertThat(plan.reason()).contains("characters in all");
+        assertThat(plan.reason()).contains("bytes in all");
+        BundleEntry sibling = new BundleEntry(ArtifactType.UI_APP, "autre", codec.encode(new UiAppDoc(Map.of("app.yaml", "id: autre\n"))));
+        repo.usageOverride = new UiAppRepository.Usage(1, room - sibling.content().length);
+        assertThat(artifacts(repo, OK).plan(entry(files), List::of, List.of(sibling)).action()).isEqualTo(PlanAction.CREATE);
+        repo.usageOverride = new UiAppRepository.Usage(1, room - sibling.content().length + 1);
+        assertThat(artifacts(repo, OK).plan(entry(files), List::of, List.of(sibling)).action()).isEqualTo(PlanAction.BLOCKED);
     }
 
     @Test
-    void theApplicationRevalidatesAgainstTheCurrentConfigurationAndReadsItOnlyThen() {
-        var seen = new java.util.concurrent.atomic.AtomicReference<Map<String, String>>();
-        var reads = new java.util.concurrent.atomic.AtomicInteger();
-        UiValidator validator = f -> {
-            seen.set(f);
-            return UiValidator.Result.valid(List.of());
-        };
-        var dossier = new BundleEntry(ArtifactType.DOSSIER_TYPE, "D", "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        Memory repo = new Memory();
-        artifacts(repo, validator).apply("u1", entry(files), PlanAction.CREATE, () -> {
-            reads.incrementAndGet();
-            return List.of(dossier);
-        });
-        assertThat(reads).hasValue(1);
-        assertThat(seen.get().keySet()).contains("bundle/dossier-types/D.json", "ui/app.yaml");
+    void anInstanceLimitLeavesRoomToExportTheWholeBundle() {
+        assertThat(UiAppFiles.MAX_INSTANCE_BYTES).isLessThanOrEqualTo(ConfigurationBundle.MAX_TOTAL_BYTES - 10L * 1024 * 1024);
     }
 
     @Test

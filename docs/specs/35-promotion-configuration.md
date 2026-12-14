@@ -168,7 +168,7 @@ et `flowable:connectorInstanceId="{{connector:NOM}}"` devient l'identifiant de l
 
 Décision : [§167](../decisions/167-interface-applicative-dans-le-bundle-de-configuration.md). Un artefact `UI_APP` par interface, de clé son
 identifiant (la ligne `id:` de `app.yaml`, kebab-case, 64 caractères au plus ; [§169](../decisions/169-plusieurs-interfaces-applicatives-par-instance.md)), porte
-l'arborescence `ui/` d'une flavor ; il est remplacé en bloc, et une interface absente du bundle reste en place (20 par instance, 32 Mio cumulés). Dans l'archive, `ui/<id>/<chemin>` conserve chaque fichier ; le manifeste
+l'arborescence `ui/` d'une flavor ; il est remplacé en bloc, et une interface absente du bundle reste en place (20 par instance et par bundle, 40 Mio cumulés). Dans l'archive, `ui/<id>/<chemin>` conserve chaque fichier ; le manifeste
 liste l'artefact (`path: ui/<id>/`, l'ancienne forme `key: app`, `path: ui/` reste lue et rangée sous l'id de `app.yaml`) et, pour chaque fichier, son chemin et sa somme SHA-256. **Empreinte de l'interface** (champ `sha256` de l'artefact, aussi stockée dans `ui_app` et comparée pour « inchangé ») : SHA-256 des lignes `chemin␠SHA-256 du fichier␊`, triées par chemin ; elle ne dépend d'aucun encodage JSON et se recalcule hors de Java.
 
 - **Format.** L'export écrit le format 4 si une interface est en place, le format 3 sinon. L'import lit les formats 1 à 4.

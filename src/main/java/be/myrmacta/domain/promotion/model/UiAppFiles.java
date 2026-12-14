@@ -23,14 +23,21 @@ public final class UiAppFiles {
     public static final long MAX_ESCAPED_BYTES = ConfigurationBundle.MAX_ENTRY_BYTES - 1024L * 1024L;
     public static final int MAX_PATH_CHARS = 200;
     public static final int MAX_DEPTH = 8;
-    /** Interfaces par instance, et plafond de leurs fichiers cumulés (unités de texte, minorant des octets UTF-8). */
+    /**
+     * Interfaces par instance, et plafond de leur taille cumulée en octets de document JSON : sous {@link ConfigurationBundle#MAX_TOTAL_BYTES}
+     * avec dix Mio de marge pour les autres artefacts, afin que l'export de l'instance reste possible.
+     */
     public static final int MAX_APPS = 20;
-    public static final long MAX_INSTANCE_CHARS = 32L * 1024 * 1024;
+    public static final long MAX_INSTANCE_BYTES = ConfigurationBundle.MAX_TOTAL_BYTES - 10L * 1024 * 1024;
 
     /** Identifiant d'interface : kebab-case, 64 caractères au plus ; il devient un segment d'URL et de clé de stockage. */
     private static final Pattern APP_ID = Pattern.compile("[a-z][a-z0-9-]{0,63}");
-    /** La ligne {@code id:} de premier niveau de {@code app.yaml}, sans guillemets (échec fermé sinon). */
-    private static final Pattern ID_LINE = Pattern.compile("(?m)^id:[ \\t]+([a-z][a-z0-9-]{0,63})[ \\t]*\\r?$");
+    /**
+     * La ligne {@code id:} de premier niveau de {@code app.yaml} (guillemets et commentaire de fin de ligne admis) ; seul {@code \n}
+     * termine une ligne, comme dans l'expression SQL de la migration 060.
+     */
+    private static final Pattern ID_LINE = Pattern.compile(
+            "^id:[ \\t]+[\"']?([a-z][a-z0-9-]{0,63})[\"']?[ \\t]*(?:#[^\\n]*)?\\r?$", Pattern.MULTILINE | Pattern.UNIX_LINES);
     private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9_.-]*");
 
     private UiAppFiles() {}
@@ -46,7 +53,20 @@ public final class UiAppFiles {
             return java.util.Optional.empty();
         }
         java.util.regex.Matcher m = ID_LINE.matcher(manifest);
-        return m.find() ? java.util.Optional.of(m.group(1)) : java.util.Optional.empty();
+        if (!m.find()) {
+            return java.util.Optional.empty();
+        }
+        String id = m.group(1);
+        return m.find() ? java.util.Optional.empty() : java.util.Optional.of(id); // deux lignes id: : ambigu, refusé
+    }
+
+    /** Octets du document JSON d'un ensemble de fichiers (même mesure que le stockage), sans construire le document. */
+    public static long encodedBytes(Map<String, String> files) {
+        long bytes = 16;
+        for (Map.Entry<String, String> file : files.entrySet()) {
+            bytes += escapedBytes(file.getKey()) + 6L + escapedBytes(file.getValue());
+        }
+        return bytes;
     }
 
     /** Un chemin relatif à {@code ui/} : segments simples séparés par {@code /}, jamais absolu, jamais {@code ..}. */

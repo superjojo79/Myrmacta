@@ -13,9 +13,14 @@ identifiant : `/app/<id>/…` (service du portail : lot suivant). Elles pourront
   `app.yaml`, refusé s'il n'en déclare pas de valide.
 - **Import** : chaque interface est validée et remplacée en bloc, avec sa propre version. Une interface **absente** d'un bundle
   **reste en place** (le retrait explicite viendra d'une action dédiée).
-- **Bornes** : 20 interfaces par instance, 32 Mio de fichiers cumulés (unités de texte, minorant des octets), 20 par bundle ; les
-  bornes par interface de §167 s'appliquent à chacune. Contrôlées au plan et à l'application ; deux imports simultanés
-  pourraient dépasser le plafond d'une interface (administration, un import à la fois).
-- **Migration** (changeSet 060) : la ligne existante prend l'identifiant de son `app.yaml`, à défaut `app`.
+- **Bornes** : 20 interfaces par instance et par bundle ; 40 Mio cumulés, mesurés en octets du document JSON (le bundle plafonne à
+  50 Mio : l'export de l'instance reste possible) ; les bornes par interface de §167 s'appliquent à chacune. Contrôlées au plan,
+  en comptant les interfaces que le même bundle a déjà planifiées (celles qu'il remplace ne comptent qu'une fois), puis à
+  l'application ; deux imports simultanés pourraient dépasser le plafond d'une interface (administration, un import à la fois).
+- **Lecture de `id:`** : ligne de premier niveau de `app.yaml`, guillemets et commentaire de fin de ligne admis ; deux lignes
+  `id:` ou une valeur hors forme = refus (échec fermé). La migration 060 applique la même expression.
+- **Compatibilité** : le format de bundle reste 4, mais le sens de `key` et de `path` change ; une instance d'avant §169 refuse
+  un tel bundle (« key must be 'app' ») au lieu de signaler la version. Échec fermé, sans corruption.
+- **Migration** (changeSet 060) : la ligne existante prend l'identifiant de son `app.yaml`, à défaut `app` (ce repli ne peut être ré-importé : l'interface devra être réimportée sous son id).
 - **Hors périmètre** : les appels d'une interface à une autre (à cadrer avant tout code : l'identifiant est leur espace de noms
   stable) ; le service HTTP des interfaces (lot suivant).

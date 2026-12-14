@@ -75,7 +75,7 @@ public final class UiAppArtifacts {
             return blocked(entry, String.join("; ", result.errors()));
         }
         Optional<UiAppSnapshot> current = repository.find(tenantId, entry.key());
-        String overflow = overflow(entry.key(), current.isPresent(), doc.files());
+        String overflow = overflow(entry.key(), doc.files(), incoming);
         if (overflow != null) {
             return blocked(entry, overflow);
         }
@@ -101,7 +101,7 @@ public final class UiAppArtifacts {
                     ? "the interface is no longer valid"
                     : "no interface validator is in service on this instance");
         }
-        String overflow = overflow(entry.key(), repository.find(tenantId, entry.key()).isPresent(), doc.files());
+        String overflow = overflow(entry.key(), doc.files(), List.of());
         if (overflow != null) {
             throw new IllegalStateException(overflow);
         }
@@ -109,15 +109,25 @@ public final class UiAppArtifacts {
         return (action == PlanAction.CREATE ? "created" : "updated") + " (version " + saved.version() + ")";
     }
 
-    /** Le plafond d'interfaces et de volume de l'instance, ou {@code null} : l'interface remplacée ne compte pas deux fois. */
-    private String overflow(String appId, boolean exists, Map<String, String> files) {
-        UiAppRepository.Usage others = repository.usageExcluding(tenantId, appId);
-        if (!exists && others.apps() >= UiAppFiles.MAX_APPS) {
+    /**
+     * Le plafond d'interfaces et de volume de l'instance une fois ce bundle appliqué, ou {@code null} : s'ajoutent les interfaces que
+     * le bundle a déjà planifiées ({@code incoming}), et celles qu'il remplace ne comptent pas deux fois.
+     */
+    private String overflow(String appId, Map<String, String> files, List<BundleEntry> incoming) {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        ids.add(appId);
+        long bytes = UiAppFiles.encodedBytes(files);
+        for (BundleEntry other : incoming) {
+            if (other.type() == ArtifactType.UI_APP && ids.add(other.key())) {
+                bytes += other.content().length;
+            }
+        }
+        UiAppRepository.Usage others = repository.usageExcluding(tenantId, ids);
+        if (others.apps() + ids.size() > UiAppFiles.MAX_APPS) {
             return "an instance holds at most " + UiAppFiles.MAX_APPS + " interfaces";
         }
-        long chars = files.values().stream().mapToLong(String::length).sum();
-        if (others.chars() + chars > UiAppFiles.MAX_INSTANCE_CHARS) {
-            return "the interfaces of an instance hold at most " + UiAppFiles.MAX_INSTANCE_CHARS + " characters in all";
+        if (others.bytes() + bytes > UiAppFiles.MAX_INSTANCE_BYTES) {
+            return "the interfaces of an instance hold at most " + UiAppFiles.MAX_INSTANCE_BYTES + " bytes in all";
         }
         return null;
     }

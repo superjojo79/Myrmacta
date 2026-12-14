@@ -19,10 +19,10 @@ interface SpringDataUiAppRepository extends JpaRepository<UiAppJpaEntity, UiAppI
     @Query("select u from UiAppJpaEntity u where u.id.tenantId = :tenantId and u.version > 0 order by u.id.appId")
     List<UiAppJpaEntity> listByTenant(@Param("tenantId") String tenantId);
 
-    /** Nombre et volume (unités de texte des fichiers) des interfaces en place, une exclue. */
-    @Query(nativeQuery = true, value = "select count(*), coalesce(sum(length(files)), 0) from ui_app "
-            + "where tenant_id = :tenantId and app_id <> :appId and version > 0")
-    List<Object[]> usageExcluding(@Param("tenantId") String tenantId, @Param("appId") String appId);
+    /** Nombre et taille (octets du document stocké) des interfaces en place, celles de {@code appIds} exclues. */
+    @Query(nativeQuery = true, value = "select count(*), coalesce(sum(octet_length(files)), 0) from ui_app "
+            + "where tenant_id = :tenantId and app_id not in (:appIds) and version > 0")
+    List<Object[]> usageExcluding(@Param("tenantId") String tenantId, @Param("appIds") java.util.Collection<String> appIds);
 
     /** Crée la ligne (version 0 : « pas d'interface ») si elle manque ; sans effet si elle existe, même créée entre-temps par un autre. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)

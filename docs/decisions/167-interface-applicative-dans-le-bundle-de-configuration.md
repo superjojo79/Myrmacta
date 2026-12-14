@@ -38,3 +38,5 @@ contexte du tenant : il n'est montré qu'à l'administrateur de l'import.
 
 **Reste ouvert.** Contenus binaires (images) dans `ui/` : aujourd'hui texte seul. Service des écrans (portail) et lectures exposées :
 points distincts.
+
+**Complété par §169 (2026-12-14) :** plusieurs interfaces par instance ; la clé de l'entrée `UI_APP` est l'identifiant de l'interface (plus la clé fixe `app`) et l'archive range chacune sous `ui/<id>/`.

@@ -13,18 +13,17 @@ import be.myrmacta.domain.promotion.port.out.UiAppRepository;
 import be.myrmacta.domain.promotion.port.out.UiValidator;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
- * Interface applicative (arborescence {@code ui/}) dans un bundle : une seule entrée de clé {@code app}, remplacée en bloc. Rien n'est
- * écrit sans validateur en service ni sans que l'interface soit valide (échec fermé), et l'application revalide, car le plan peut
- * dater.
+ * Interfaces applicatives (arborescence {@code ui/}) dans un bundle : une entrée par interface, de clé son identifiant (celui de
+ * {@code app.yaml}), chacune remplacée en bloc ; une interface absente du bundle reste en place. Rien n'est écrit sans validateur en
+ * service ni sans que l'interface soit valide (échec fermé), et l'application revalide, car le plan peut dater.
  */
 public final class UiAppArtifacts {
-
-    public static final String KEY = "app";
 
     private final String tenantId;
     private final ArtifactCodec codec;
@@ -41,9 +40,9 @@ public final class UiAppArtifacts {
     }
 
     public List<BundleEntry> export() {
-        return repository.find(tenantId)
-                .map(app -> List.of(new BundleEntry(ArtifactType.UI_APP, KEY, codec.encode(new UiAppDoc(app.files())))))
-                .orElse(List.of());
+        return repository.list(tenantId).stream()
+                .map(app -> new BundleEntry(ArtifactType.UI_APP, app.appId(), codec.encode(new UiAppDoc(app.files()))))
+                .toList();
     }
 
     /**
@@ -51,7 +50,12 @@ public final class UiAppArtifacts {
      *     appliquées, préparées : l'interface est validée contre l'état résultant
      */
     public PlanEntry plan(BundleEntry entry, Supplier<List<BundleEntry>> context, List<BundleEntry> incoming) {
-        UiAppDoc doc = decode(entry);
+        UiAppDoc doc;
+        try {
+            doc = decode(entry);
+        } catch (InvalidBundleException e) {
+            return blocked(entry, e.getMessage());
+        }
         UiValidator.Result result;
         if (!validator.available()) {
             result = UiValidator.Result.unavailable();
@@ -70,7 +74,11 @@ public final class UiAppArtifacts {
         if (!result.isValid()) {
             return blocked(entry, String.join("; ", result.errors()));
         }
-        Optional<UiAppSnapshot> current = repository.find(tenantId);
+        Optional<UiAppSnapshot> current = repository.find(tenantId, entry.key());
+        String overflow = overflow(entry.key(), current.isPresent(), doc.files());
+        if (overflow != null) {
+            return blocked(entry, overflow);
+        }
         PlanEntry planned;
         if (current.isEmpty()) {
             planned = new PlanEntry(entry.type(), entry.key(), PlanAction.CREATE, "interface of " + doc.files().size() + " files");
@@ -78,7 +86,7 @@ public final class UiAppArtifacts {
             planned = new PlanEntry(entry.type(), entry.key(), PlanAction.UNCHANGED, "");
         } else {
             planned = new PlanEntry(entry.type(), entry.key(), PlanAction.UPDATE,
-                    "replaces the interface of this instance (version " + current.get().version() + ")");
+                    "replaces the interface '" + entry.key() + "' (version " + current.get().version() + ")");
         }
         return PromotionSupport.warn(planned, String.join("; ", result.warnings()));
     }
@@ -93,15 +101,38 @@ public final class UiAppArtifacts {
                     ? "the interface is no longer valid"
                     : "no interface validator is in service on this instance");
         }
-        UiAppSnapshot saved = repository.replace(tenantId, doc.files(), UiAppFiles.fingerprint(doc.files()), actorId, clock.get());
+        String overflow = overflow(entry.key(), repository.find(tenantId, entry.key()).isPresent(), doc.files());
+        if (overflow != null) {
+            throw new IllegalStateException(overflow);
+        }
+        UiAppSnapshot saved = repository.replace(tenantId, entry.key(), doc.files(), UiAppFiles.fingerprint(doc.files()), actorId, clock.get());
         return (action == PlanAction.CREATE ? "created" : "updated") + " (version " + saved.version() + ")";
     }
 
-    private UiAppDoc decode(BundleEntry entry) {
-        if (!KEY.equals(entry.key())) {
-            throw new InvalidBundleException(entry.type() + " key must be '" + KEY + "'");
+    /** Le plafond d'interfaces et de volume de l'instance, ou {@code null} : l'interface remplacée ne compte pas deux fois. */
+    private String overflow(String appId, boolean exists, Map<String, String> files) {
+        UiAppRepository.Usage others = repository.usageExcluding(tenantId, appId);
+        if (!exists && others.apps() >= UiAppFiles.MAX_APPS) {
+            return "an instance holds at most " + UiAppFiles.MAX_APPS + " interfaces";
         }
-        return PromotionSupport.decode(codec, entry, UiAppDoc.class);
+        long chars = files.values().stream().mapToLong(String::length).sum();
+        if (others.chars() + chars > UiAppFiles.MAX_INSTANCE_CHARS) {
+            return "the interfaces of an instance hold at most " + UiAppFiles.MAX_INSTANCE_CHARS + " characters in all";
+        }
+        return null;
+    }
+
+    /** La clé de l'entrée est l'identifiant déclaré par {@code app.yaml} : un écart est refusé, jamais corrigé en silence. */
+    private UiAppDoc decode(BundleEntry entry) {
+        if (!UiAppFiles.isValidId(entry.key())) {
+            throw new InvalidBundleException(entry.type() + " key must be an interface identifier (kebab-case)");
+        }
+        UiAppDoc doc = PromotionSupport.decode(codec, entry, UiAppDoc.class);
+        Optional<String> declared = UiAppFiles.declaredId(doc.files());
+        if (declared.isEmpty() || !declared.get().equals(entry.key())) {
+            throw new InvalidBundleException(entry.type() + " key must equal the id declared by app.yaml");
+        }
+        return doc;
     }
 
     private static PlanEntry blocked(BundleEntry entry, String reason) {

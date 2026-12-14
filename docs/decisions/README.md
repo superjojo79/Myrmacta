@@ -186,6 +186,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 166 | [eBox : partition cible vérifiée, signalement à l'administrateur](166-ebox-partition-cible-et-signalement.md) | clos | — |
 | 167 | [Interface applicative dans le bundle de configuration](167-interface-applicative-dans-le-bundle-de-configuration.md) | ouvert | — |
 | 168 | [Lectures exposées à l'interface applicative](168-lectures-exposees-a-l-interface-applicative.md) | ouvert | — |
+| 169 | [Plusieurs interfaces applicatives par instance](169-plusieurs-interfaces-applicatives-par-instance.md) | ouvert | — |
 
 ## Sections de l'ancien registre
 

@@ -23,10 +23,31 @@ public final class UiAppFiles {
     public static final long MAX_ESCAPED_BYTES = ConfigurationBundle.MAX_ENTRY_BYTES - 1024L * 1024L;
     public static final int MAX_PATH_CHARS = 200;
     public static final int MAX_DEPTH = 8;
+    /** Interfaces par instance, et plafond de leurs fichiers cumulés (unités de texte, minorant des octets UTF-8). */
+    public static final int MAX_APPS = 20;
+    public static final long MAX_INSTANCE_CHARS = 32L * 1024 * 1024;
 
+    /** Identifiant d'interface : kebab-case, 64 caractères au plus ; il devient un segment d'URL et de clé de stockage. */
+    private static final Pattern APP_ID = Pattern.compile("[a-z][a-z0-9-]{0,63}");
+    /** La ligne {@code id:} de premier niveau de {@code app.yaml}, sans guillemets (échec fermé sinon). */
+    private static final Pattern ID_LINE = Pattern.compile("(?m)^id:[ \\t]+([a-z][a-z0-9-]{0,63})[ \\t]*\\r?$");
     private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9_.-]*");
 
     private UiAppFiles() {}
+
+    public static boolean isValidId(String id) {
+        return id != null && APP_ID.matcher(id).matches();
+    }
+
+    /** L'identifiant déclaré par {@code app.yaml} de l'interface, s'il est lisible et de forme valide. */
+    public static java.util.Optional<String> declaredId(Map<String, String> files) {
+        String manifest = files.get("app.yaml");
+        if (manifest == null) {
+            return java.util.Optional.empty();
+        }
+        java.util.regex.Matcher m = ID_LINE.matcher(manifest);
+        return m.find() ? java.util.Optional.of(m.group(1)) : java.util.Optional.empty();
+    }
 
     /** Un chemin relatif à {@code ui/} : segments simples séparés par {@code /}, jamais absolu, jamais {@code ..}. */
     public static void requireSafePath(String path) {

@@ -3,6 +3,7 @@ package be.myrmacta.infrastructure.persistence.promotion;
 import be.myrmacta.domain.promotion.model.UiAppSnapshot;
 import be.myrmacta.domain.promotion.port.out.UiAppRepository;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
@@ -26,16 +27,29 @@ class JpaUiAppRepositoryAdapter implements UiAppRepository {
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<UiAppSnapshot> find(String tenantId) {
-        return repository.findById(tenantId).filter(e -> e.version > 0).map(this::toDomain);
+    public Optional<UiAppSnapshot> find(String tenantId, String appId) {
+        return repository.findById(new UiAppId(tenantId, appId)).filter(e -> e.version > 0).map(this::toDomain);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UiAppSnapshot> list(String tenantId) {
+        return repository.listByTenant(tenantId).stream().map(this::toDomain).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Usage usageExcluding(String tenantId, String appId) {
+        Object[] row = repository.usageExcluding(tenantId, appId).getFirst();
+        return new Usage(((Number) row[0]).intValue(), ((Number) row[1]).longValue());
     }
 
     @Override
     @Transactional
-    public UiAppSnapshot replace(String tenantId, Map<String, String> files, String sha256, String actorId, Instant at) {
+    public UiAppSnapshot replace(String tenantId, String appId, Map<String, String> files, String sha256, String actorId, Instant at) {
         // La ligne existe puis est verrouillée : deux remplacements simultanés se suivent, chacun compte une version.
-        repository.ensureRow(tenantId);
-        UiAppJpaEntity entity = repository.lockByTenantId(tenantId).orElseThrow();
+        repository.ensureRow(tenantId, appId);
+        UiAppJpaEntity entity = repository.lockById(tenantId, appId).orElseThrow();
         entity.files = mapper.writeValueAsString(files);
         entity.sha256 = sha256;
         entity.version = entity.version + 1;
@@ -45,6 +59,6 @@ class JpaUiAppRepositoryAdapter implements UiAppRepository {
     }
 
     private UiAppSnapshot toDomain(UiAppJpaEntity entity) {
-        return new UiAppSnapshot(mapper.readValue(entity.files, FILES), entity.sha256, entity.version);
+        return new UiAppSnapshot(entity.id.appId, mapper.readValue(entity.files, FILES), entity.sha256, entity.version);
     }
 }

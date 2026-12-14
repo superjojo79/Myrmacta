@@ -1338,7 +1338,7 @@ class ConfigurationPromotionUseCaseTest {
         var seen = new java.util.concurrent.atomic.AtomicReference<Map<String, String>>();
         var current = new BundleEntry(ArtifactType.DOSSIER_TYPE, "OLD", "{\"code\":\"OLD\"}".getBytes(StandardCharsets.UTF_8));
         var incoming = json(ArtifactType.DOSSIER_TYPE, "NEW", typeDoc("NEW"));
-        var ui = new BundleEntry(ArtifactType.UI_APP, "app", CODEC.encode(new be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc(
+        var ui = new BundleEntry(ArtifactType.UI_APP, "demo", CODEC.encode(new be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc(
                 Map.of("app.yaml", "id: demo\n"))));
         var useCase = newUseCase(CODEC, f -> {
             seen.set(f);
@@ -1356,7 +1356,7 @@ class ConfigurationPromotionUseCaseTest {
             be.myrmacta.domain.promotion.port.out.UiValidator.Result.valid(List.of());
 
     private static BundleEntry uiEntry() {
-        return new BundleEntry(ArtifactType.UI_APP, "app", CODEC.encode(new be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc(
+        return new BundleEntry(ArtifactType.UI_APP, "demo", CODEC.encode(new be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc(
                 Map.of("app.yaml", "id: demo\n"))));
     }
 
@@ -1459,7 +1459,9 @@ class ConfigurationPromotionUseCaseTest {
 
     private static be.myrmacta.domain.promotion.artifact.UiAppArtifacts emptyUi(be.myrmacta.domain.promotion.port.out.UiValidator validator) {
         var repository = mock(be.myrmacta.domain.promotion.port.out.UiAppRepository.class);
-        org.mockito.Mockito.when(repository.find(org.mockito.ArgumentMatchers.anyString())).thenReturn(java.util.Optional.empty());
+        org.mockito.Mockito.when(repository.find(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(java.util.Optional.empty());
+        org.mockito.Mockito.when(repository.usageExcluding(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(new be.myrmacta.domain.promotion.port.out.UiAppRepository.Usage(0, 0));
         return new be.myrmacta.domain.promotion.artifact.UiAppArtifacts("t1", new be.myrmacta.infrastructure.promotion.JsonArtifactCodec(),
                 repository, validator, java.time.Instant::now);
     }

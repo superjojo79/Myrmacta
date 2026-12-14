@@ -73,12 +73,12 @@ class UiAppPersistenceIT {
 
     @Test
     void theInterfaceIsReplacedAsAWholeAndItsVersionGrows() {
-        assertThat(repository.find(TENANT)).isEmpty();
-        var first = repository.replace(TENANT, FILES, "aaa", "u1", Instant.parse("2026-12-12T10:00:00Z"));
+        assertThat(repository.find(TENANT, "demo")).isEmpty();
+        var first = repository.replace(TENANT, "demo", FILES, "aaa", "u1", Instant.parse("2026-12-12T10:00:00Z"));
         assertThat(first.version()).isEqualTo(1);
-        var second = repository.replace(TENANT, Map.of("app.yaml", "id: other\n"), "bbb", "u2", Instant.parse("2026-12-12T11:00:00Z"));
+        var second = repository.replace(TENANT, "demo", Map.of("app.yaml", "id: other\n"), "bbb", "u2", Instant.parse("2026-12-12T11:00:00Z"));
         assertThat(second.version()).isEqualTo(2);
-        var read = repository.find(TENANT).orElseThrow();
+        var read = repository.find(TENANT, "demo").orElseThrow();
         assertThat(read.files()).containsOnlyKeys("app.yaml");
         assertThat(read.sha256()).isEqualTo("bbb");
         assertThat(jdbc.queryForObject("select count(*) from ui_app", Integer.class)).isEqualTo(1);
@@ -89,22 +89,48 @@ class UiAppPersistenceIT {
         var json = new JsonArtifactCodec();
         var zip = new ZipConfigurationBundleCodec();
         var bundle = new ConfigurationBundle(4, Instant.parse("2026-12-12T10:00:00Z"), "source", "0.1",
-                List.of(new BundleEntry(ArtifactType.UI_APP, "app", json.encode(new UiAppDoc(FILES)))));
+                List.of(new BundleEntry(ArtifactType.UI_APP, "demo", json.encode(new UiAppDoc(FILES)))));
         ConfigurationBundle received = zip.read(zip.write(bundle));
 
         var plan = importUseCase.plan(ADMIN, received, Map.of(), Channel.ADMIN);
         assertThat(plan.entries()).singleElement().satisfies(e -> assertThat(e.action()).isEqualTo(PlanAction.CREATE));
         var report = importUseCase.apply(ADMIN, received, Map.of(), Map.of(), null, Channel.ADMIN);
         assertThat(report.entries()).singleElement().satisfies(e -> assertThat(e.outcome()).isEqualTo(ImportOutcome.APPLIED));
-        assertThat(repository.find(TENANT).orElseThrow().files()).isEqualTo(new java.util.TreeMap<>(FILES));
+        assertThat(repository.find(TENANT, "demo").orElseThrow().files()).isEqualTo(new java.util.TreeMap<>(FILES));
 
         ConfigurationBundle exported = exportUseCase.export(ADMIN, "target");
         assertThat(exported.formatVersion()).isEqualTo(4);
-        assertThat(exported.find(ArtifactType.UI_APP, "app").orElseThrow().sha256())
-                .isEqualTo(received.find(ArtifactType.UI_APP, "app").orElseThrow().sha256());
+        assertThat(exported.find(ArtifactType.UI_APP, "demo").orElseThrow().sha256())
+                .isEqualTo(received.find(ArtifactType.UI_APP, "demo").orElseThrow().sha256());
         assertThat(importUseCase.plan(ADMIN, exported, Map.of(), Channel.ADMIN).entries().stream()
                 .filter(e -> e.type() == ArtifactType.UI_APP))
                 .singleElement().satisfies(e -> assertThat(e.action()).isEqualTo(PlanAction.UNCHANGED));
+    }
+
+    @Test
+    void severalInterfacesAreStoredIndependentlyAndCounted() {
+        Instant at = Instant.parse("2026-12-14T10:00:00Z");
+        repository.replace(TENANT, "alpha", Map.of("app.yaml", "id: alpha\n"), "a", "u1", at);
+        repository.replace(TENANT, "beta", Map.of("app.yaml", "id: beta\n", "x", "123"), "b", "u1", at);
+        repository.replace(TENANT, "alpha", Map.of("app.yaml", "id: alpha\n", "y", "1"), "a2", "u1", at);
+        assertThat(repository.list(TENANT)).extracting("appId").containsExactly("alpha", "beta");
+        assertThat(repository.find(TENANT, "alpha").orElseThrow().version()).isEqualTo(2);
+        assertThat(repository.find(TENANT, "beta").orElseThrow().version()).isEqualTo(1);
+        long betaChars = jdbc.queryForObject("select length(files) from ui_app where app_id = 'beta'", Long.class);
+        assertThat(repository.usageExcluding(TENANT, "alpha")).isEqualTo(new UiAppRepository.Usage(1, betaChars));
+        assertThat(repository.usageExcluding(TENANT, "gamma").apps()).isEqualTo(2);
+    }
+
+    /** L'expression de la migration 060 : l'identifiant d'une ligne existante est celui de son app.yaml, à défaut « app ». */
+    @Test
+    void theMigrationDerivesTheIdFromAppYamlOrFallsBackToApp() {
+        String sql = "select coalesce(substring((?::json ->> 'app.yaml') from "
+                + "'(?n)^id:[ \\t]+([a-z][a-z0-9-]{0,63})[ \\t]*\\r?$'), 'app')";
+        assertThat(jdbc.queryForObject(sql, String.class, "{\"app.yaml\":\"ui-format: 0.1.0\\nid: onboarding-collaborateur\\nlabel: x\\n\"}"))
+                .isEqualTo("onboarding-collaborateur");
+        assertThat(jdbc.queryForObject(sql, String.class, "{\"app.yaml\":\"label: x\\n\"}")).isEqualTo("app");
+        assertThat(jdbc.queryForObject(sql, String.class, "{}")).isEqualTo("app");
+        assertThat(jdbc.queryForObject(sql, String.class, "{\"app.yaml\":\"  id: nested\\n\"}")).isEqualTo("app");
     }
 
     @Test
@@ -125,7 +151,7 @@ class UiAppPersistenceIT {
                     int n = who;
                     calls.add(pool.submit(() -> {
                         barrier.await();
-                        return repository.replace(TENANT, Map.of("app.yaml", "id: " + n + "\n"), "sha" + n, "u" + n,
+                        return repository.replace(TENANT, "demo", Map.of("app.yaml", "id: " + n + "\n"), "sha" + n, "u" + n,
                                 Instant.parse("2026-12-12T10:00:00Z")).version();
                     }));
                 }
@@ -134,7 +160,7 @@ class UiAppPersistenceIT {
                     versions.add(call.get(30, java.util.concurrent.TimeUnit.SECONDS));
                 }
                 assertThat(versions).containsExactly(base + 1, base + 2);
-                assertThat(repository.find(TENANT).orElseThrow().version()).isEqualTo(base + 2);
+                assertThat(repository.find(TENANT, "demo").orElseThrow().version()).isEqualTo(base + 2);
             }
         } finally {
             pool.shutdownNow();

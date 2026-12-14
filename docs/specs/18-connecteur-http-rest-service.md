@@ -277,4 +277,4 @@ Une instance `http-rest` peut **exposer des lectures** à l'interface applicativ
   réduit au schéma de la réponse. 404 non exposé, 403 groupe, 400 entrée (clé non déclarée comprise), 502 service ou taille, 429 plafond.
 - **Sécurité** : jamais d'appel direct du navigateur au service ; le contrat valide l'entrée en `ENFORCE` ; rien du service
   (en-têtes, erreurs) n'est relayé. Détails et limites : [§168](../decisions/168-lectures-exposees-a-l-interface-applicative.md).
-
+- **Contrat redéfini** : activer une révision qui change une opération exposée (chemin, méthode, entrées, réponse, schémas atteints) n'est pas bloqué mais signalé : `exposedReadsRedefined` au `dryRun` du `PUT …/contract`, et `ui_read_redefined` au journal d'audit à l'activation.

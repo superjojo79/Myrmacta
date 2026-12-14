@@ -42,6 +42,8 @@ class ManageConnectorContractUseCaseImplTest {
     private final ConnectorInstanceRepository instances = mock(ConnectorInstanceRepository.class);
     private final ConnectorContractRepository contracts = mock(ConnectorContractRepository.class);
     private final JsonSchemaChecker checker = mock(JsonSchemaChecker.class);
+    private final be.myrmacta.domain.connector.port.out.UiReadsReader reader = mock(be.myrmacta.domain.connector.port.out.UiReadsReader.class);
+    private final be.myrmacta.domain.connector.port.out.UiReadsAudit audit = mock(be.myrmacta.domain.connector.port.out.UiReadsAudit.class);
     private final AccessContext.User admin = new AccessContext.User("admin", Set.of("TENANT_ADMIN"));
     private final AccessContext.User flow = new AccessContext.User("flow", Set.of("WORKFLOW_ADMIN"));
     private final AccessContext.User viewer = new AccessContext.User("viewer", Set.of("DOSSIER_VIEWER"));
@@ -51,7 +53,8 @@ class ManageConnectorContractUseCaseImplTest {
     @BeforeEach
     void setUp() {
         useCase = new ManageConnectorContractUseCaseImpl(
-                instances, contracts, checker, new TenantAdminGuard(), Clock.fixed(NOW, ZoneOffset.UTC));
+                instances, contracts, checker, new TenantAdminGuard(), Clock.fixed(NOW, ZoneOffset.UTC), reader, audit);
+        when(reader.of(any())).thenReturn(be.myrmacta.domain.connector.contract.UiReads.none());
         when(instances.findByIdAndTenantId(instanceId, TENANT))
                 .thenReturn(Optional.of(new ConnectorInstanceData(instanceId, TENANT, "n", "http-rest", true, Map.of())));
     }
@@ -128,5 +131,56 @@ class ManageConnectorContractUseCaseImplTest {
         assertThatThrownBy(() -> useCase.get(other, TENANT, admin)).isInstanceOf(ConnectorValidationException.class);
         assertThatThrownBy(() -> useCase.get(UUID.randomUUID(), TENANT, admin))
                 .isInstanceOf(ConnectorInstanceNotFoundException.class);
+    }
+
+    private ConnectorContract active(ContractDraft draft) {
+        return new ConnectorContract(instanceId, TENANT, 1, true, draft, "a".repeat(64), NOW, "x");
+    }
+
+    private ContractDraft withPath(String path) {
+        return new ContractDraft(Map.of(), java.util.List.of(new be.myrmacta.domain.connector.contract.ConnectorOperation(
+                "getClient", "GET", path, null, null, null, null, null,
+                Map.of("200", new be.myrmacta.domain.connector.contract.ConnectorOperation.BodySpec("application/json", Map.of("type", "object"))))));
+    }
+
+    @Test
+    void replace_auditsAnExposedReadTheNewContractRedefines() {
+        when(reader.of(any())).thenReturn(be.myrmacta.domain.connector.contract.UiReads.parse(Map.of("getClient", java.util.List.of("RH"))));
+        when(contracts.findActive(TENANT, instanceId)).thenReturn(Optional.of(active(withPath("/c"))));
+        ContractDraft next = withPath("/c/full");
+        when(contracts.appendRevision(eq(TENANT), eq(instanceId), eq(next), any(), eq(NOW), eq("admin")))
+                .thenReturn(new ConnectorContract(instanceId, TENANT, 2, true, next, "h".repeat(64), NOW, "admin"));
+
+        useCase.replace(instanceId, TENANT, next, admin);
+
+        verify(audit).exposedReadRedefined(instanceId, "getClient", "admin");
+    }
+
+    @Test
+    void replace_doesNotAuditAnUnchangedOrUnexposedOperationNorAFirstContract() {
+        ContractDraft same = withPath("/c");
+        when(contracts.appendRevision(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new ConnectorContract(instanceId, TENANT, 2, true, same, "h".repeat(64), NOW, "admin"));
+        when(reader.of(any())).thenReturn(be.myrmacta.domain.connector.contract.UiReads.parse(Map.of("getClient", java.util.List.of("RH"))));
+        when(contracts.findActive(TENANT, instanceId)).thenReturn(Optional.of(active(same)));
+        useCase.replace(instanceId, TENANT, withPath("/c"), admin);
+        when(contracts.findActive(TENANT, instanceId)).thenReturn(Optional.empty());
+        useCase.replace(instanceId, TENANT, withPath("/other"), admin);
+        when(reader.of(any())).thenReturn(be.myrmacta.domain.connector.contract.UiReads.none());
+        when(contracts.findActive(TENANT, instanceId)).thenReturn(Optional.of(active(same)));
+        useCase.replace(instanceId, TENANT, withPath("/other"), admin);
+        when(reader.of(any())).thenThrow(new IllegalArgumentException("bad marking"));
+        useCase.replace(instanceId, TENANT, withPath("/other"), admin);
+        verify(audit, never()).exposedReadRedefined(any(), any(), any());
+    }
+
+    @Test
+    void exposedReadsRedefinedBy_listsThemForTheAdminAndIsGuarded() {
+        when(reader.of(any())).thenReturn(be.myrmacta.domain.connector.contract.UiReads.parse(Map.of("getClient", java.util.List.of("RH"))));
+        when(contracts.findActive(TENANT, instanceId)).thenReturn(Optional.of(active(withPath("/a"))));
+        assertThat(useCase.exposedReadsRedefinedBy(instanceId, TENANT, withPath("/b"), admin)).containsExactly("getClient");
+        assertThat(useCase.exposedReadsRedefinedBy(instanceId, TENANT, withPath("/a"), admin)).isEmpty();
+        assertThatThrownBy(() -> useCase.exposedReadsRedefinedBy(instanceId, TENANT, withPath("/b"), viewer))
+                .isInstanceOf(AccessDeniedException.class);
     }
 }

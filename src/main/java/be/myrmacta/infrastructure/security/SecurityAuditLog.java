@@ -55,6 +55,18 @@ public final class SecurityAuditLog {
     }
 
     /**
+     * Un contrat activé redéfinit une opération exposée à l'interface applicative : les groupes du marquage la lisent désormais
+     * telle que redéfinie. L'identifiant d'opération vient d'un contrat validé ({@code ContractRules}), jamais d'une valeur de données.
+     */
+    public static void uiReadRedefined(UUID instanceId, String operationId, String actorId) {
+        LOGGER.warn(
+                "event=ui_read_redefined instanceId={} operationId={} actor={}",
+                instanceId,
+                operationId,
+                actorId);
+    }
+
+    /**
      * A {@code sensitive} dossier field was changed via {@code PATCH .../fields}. INFO level —
      * this is a legitimate, authorized edit, not a denial — logged for traceability only. Never
      * logs the field's value, only its name.

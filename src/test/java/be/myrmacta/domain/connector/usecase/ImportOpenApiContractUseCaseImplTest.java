@@ -62,6 +62,11 @@ class ImportOpenApiContractUseCaseImplTest {
         }
 
         @Override
+        public java.util.List<String> exposedReadsRedefinedBy(UUID id, String tenant, ContractDraft d, AccessContext.User actor) {
+            return java.util.List.of();
+        }
+
+        @Override
         public void validate(UUID id, String tenant, ContractDraft draft, AccessContext.User actor) {
             calls.add("validate");
         }

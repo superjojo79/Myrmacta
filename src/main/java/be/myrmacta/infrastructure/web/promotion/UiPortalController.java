@@ -1,6 +1,9 @@
 package be.myrmacta.infrastructure.web.promotion;
 
 import be.myrmacta.domain.promotion.model.UiAppFile;
+import be.myrmacta.domain.promotion.model.UiAppViewer;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import be.myrmacta.domain.promotion.port.in.UiAppQueryUseCase;
 import io.swagger.v3.oas.annotations.Hidden;
 import java.io.IOException;
@@ -60,10 +63,11 @@ class UiPortalController {
      * (aucun script, aucune ressource), même ouvert directement.
      */
     @GetMapping("/app/{id}/_ui/{*path}")
-    ResponseEntity<byte[]> file(@PathVariable("id") String id, @PathVariable("path") String path, WebRequest request) {
+    ResponseEntity<byte[]> file(
+            @PathVariable("id") String id, @PathVariable("path") String path, WebRequest request, Authentication authentication) {
         String relative = path.startsWith("/") ? path.substring(1) : path;
         String type = contentType(relative);
-        java.util.Optional<UiAppFile> file = type == null ? java.util.Optional.empty() : apps.file(id, relative);
+        java.util.Optional<UiAppFile> file = type == null ? java.util.Optional.empty() : apps.file(id, relative, viewer(authentication));
         if (file.isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore()).build();
         }
@@ -86,6 +90,15 @@ class UiPortalController {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "2").cacheControl(CacheControl.noStore()).build();
     }
 
+    /** L'utilisateur connecté (sujet OIDC) et s'il administre le tenant ; sans principal OIDC, personne : tout est refusé. */
+    private static UiAppViewer viewer(Authentication authentication) {
+        if (authentication == null || !(authentication.getPrincipal() instanceof OidcUser user)) {
+            return new UiAppViewer(null, false);
+        }
+        boolean admin = authentication.getAuthorities().stream().anyMatch(a -> "ROLE_TENANT_ADMIN".equals(a.getAuthority()));
+        return new UiAppViewer(user.getSubject(), admin);
+    }
+
     /** Le type d'un fichier servi d'après son extension, ou {@code null} : seul ce que {@code ui/} contient est servi. */
     static String contentType(String path) {
         int dot = path.lastIndexOf('.');
@@ -99,8 +112,8 @@ class UiPortalController {
     }
 
     @GetMapping({"/app/{id}", "/app/{id}/", "/app/{id}/{*route}"})
-    ResponseEntity<String> shell(@PathVariable("id") String id) {
-        if (!apps.exists(id)) {
+    ResponseEntity<String> shell(@PathVariable("id") String id, Authentication authentication) {
+        if (!apps.exists(id, viewer(authentication))) {
             return notFound();
         }
         String root = HtmlUtils.htmlEscape(contextPath);

@@ -54,6 +54,11 @@ public final class SecurityAuditLog {
                 outcome);
     }
 
+    /** Les groupes autorisés à ouvrir une interface applicative ont été remplacés (le nombre seulement, jamais les codes saisis). */
+    public static void uiAppAccess(String actorId, String appId, int groups) {
+        LOGGER.info("event=ui_app_access actor={} appId={} groups={}", actorId, appId, groups);
+    }
+
     /**
      * Un contrat activé redéfinit une opération exposée à l'interface applicative : les groupes du marquage la lisent désormais
      * telle que redéfinie. L'identifiant d'opération vient d'un contrat validé ({@code ContractRules}), jamais d'une valeur de données.

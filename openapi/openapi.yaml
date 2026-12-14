@@ -147,6 +147,30 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/UserGroupResponse"
+  /api/ui-apps/{id}/access:
+    put:
+      tags:
+      - ui-app-access-controller
+      operationId: setAccess
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UiAppAccessRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UiAppAccessResponse"
   /api/tenant/sla-settings:
     get:
       tags:
@@ -3349,6 +3373,20 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/UserGroupOptionResponse"
+  /api/ui-apps:
+    get:
+      tags:
+      - ui-app-access-controller
+      operationId: list_8
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UiAppAccessResponse"
   /api/task-question-schemas/{schemaKey}/runtime:
     get:
       tags:
@@ -3526,7 +3564,7 @@ paths:
     get:
       tags:
       - operational-report-controller
-      operationId: list_8
+      operationId: list_9
       parameters:
       - name: page
         in: query
@@ -3573,7 +3611,7 @@ paths:
     get:
       tags:
       - purge-outbox-controller
-      operationId: list_9
+      operationId: list_10
       parameters:
       - name: status
         in: query
@@ -3673,7 +3711,7 @@ paths:
     get:
       tags:
       - parcours-controller
-      operationId: list_10
+      operationId: list_11
       responses:
         "200":
           description: OK
@@ -3699,7 +3737,7 @@ paths:
     get:
       tags:
       - notification-inbox-controller
-      operationId: list_11
+      operationId: list_12
       parameters:
       - name: page
         in: query
@@ -3828,7 +3866,7 @@ paths:
     get:
       tags:
       - portal-link-admin-controller
-      operationId: list_12
+      operationId: list_13
       parameters:
       - name: dossierId
         in: path
@@ -4063,7 +4101,7 @@ paths:
     get:
       tags:
       - connector-definition-controller
-      operationId: list_13
+      operationId: list_14
       parameters:
       - name: page
         in: query
@@ -4149,7 +4187,7 @@ paths:
     get:
       tags:
       - assistant-controller
-      operationId: list_14
+      operationId: list_15
       responses:
         "200":
           description: OK
@@ -4242,7 +4280,7 @@ paths:
     get:
       tags:
       - drafts-controller
-      operationId: list_15
+      operationId: list_16
       responses:
         "200":
           description: OK
@@ -4423,6 +4461,25 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/UserGroupMemberResponse"
+    UiAppAccessRequest:
+      type: object
+      properties:
+        groups:
+          type: array
+          items:
+            type: string
+    UiAppAccessResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        version:
+          type: integer
+          format: int32
+        groups:
+          type: array
+          items:
+            type: string
     UpsertTenantSlaSettingsRequest:
       type: object
       properties:

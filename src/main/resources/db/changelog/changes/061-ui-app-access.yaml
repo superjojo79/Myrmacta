@@ -1,0 +1,19 @@
+databaseChangeLog:
+  - changeSet:
+      id: 061-ui-app-access
+      author: myrmacta
+      comment: >-
+        Groupes d'utilisateurs autorisés à ouvrir une interface applicative (§169, A3b.1) : une ligne par (interface, code de groupe).
+        Réglage d'administration, hors bundle : remplacer les fichiers d'une interface ne le touche pas. Aucune ligne = personne
+        (hors administrateurs du tenant).
+      changes:
+        - createTable:
+            tableName: ui_app_access
+            columns:
+              - column: {name: tenant_id, type: varchar(64), constraints: {nullable: false}}
+              - column: {name: app_id, type: varchar(64), constraints: {nullable: false}}
+              - column: {name: group_code, type: varchar(64), constraints: {nullable: false}}
+        - addPrimaryKey:
+            tableName: ui_app_access
+            columnNames: tenant_id, app_id, group_code
+            constraintName: pk_ui_app_access

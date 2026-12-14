@@ -20,6 +20,9 @@ public interface UiAppRepository {
     /** Les interfaces en place, triées par identifiant. */
     List<UiAppSnapshot> list(String tenantId);
 
+    /** Version de chaque interface en place (sans lire ses fichiers), triée par identifiant. */
+    java.util.SortedMap<String, Integer> versions(String tenantId);
+
     /** Ce que les interfaces en place occupent hors {@code appIds} : leur nombre et leur taille cumulée (octets du document stocké). */
     Usage usageExcluding(String tenantId, Collection<String> appIds);
 

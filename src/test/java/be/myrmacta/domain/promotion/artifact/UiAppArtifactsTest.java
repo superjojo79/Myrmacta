@@ -58,6 +58,13 @@ class UiAppArtifactsTest {
         }
 
         @Override
+        public java.util.SortedMap<String, Integer> versions(String tenantId) {
+            var result = new java.util.TreeMap<String, Integer>();
+            apps.values().forEach(a -> result.put(a.appId(), a.version()));
+            return result;
+        }
+
+        @Override
         public Usage usageExcluding(String tenantId, java.util.Collection<String> appIds) {
             if (usageOverride != null) {
                 return usageOverride;

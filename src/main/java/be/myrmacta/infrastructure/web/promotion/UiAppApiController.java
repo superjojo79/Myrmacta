@@ -12,6 +12,10 @@ import be.myrmacta.domain.dossier.model.SearchDossiersQuery;
 import be.myrmacta.domain.dossier.port.in.GetDossierTypeUseCase;
 import be.myrmacta.domain.dossier.port.in.GetDossierUseCase;
 import be.myrmacta.domain.dossier.port.in.ListDossierRelationsUseCase;
+import be.myrmacta.domain.workflow.model.MyWorkflowTask;
+import be.myrmacta.domain.workflow.port.in.ListMyTasksUseCase;
+import be.myrmacta.infrastructure.web.ListSorts;
+import be.myrmacta.infrastructure.web.PageQueryParser;
 import be.myrmacta.domain.dossier.port.in.SearchDossiersUseCase;
 import be.myrmacta.domain.promotion.model.UiAppFile;
 import be.myrmacta.domain.promotion.model.UiAppViewer;
@@ -60,6 +64,7 @@ class UiAppApiController {
 
     static final int MAX_PAGE_SIZE = 50;
     static final int MAX_COLUMNS = 10;
+    static final int MAX_TASKS_PAGE_SIZE = 25;
     static final int RATE_PER_MINUTE = 600;
     private static final int MAX_MANIFESTS = 64;
 
@@ -69,6 +74,7 @@ class UiAppApiController {
     private final GetDossierUseCase dossiers;
     private final SearchDossiersUseCase search;
     private final ListDossierRelationsUseCase relations;
+    private final ListMyTasksUseCase tasks;
     private final AccessContextFactory accessContextFactory;
     private final TenantProperties tenantProperties;
     private final SlidingWindowRateLimiter rateLimiter = new SlidingWindowRateLimiter(Clock.systemUTC());
@@ -81,6 +87,7 @@ class UiAppApiController {
             GetDossierUseCase dossiers,
             SearchDossiersUseCase search,
             ListDossierRelationsUseCase relations,
+            ListMyTasksUseCase tasks,
             AccessContextFactory accessContextFactory,
             TenantProperties tenantProperties) {
         this.apps = apps;
@@ -89,6 +96,7 @@ class UiAppApiController {
         this.dossiers = dossiers;
         this.search = search;
         this.relations = relations;
+        this.tasks = tasks;
         this.accessContextFactory = accessContextFactory;
         this.tenantProperties = tenantProperties;
     }
@@ -108,6 +116,11 @@ class UiAppApiController {
     record DossierPageResponse(List<DossierItem> content, int page, int size, long totalElements, int totalPages) {}
 
     record RelationResponse(UUID id, String type, String direction, UUID dossierId, String reference, String dossierTypeCode, String status) {}
+
+    record TaskItem(String id, String name, UUID dossierId, String dossierReference, String dossierType, boolean claimed, boolean mine,
+            Instant createdAt, Double slaRemainingHours, String formKey) {}
+
+    record TaskPageResponse(List<TaskItem> content, int page, int size, boolean hasMore) {}
 
     // ---- accès ----
 
@@ -319,6 +332,41 @@ class UiAppApiController {
                 }
             }
             return ok(result);
+        });
+    }
+
+    /**
+     * Les tâches de l'utilisateur (les siennes et les tâches libres de ses groupes, comme {@code /api/workflow-tasks/mine}), limitées
+     * aux dossiers des types que l'interface déclare. Le filtre s'applique après la pagination : une page peut être creuse, voire vide,
+     * sans être la dernière ; le client continue tant que {@code hasMore}. Aucun total n'est renvoyé (il compterait les tâches hors
+     * périmètre). Page de 25 au plus : chaque ligne coûte la lecture du dossier par le cas d'usage, puis une seconde ici.
+     */
+    @GetMapping("/app/{id}/api/tasks")
+    ResponseEntity<?> tasks(
+            @PathVariable("id") String id,
+            @RequestParam(name = "page", required = false) Integer page,
+            @RequestParam(name = "size", required = false) Integer size,
+            Authentication authentication) {
+        return answer(id, authentication, "tasks", null, scope -> {
+            int pageSize = size == null ? 20 : size;
+            if (pageSize < 1 || pageSize > MAX_TASKS_PAGE_SIZE) {
+                throw new IllegalArgumentException("size");
+            }
+            var result = tasks.listMine(scope.actor(), PageQueryParser.parse(page, pageSize, null, ListSorts.MY_WORKFLOW_TASKS));
+            List<TaskItem> items = new ArrayList<>();
+            for (MyWorkflowTask task : result.content()) {
+                try {
+                    Dossier dossier = dossiers.get(task.dossierId(), scope.actor());
+                    if (!scope.manifest().dossierTypes().contains(dossier.dossierTypeCode())) {
+                        continue;
+                    }
+                    items.add(new TaskItem(task.taskId(), task.name(), task.dossierId(), task.dossierReference(), dossier.dossierTypeCode(),
+                            task.assigneeId() != null, scope.actor().userId().equals(task.assigneeId()), task.createdAt(), task.slaRemainingHours(), task.formKey()));
+                } catch (DossierNotFoundException | be.myrmacta.domain.dossier.model.AccessDeniedException e) {
+                    // la tâche d'un dossier que l'utilisateur ne peut pas lire n'est pas montrée
+                }
+            }
+            return ok(new TaskPageResponse(items, result.page(), result.size(), result.page() + 1 < result.totalPages()));
         });
     }
 

@@ -55,8 +55,8 @@ public final class SecurityAuditLog {
     }
 
     /** Une lecture de l'API d'une interface applicative (§170, A3b.2) : opération fixe et résultat, jamais de paramètre ni de donnée. */
-    public static void uiAppApi(String userId, String appId, String operation, String outcome) {
-        LOGGER.info("event=ui_app_api principal={} appId={} operation={} outcome={}", userId, appId, operation, outcome);
+    public static void uiAppApi(String userId, String appId, String operation, String outcome, java.util.UUID dossierId) {
+        LOGGER.info("event=ui_app_api principal={} appId={} operation={} dossierId={} outcome={}", userId, appId, operation, dossierId, outcome);
     }
 
     /** Les groupes autorisés à ouvrir une interface applicative ont été remplacés (le nombre seulement, jamais les codes saisis). */

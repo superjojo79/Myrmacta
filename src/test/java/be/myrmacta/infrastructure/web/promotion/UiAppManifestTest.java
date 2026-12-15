@@ -73,4 +73,41 @@ class UiAppManifestTest {
     void emptyIsEmpty() {
         assertThat(UiAppManifest.EMPTY.dossierTypes()).isEqualTo(Set.of());
     }
+
+    @Test
+    void aDocumentOfExactlyTheMaximumSizeIsReadAndOneMoreIsNot() {
+        String head = "dossier-types: [A]\n#";
+        String exact = head + "x".repeat(UiAppManifest.MAX_BYTES - head.length());
+        assertThat(exact.length()).isEqualTo(UiAppManifest.MAX_BYTES);
+        assertThat(UiAppManifest.parse(exact).dossierTypes()).containsExactly("A");
+        assertThat(UiAppManifest.parse(exact + "x").dossierTypes()).isEmpty();
+    }
+
+    @Test
+    void roleAndGroupCountsAreBoundedAtTheMaximum() {
+        StringBuilder roles = new StringBuilder("roles:\n");
+        for (int i = 0; i < UiAppManifest.MAX_ENTRIES; i++) {
+            roles.append("  r").append(i).append(": { maps-to: RH }\n");
+        }
+        // "r0" n'est pas un identifiant valide ? il l'est : une lettre puis des chiffres
+        assertThat(UiAppManifest.parse(roles.toString()).roles()).hasSize(UiAppManifest.MAX_ENTRIES);
+        roles.append("  rx: { maps-to: RH }\n");
+        assertThat(UiAppManifest.parse(roles.toString()).roles()).isEmpty();
+
+        StringBuilder groups = new StringBuilder();
+        for (int i = 0; i < UiAppManifest.MAX_ENTRIES; i++) {
+            groups.append(i == 0 ? "" : ",").append("G").append(i < 10 ? "0" : "").append(i);
+        }
+        assertThat(UiAppManifest.parse("roles:\n  a: { maps-to: [" + groups + "] }\n").roles().get("a")).hasSize(UiAppManifest.MAX_ENTRIES);
+        assertThat(UiAppManifest.parse("roles:\n  a: { maps-to: [" + groups + ",GXX] }\n").roles().get("a")).isEmpty();
+    }
+
+    @Test
+    void aliasesAndDeepNestingMakeTheWholeDocumentUnreadable() {
+        assertThat(UiAppManifest.parse("dossier-types: [A]\nx: &t [1]\ny: *t\n").dossierTypes()).isEmpty();
+        String deep = "dossier-types: [A]\nx: " + "[".repeat(20) + "]".repeat(20) + "\n";
+        assertThat(UiAppManifest.parse(deep).dossierTypes()).isEmpty();
+        String shallow = "dossier-types: [A]\nx: " + "[".repeat(10) + "]".repeat(10) + "\n";
+        assertThat(UiAppManifest.parse(shallow).dossierTypes()).containsExactly("A");
+    }
 }

@@ -136,25 +136,28 @@ class UiAppApiController {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore()).build();
     }
 
-    private <T> ResponseEntity<?> answer(String id, Authentication authentication, String operation, java.util.function.Function<Scope, ResponseEntity<?>> handler) {
+    private ResponseEntity<?> answer(String id, Authentication authentication, String operation, UUID dossierId,
+            java.util.function.Function<Scope, ResponseEntity<?>> handler) {
+        UiAppViewer who = UiAppViewers.of(authentication);
+        // le débit d'abord, sur le sujet connecté : un sondage (interface inconnue, hors groupe) est limité comme le reste
+        if (who.userId() != null && !rateLimiter.tryConsume(who.userId(), RATE_PER_MINUTE)) {
+            SecurityAuditLog.uiAppApi(who.userId(), id, operation, "429", dossierId);
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "10").cacheControl(CacheControl.noStore()).build();
+        }
         Optional<Scope> scope = scope(id, authentication);
         if (scope.isEmpty()) {
+            SecurityAuditLog.uiAppApi(who.userId(), id, operation, "404", dossierId);
             return notFound();
-        }
-        Scope s = scope.get();
-        if (!rateLimiter.tryConsume(s.viewer().userId(), RATE_PER_MINUTE)) {
-            SecurityAuditLog.uiAppApi(s.viewer().userId(), id, operation, "RATE_LIMITED");
-            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "10").cacheControl(CacheControl.noStore()).build();
         }
         ResponseEntity<?> response;
         try {
-            response = handler.apply(s);
+            response = handler.apply(scope.get());
         } catch (DossierNotFoundException | be.myrmacta.domain.dossier.model.AccessDeniedException e) {
             response = notFound();
         } catch (IllegalArgumentException e) {
             response = ResponseEntity.status(HttpStatus.BAD_REQUEST).cacheControl(CacheControl.noStore()).build();
         }
-        SecurityAuditLog.uiAppApi(s.viewer().userId(), id, operation, String.valueOf(response.getStatusCode().value()));
+        SecurityAuditLog.uiAppApi(who.userId(), id, operation, String.valueOf(response.getStatusCode().value()), dossierId);
         return response;
     }
 
@@ -166,7 +169,7 @@ class UiAppApiController {
 
     @GetMapping("/app/{id}/api/me")
     ResponseEntity<?> me(@PathVariable("id") String id, Authentication authentication) {
-        return answer(id, authentication, "me", scope -> {
+        return answer(id, authentication, "me", null, scope -> {
             Set<String> memberOf = groups.groupsOf(scope.viewer().userId());
             TreeSet<String> roles = new TreeSet<>();
             for (Map.Entry<String, Set<String>> role : scope.manifest().roles().entrySet()) {
@@ -181,7 +184,7 @@ class UiAppApiController {
 
     @GetMapping("/app/{id}/api/dossier-types/{code}")
     ResponseEntity<?> dossierType(@PathVariable("id") String id, @PathVariable("code") String code, Authentication authentication) {
-        return answer(id, authentication, "dossier-type", scope -> {
+        return answer(id, authentication, "dossier-type", null, scope -> {
             if (!scope.manifest().dossierTypes().contains(code)) {
                 return notFound();
             }
@@ -205,7 +208,7 @@ class UiAppApiController {
             @RequestParam(name = "columns", required = false) String columns,
             @io.swagger.v3.oas.annotations.Parameter(hidden = true) @RequestParam Map<String, String> allParams,
             Authentication authentication) {
-        return answer(id, authentication, "dossiers", scope -> {
+        return answer(id, authentication, "dossiers", null, scope -> {
             if (type == null || !scope.manifest().dossierTypes().contains(type)) {
                 return notFound();
             }
@@ -217,7 +220,12 @@ class UiAppApiController {
             SearchDossiersQuery query = SearchDossiersQuery.of(base.status(), base.dossierTypeCode(), base.referencePrefix(), base.page(),
                     base.size(), DossierListQueryParser.parseFieldConditions(allParams));
             List<String> wanted = columns(columns);
-            DossierType dossierType = wanted.isEmpty() ? null : types.getByCode(tenantProperties.id(), type, scope.actor());
+            DossierType dossierType;
+            try {
+                dossierType = wanted.isEmpty() ? null : types.getByCode(tenantProperties.id(), type, scope.actor());
+            } catch (be.myrmacta.domain.dossier.model.AccessDeniedException e) {
+                return ok(new DossierPageResponse(List.of(), query.page(), query.size(), 0, 0));
+            }
             if (dossierType != null) {
                 for (String name : wanted) {
                     if (dossierType.fieldDefinitions().stream().noneMatch(d -> d.name().equals(name))) {
@@ -228,7 +236,11 @@ class UiAppApiController {
             DossierPage result = search.search(tenantProperties.id(), query, scope.actor());
             List<DossierItem> items = new ArrayList<>();
             for (DossierListItem item : result.content()) {
-                items.add(item(item, wanted, dossierType, scope.actor()));
+                try {
+                    items.add(item(item, wanted, dossierType, scope.actor()));
+                } catch (DossierNotFoundException e) {
+                    // purgé entre la recherche et la lecture : la ligne disparaît, pas la page
+                }
             }
             return ok(new DossierPageResponse(items, result.page(), result.size(), result.totalElements(), result.totalPages()));
         });
@@ -272,19 +284,28 @@ class UiAppApiController {
 
     @GetMapping("/app/{id}/api/dossiers/{dossierId}")
     ResponseEntity<?> dossier(@PathVariable("id") String id, @PathVariable("dossierId") UUID dossierId, Authentication authentication) {
-        return answer(id, authentication, "dossier", scope -> {
+        return answer(id, authentication, "dossier", dossierId, scope -> {
             Dossier dossier = dossiers.get(dossierId, scope.actor());
             if (!scope.manifest().dossierTypes().contains(dossier.dossierTypeCode())) {
                 return notFound();
             }
+            // seulement les champs que le type déclare (une clé orpheline d'un ancien schéma n'est pas renvoyée) ; les sensibles sont
+            // masqués par le cas d'usage pour tout autre qu'un administrateur, comme par /api/dossiers/{id}
+            DossierType type = types.getByCode(tenantProperties.id(), dossier.dossierTypeCode(), scope.actor());
+            Map<String, Object> fields = new LinkedHashMap<>();
+            for (FieldDefinition definition : type.fieldDefinitions()) {
+                if (dossier.fields().containsKey(definition.name())) {
+                    fields.put(definition.name(), dossier.fields().get(definition.name()));
+                }
+            }
             return ok(new DossierItem(dossier.id(), dossier.reference(), dossier.label(), dossier.dossierTypeCode(), dossier.status().name(),
-                    dossier.createdAt(), dossier.updatedAt() != null ? dossier.updatedAt() : dossier.createdAt(), dossier.fields()));
+                    dossier.createdAt(), dossier.updatedAt() != null ? dossier.updatedAt() : dossier.createdAt(), fields));
         });
     }
 
     @GetMapping("/app/{id}/api/dossiers/{dossierId}/relations")
     ResponseEntity<?> dossierRelations(@PathVariable("id") String id, @PathVariable("dossierId") UUID dossierId, Authentication authentication) {
-        return answer(id, authentication, "relations", scope -> {
+        return answer(id, authentication, "relations", dossierId, scope -> {
             Dossier dossier = dossiers.get(dossierId, scope.actor());
             if (!scope.manifest().dossierTypes().contains(dossier.dossierTypeCode())) {
                 return notFound();
@@ -299,6 +320,18 @@ class UiAppApiController {
             }
             return ok(result);
         });
+    }
+
+    /** Toute autre route sous l'API : 404 vide (jamais la coquille HTML). */
+    @GetMapping({"/app/{id}/api", "/app/{id}/api/", "/app/{id}/api/{*rest}"})
+    ResponseEntity<Void> unknownRoute() {
+        return notFound();
+    }
+
+    /** Trop de lectures d'interfaces en cours : refusé après l'attente maximale, à réessayer. */
+    @ExceptionHandler(be.myrmacta.domain.promotion.model.UiAppBusyException.class)
+    ResponseEntity<Void> busy() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "2").cacheControl(CacheControl.noStore()).build();
     }
 
     /** Un identifiant de dossier mal formé : même 404 vide. */

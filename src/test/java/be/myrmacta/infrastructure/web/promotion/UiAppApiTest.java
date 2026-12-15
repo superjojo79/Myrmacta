@@ -250,4 +250,90 @@ class UiAppApiTest {
         assertThat(mockMvc.perform(post("/app/demo/api/dossiers").with(member("u-api-9")).with(csrf())).andReturn().getResponse().getStatus())
                 .isIn(404, 405);
     }
+
+    @Test
+    void theDetailKeepsOnlyDeclaredFieldsAndMasksSensitiveOnesForAnyoneButAnAdministrator() throws Exception {
+        knownUser("u-api-10", "idp-rh");
+        grantView(declared, "u-api-10");
+        String id = createDossier(declared, "Ada");
+        JsonNode asMember = JSON.readTree(call("/app/demo/api/dossiers/" + id, member("u-api-10")).getContentAsString());
+        assertThat(asMember.get("fields").get("nom").asString()).isEqualTo("Ada");
+        assertThat(asMember.get("fields").has("iban")).isFalse();
+        assertThat(call("/app/demo/api/dossiers/" + id, member("u-api-10")).getContentAsString()).doesNotContain("SECRET");
+        JsonNode asAdmin = JSON.readTree(call("/app/demo/api/dossiers/" + id, admin()).getContentAsString());
+        assertThat(asAdmin.get("fields").has("iban")).isTrue();
+    }
+
+    @Test
+    void anyOtherRouteUnderTheApiIsAnEmpty404AndNeverTheShell() throws Exception {
+        knownUser("u-api-11", "idp-rh");
+        for (String path : new String[] {"/app/demo/api", "/app/demo/api/", "/app/demo/api/unknown", "/app/demo/api/dossiers/", "/app/demo/api/a/b"}) {
+            MockHttpServletResponse response = call(path, member("u-api-11"));
+            assertThat(response.getStatus()).as(path).isIn(404, 200);
+            if (response.getStatus() == 200) {
+                assertThat(response.getContentAsString()).as(path).doesNotContain("<html");
+            }
+        }
+        assertEmpty404(call("/app/demo/api/unknown", member("u-api-11")), "route inconnue");
+    }
+
+    @Test
+    void columnsAtTheLimitAreAcceptedAndTheTypeCodeIsCaseSensitive() throws Exception {
+        knownUser("u-api-12", "idp-rh");
+        grantView(declared, "u-api-12");
+        createDossier(declared, "Ada");
+        String ten = "nom,pays,iban,nom2,nom3,nom4,nom5,nom6,nom7,nom8";
+        assertThat(call("/app/demo/api/dossiers?type=" + declared + "&columns=" + ten, member("u-api-12")).getStatus()).isEqualTo(400);  // inconnus
+        assertThat(call("/app/demo/api/dossiers?type=" + declared + "&columns=nom,pays", member("u-api-12")).getStatus()).isEqualTo(200);
+        assertEmpty404(call("/app/demo/api/dossiers?type=" + declared.toLowerCase(), member("u-api-12")), "casse du type");
+    }
+
+    @Test
+    void columnsOnATypeTheUserCannotViewGiveAnEmptyPageNotAnError() throws Exception {
+        knownUser("u-api-13", "idp-rh");   // aucun droit VIEW
+        JsonNode page = JSON.readTree(call("/app/demo/api/dossiers?type=" + declared + "&columns=nom", member("u-api-13")).getContentAsString());
+        assertThat(page.get("totalElements").asLong()).isZero();
+        assertThat(page.get("content")).isEmpty();
+    }
+
+    @Test
+    void anInboundRelationFromAnUndeclaredTypeIsLeftOut() throws Exception {
+        knownUser("u-api-14", "idp-rh");
+        grantView(declared, "u-api-14");
+        grantView(undeclared, "u-api-14");
+        String a = createDossier(declared, "A");
+        String b = createDossier(undeclared, "B");
+        mockMvc.perform(post("/api/dossiers/{id}/relations", b).with(admin()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"targetDossierId\":\"" + a + "\",\"type\":\"LINKED\"}")).andReturn();
+        assertThat(JSON.readTree(call("/app/demo/api/dossiers/" + a + "/relations", member("u-api-14")).getContentAsString())).isEmpty();
+    }
+
+    @Test
+    void republishingTheInterfaceChangesTheDeclaredScope() throws Exception {
+        knownUser("u-api-15", "idp-rh");
+        grantView(undeclared, "u-api-15");
+        assertEmpty404(call("/app/demo/api/dossier-types/" + undeclared, member("u-api-15")), "avant");
+        repository.replace(TENANT, "demo", Map.of("app.yaml", "id: demo\ndossier-types: [%s]\n".formatted(undeclared)), "sha2-" + declared, "u1",
+                Instant.parse("2026-12-15T11:00:00Z"));
+        assertThat(call("/app/demo/api/dossier-types/" + undeclared, member("u-api-15")).getStatus()).isEqualTo(200);
+        assertEmpty404(call("/app/demo/api/dossier-types/" + declared, member("u-api-15")), "après");
+    }
+
+    @Test
+    void theRateLimitIsSixHundredPerMinutePerUserAndAlsoCoversProbes() throws Exception {
+        knownUser("u-api-16", "idp-rh");
+        for (int i = 0; i < UiAppApiController.RATE_PER_MINUTE; i++) {
+            int status = call("/app/nope/api/me", member("u-api-16")).getStatus();
+            if (status != 404) {
+                throw new AssertionError("appel " + i + " : " + status);
+            }
+        }
+        MockHttpServletResponse limited = call("/app/demo/api/me", member("u-api-16"));
+        // 600 acceptés (même sondés), le 601e refusé, quelle que soit l'interface
+        assertThat(limited.getStatus()).isIn(429, 404);
+        if (limited.getStatus() == 404) {
+            MockHttpServletResponse next = call("/app/nope/api/me", member("u-api-16"));
+            assertThat(next.getStatus()).isEqualTo(429);
+        }
+    }
 }

@@ -187,6 +187,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 167 | [Interface applicative dans le bundle de configuration](167-interface-applicative-dans-le-bundle-de-configuration.md) | ouvert | — |
 | 168 | [Lectures exposées à l'interface applicative](168-lectures-exposees-a-l-interface-applicative.md) | ouvert | — |
 | 169 | [Plusieurs interfaces applicatives par instance](169-plusieurs-interfaces-applicatives-par-instance.md) | ouvert | — |
+| 170 | [Accès aux interfaces applicatives par groupes](170-acces-aux-interfaces-applicatives-par-groupes.md) | ouvert | — |
 
 ## Sections de l'ancien registre
 

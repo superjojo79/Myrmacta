@@ -45,6 +45,16 @@ class JpaUiAppRepositoryAdapter implements UiAppRepository {
 
     @Override
     @Transactional(readOnly = true)
+    public java.util.SortedMap<String, Integer> versions(String tenantId) {
+        java.util.SortedMap<String, Integer> result = new java.util.TreeMap<>();
+        for (Object[] row : repository.versionsOf(tenantId)) {
+            result.put((String) row[0], ((Number) row[1]).intValue());
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<UiAppSnapshot> list(String tenantId) {
         return repository.listByTenant(tenantId).stream().map(this::toDomain).toList();
     }

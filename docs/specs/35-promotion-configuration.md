@@ -176,7 +176,7 @@ liste l'artefact (`path: ui/<id>/`, l'ancienne forme `key: app`, `path: ui/` res
   n'est écrit ; l'application revalide.
 - **Lecture défensive.** Chemin hors de `ui/`, non sûr, fichier absent, non listé ou de somme inexacte, texte non UTF-8, document
   recalculé de somme différente : le bundle est refusé.
-- **Stockage.** Table `ui_app` (une ligne par tenant, version incrémentée à chaque remplacement).
+- **Stockage.** Table `ui_app` (une ligne par interface, clé `(tenant_id, app_id)`, version incrémentée à chaque remplacement). L'accès par groupes est un réglage d'administration à part (`ui_app_access`, hors bundle) : [§170](../decisions/170-acces-aux-interfaces-applicatives-par-groupes.md).
 - **MCP.** `export_configuration` liste l'interface sous `omitted`, sans son contenu.
 - **Validateur.** Un module WebAssembly fourni à l'exploitation (`app.ui.validator.wasm`, variables `APP_UI_VALIDATOR_*` pour la
   mémoire, le délai, la simultanéité et la taille), exécuté par Chicory comme un overlay mais sans manifeste. Entrée

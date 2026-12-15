@@ -149,7 +149,21 @@ class PromotionConfig {
 
     @Bean
     be.myrmacta.domain.promotion.port.in.UiAppQueryUseCase uiAppQueryUseCase(
-            TenantProperties tenantProperties, be.myrmacta.domain.promotion.port.out.UiAppRepository uiAppRepository) {
-        return new be.myrmacta.domain.promotion.usecase.UiAppQueryUseCaseImpl(tenantProperties.id(), uiAppRepository);
+            TenantProperties tenantProperties,
+            be.myrmacta.domain.promotion.port.out.UiAppRepository uiAppRepository,
+            be.myrmacta.domain.promotion.port.out.UiAppAccessRepository uiAppAccessRepository,
+            be.myrmacta.domain.user.port.in.UserGroupsUseCase userGroupsUseCase) {
+        return new be.myrmacta.domain.promotion.usecase.UiAppQueryUseCaseImpl(
+                tenantProperties.id(), uiAppRepository, uiAppAccessRepository, userGroupsUseCase);
+    }
+
+    @Bean
+    be.myrmacta.domain.promotion.port.in.UiAppAccessUseCase uiAppAccessUseCase(
+            TenantProperties tenantProperties,
+            be.myrmacta.domain.promotion.port.out.UiAppRepository uiAppRepository,
+            be.myrmacta.domain.promotion.port.out.UiAppAccessRepository uiAppAccessRepository,
+            be.myrmacta.domain.user.port.in.UserGroupsUseCase userGroupsUseCase) {
+        return new be.myrmacta.domain.promotion.usecase.UiAppAccessUseCaseImpl(
+                tenantProperties.id(), uiAppRepository, uiAppAccessRepository, userGroupsUseCase);
     }
 }

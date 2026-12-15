@@ -14,6 +14,9 @@ interface SpringDataUiAppRepository extends JpaRepository<UiAppJpaEntity, UiAppI
     @Query("select u.sha256 from UiAppJpaEntity u where u.id.tenantId = :tenantId and u.id.appId = :appId and u.version > 0")
     Optional<String> fingerprintOf(@Param("tenantId") String tenantId, @Param("appId") String appId);
 
+    @Query("select u.id.appId, u.version from UiAppJpaEntity u where u.id.tenantId = :tenantId and u.version > 0 order by u.id.appId")
+    List<Object[]> versionsOf(@Param("tenantId") String tenantId);
+
     boolean existsByIdAndVersionGreaterThan(UiAppId id, int version);
 
     /** La ligne d'une interface, verrouillée jusqu'à la fin de la transaction : deux remplacements se suivent. */

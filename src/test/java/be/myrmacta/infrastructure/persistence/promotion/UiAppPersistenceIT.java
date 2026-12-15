@@ -65,9 +65,13 @@ class UiAppPersistenceIT {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private be.myrmacta.domain.promotion.port.out.UiAppAccessRepository accessRepository;
+
     @BeforeEach
     @AfterEach
     void wipe() {
+        jdbc.update("delete from ui_app_access");
         jdbc.update("delete from ui_app");
     }
 
@@ -185,5 +189,38 @@ class UiAppPersistenceIT {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void versionsListEveryInterfaceInPlaceInOrder() {
+        repository.replace(TENANT, "zeta", FILES, "s1", "u", Instant.parse("2026-12-14T10:00:00Z"));
+        repository.replace(TENANT, "alpha", FILES, "s2", "u", Instant.parse("2026-12-14T10:00:00Z"));
+        repository.replace(TENANT, "alpha", FILES, "s3", "u", Instant.parse("2026-12-14T10:01:00Z"));
+        assertThat(repository.versions(TENANT)).containsExactly(Map.entry("alpha", 2), Map.entry("zeta", 1));
+        assertThat(repository.versions("other_tenant")).isEmpty();
+    }
+
+    @Test
+    void accessGroupsAreReplacedPerInterfaceAndScopedToTheTenant() {
+        accessRepository.replace(TENANT, "demo", Set.of("RH", "IT"));
+        accessRepository.replace(TENANT, "other", Set.of("RH"));
+        accessRepository.replace("other_tenant", "demo", Set.of("COMPTA"));
+        assertThat(accessRepository.groups(TENANT, "demo")).containsExactlyInAnyOrder("RH", "IT");
+        assertThat(accessRepository.all(TENANT)).containsOnlyKeys("demo", "other");
+        accessRepository.replace(TENANT, "demo", Set.of("IT"));
+        assertThat(accessRepository.groups(TENANT, "demo")).containsExactly("IT");
+        assertThat(accessRepository.groups("other_tenant", "demo")).containsExactly("COMPTA");
+        accessRepository.replace(TENANT, "demo", Set.of());
+        assertThat(accessRepository.groups(TENANT, "demo")).isEmpty();
+        assertThat(accessRepository.groups(TENANT, "ghost")).isEmpty();
+        jdbc.update("delete from ui_app_access");
+    }
+
+    @Test
+    void replacingTheFilesKeepsTheAccessGroups() {
+        repository.replace(TENANT, "demo", FILES, "s1", "u", Instant.parse("2026-12-14T10:00:00Z"));
+        accessRepository.replace(TENANT, "demo", Set.of("RH"));
+        repository.replace(TENANT, "demo", FILES, "s2", "u", Instant.parse("2026-12-14T10:01:00Z"));
+        assertThat(accessRepository.groups(TENANT, "demo")).containsExactly("RH");
     }
 }

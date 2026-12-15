@@ -38,7 +38,7 @@ et le service des fichiers `ui/` viennent ensuite.
 
 **État intermédiaire assumé (jusqu'à l'accès par groupes, lot suivant) :** tout utilisateur connecté du tenant, sans groupe ni rôle,
 distingue une interface existante (coquille, 200) d'un identifiant inconnu (404) ; la coquille est statique et ne porte aucune donnée
-métier. Seul un anonyme n'apprend rien (redirection vers la connexion). Le lot suivant ferme l'accès par groupes, avec un 404 identique.
+métier. Seul un anonyme n'apprend rien (redirection vers la connexion). Refermé par [§170](170-acces-aux-interfaces-applicatives-par-groupes.md) : accès par groupes, 404 identique.
 
 **Fichiers de l'interface (A3a.2).** `GET /app/<id>/_ui/<chemin>` sert un fichier de l'interface en place. Le chemin doit être exactement
 celui d'un fichier (mêmes règles de segments que le bundle : jamais interprété, ni `..`, ni normalisation) ; le type vient de

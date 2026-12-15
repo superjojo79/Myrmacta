@@ -85,19 +85,47 @@ class UiAppTasksApiTest {
                 "sha-tasks-" + suffix, "u1", Instant.parse("2026-12-15T10:00:00Z"));
         accessUseCase.setGroups("tasks", Set.of(appGroup));
 
+        // la tâche du type non déclaré existe bien pour alice dans l'API ordinaire : son absence ici vient du périmètre
+        List<String> all = new ArrayList<>();
+        for (JsonNode task : JSON.readTree(get("/api/workflow-tasks/mine?size=100", user(alice)).getContentAsString()).get("content")) {
+            all.add(task.get("dossierId").asString());
+        }
+        assertThat(all).contains(declaredDossier, otherDossier);
+
         JsonNode page = JSON.readTree(get("/app/tasks/api/tasks", user(alice)).getContentAsString());
         List<String> dossiers = new ArrayList<>();
         for (JsonNode task : page.get("content")) {
             dossiers.add(task.get("dossierId").asString());
             assertThat(task.get("dossierType").asString()).isEqualTo(declared);
             assertThat(task.get("claimed").asBoolean()).isFalse();
+            assertThat(task.get("mine").asBoolean()).isFalse();
+            assertThat(task.propertyNames()).containsExactlyInAnyOrder("id", "name", "dossierId", "dossierReference", "dossierType",
+                    "claimed", "mine", "createdAt", "slaRemainingHours", "formKey");
         }
         assertThat(dossiers).containsExactly(declaredDossier).doesNotContain(otherDossier);
+        assertThat(page.propertyNames()).containsExactlyInAnyOrder("content", "page", "size", "hasMore");
+        assertThat(page.get("hasMore").asBoolean()).isFalse();
+
+        // une fois prise, la tâche est « à moi »
+        String taskId = page.get("content").get(0).get("id").asString();
+        String linkId = null;
+        for (JsonNode task : JSON.readTree(get("/api/workflow-tasks/mine?size=100", user(alice)).getContentAsString()).get("content")) {
+            if (taskId.equals(task.get("taskId").asString())) {
+                linkId = task.get("linkId").asString();
+            }
+        }
+        mockMvc.perform(post("/api/workflow-links/{linkId}/tasks/{taskId}/claim", linkId, taskId).with(user(alice)).with(csrf()))
+                .andExpect(status().isNoContent());
+        JsonNode claimed = JSON.readTree(get("/app/tasks/api/tasks", user(alice)).getContentAsString()).get("content").get(0);
+        assertThat(claimed.get("claimed").asBoolean()).isTrue();
+        assertThat(claimed.get("mine").asBoolean()).isTrue();
 
         assertThat(get("/app/tasks/api/tasks", user(bob)).getStatus()).isEqualTo(404);
-        assertThat(get("/app/tasks/api/tasks?size=51", user(alice)).getStatus()).isEqualTo(400);
+        assertThat(get("/app/tasks/api/tasks?size=26", user(alice)).getStatus()).isEqualTo(400);
         assertThat(get("/app/tasks/api/tasks?size=0", user(alice)).getStatus()).isEqualTo(400);
-        assertThat(get("/app/tasks/api/tasks?size=50", user(alice)).getStatus()).isEqualTo(200);
+        assertThat(get("/app/tasks/api/tasks?page=-1", user(alice)).getStatus()).isEqualTo(400);
+        assertThat(get("/app/tasks/api/tasks?size=1", user(alice)).getStatus()).isEqualTo(200);
+        assertThat(get("/app/tasks/api/tasks?size=25", user(alice)).getStatus()).isEqualTo(200);
     }
 
     private MockHttpServletResponse get(String path, RequestPostProcessor who) throws Exception {

@@ -64,6 +64,7 @@ class UiAppApiController {
 
     static final int MAX_PAGE_SIZE = 50;
     static final int MAX_COLUMNS = 10;
+    static final int MAX_TASKS_PAGE_SIZE = 25;
     static final int RATE_PER_MINUTE = 600;
     private static final int MAX_MANIFESTS = 64;
 
@@ -116,10 +117,10 @@ class UiAppApiController {
 
     record RelationResponse(UUID id, String type, String direction, UUID dossierId, String reference, String dossierTypeCode, String status) {}
 
-    record TaskItem(String id, String name, UUID dossierId, String dossierReference, String dossierType, boolean claimed, String assignee,
+    record TaskItem(String id, String name, UUID dossierId, String dossierReference, String dossierType, boolean claimed, boolean mine,
             Instant createdAt, Double slaRemainingHours, String formKey) {}
 
-    record TaskPageResponse(List<TaskItem> content, int page, int size, long totalElements, int totalPages) {}
+    record TaskPageResponse(List<TaskItem> content, int page, int size, boolean hasMore) {}
 
     // ---- accès ----
 
@@ -334,11 +335,11 @@ class UiAppApiController {
         });
     }
 
-    /** Toute autre route sous l'API : 404 vide (jamais la coquille HTML). */
     /**
      * Les tâches de l'utilisateur (les siennes et les tâches libres de ses groupes, comme {@code /api/workflow-tasks/mine}), limitées
-     * aux dossiers des types que l'interface déclare. Le filtre s'applique après la pagination : une page peut compter moins de lignes
-     * que {@code size} sans être la dernière (même limite que la liste des tâches existante).
+     * aux dossiers des types que l'interface déclare. Le filtre s'applique après la pagination : une page peut être creuse, voire vide,
+     * sans être la dernière ; le client continue tant que {@code hasMore}. Aucun total n'est renvoyé (il compterait les tâches hors
+     * périmètre). Page de 25 au plus : chaque ligne coûte la lecture du dossier par le cas d'usage, puis une seconde ici.
      */
     @GetMapping("/app/{id}/api/tasks")
     ResponseEntity<?> tasks(
@@ -348,7 +349,7 @@ class UiAppApiController {
             Authentication authentication) {
         return answer(id, authentication, "tasks", null, scope -> {
             int pageSize = size == null ? 20 : size;
-            if (pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+            if (pageSize < 1 || pageSize > MAX_TASKS_PAGE_SIZE) {
                 throw new IllegalArgumentException("size");
             }
             var result = tasks.listMine(scope.actor(), PageQueryParser.parse(page, pageSize, null, ListSorts.MY_WORKFLOW_TASKS));
@@ -360,15 +361,16 @@ class UiAppApiController {
                         continue;
                     }
                     items.add(new TaskItem(task.taskId(), task.name(), task.dossierId(), task.dossierReference(), dossier.dossierTypeCode(),
-                            task.assigneeId() != null, task.assigneeId(), task.createdAt(), task.slaRemainingHours(), task.formKey()));
+                            task.assigneeId() != null, scope.actor().userId().equals(task.assigneeId()), task.createdAt(), task.slaRemainingHours(), task.formKey()));
                 } catch (DossierNotFoundException | be.myrmacta.domain.dossier.model.AccessDeniedException e) {
                     // la tâche d'un dossier que l'utilisateur ne peut pas lire n'est pas montrée
                 }
             }
-            return ok(new TaskPageResponse(items, result.page(), result.size(), result.totalElements(), result.totalPages()));
+            return ok(new TaskPageResponse(items, result.page(), result.size(), result.page() + 1 < result.totalPages()));
         });
     }
 
+    /** Toute autre route sous l'API : 404 vide (jamais la coquille HTML). */
     @GetMapping({"/app/{id}/api", "/app/{id}/api/", "/app/{id}/api/{*rest}"})
     ResponseEntity<Void> unknownRoute() {
         return notFound();

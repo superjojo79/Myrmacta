@@ -41,7 +41,7 @@
         <archunit.version>1.5.1</archunit.version>
         <aws.sdk.version>2.60.0</aws.sdk.version>
         <!-- connecteurs-cible (lot B1) — batch-import : client SFTP + parseur Excel -->
-        <sshj.version>0.41.2</sshj.version>
+        <sshj.version>0.50.0</sshj.version>
         <!-- LC2 (TODO §75) — JSONata, port Java de référence (Apache 2.0) -->
         <jsonata.version>0.9.11</jsonata.version>
         <!-- TODO §158 : validateur JSON Schema (déjà tiré en transitif par Spring AI, version alignée). Jackson 3. -->

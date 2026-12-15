@@ -3,11 +3,11 @@ package be.myrmacta.infrastructure.web.dossier;
 import be.myrmacta.domain.dossier.model.DossierStatus;
 import be.myrmacta.domain.dossier.model.SearchDossiersQuery;
 
-final class DossierListQueryParser {
+public final class DossierListQueryParser {
 
     private DossierListQueryParser() {}
 
-    static SearchDossiersQuery parse(
+    public static SearchDossiersQuery parse(
             Integer page,
             Integer size,
             String sort,
@@ -31,7 +31,7 @@ final class DossierListQueryParser {
         return SearchDossiersQuery.of(parseStatus(status), dossierTypeCode, reference, resolvedPage, resolvedSize);
     }
 
-    static java.util.List<be.myrmacta.domain.dossier.model.FieldCondition> parseFieldConditions(
+    public static java.util.List<be.myrmacta.domain.dossier.model.FieldCondition> parseFieldConditions(
             java.util.Map<String, String> params) {
         return be.myrmacta.domain.dossier.model.FieldConditionParser.parse(params);
     }

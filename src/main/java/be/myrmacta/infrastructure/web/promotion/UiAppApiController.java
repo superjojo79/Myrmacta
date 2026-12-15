@@ -1,0 +1,342 @@
+package be.myrmacta.infrastructure.web.promotion;
+
+import be.myrmacta.domain.dossier.model.AccessContext;
+import be.myrmacta.domain.dossier.model.Dossier;
+import be.myrmacta.domain.dossier.model.DossierListItem;
+import be.myrmacta.domain.dossier.model.DossierNotFoundException;
+import be.myrmacta.domain.dossier.model.DossierPage;
+import be.myrmacta.domain.dossier.model.DossierRelationView;
+import be.myrmacta.domain.dossier.model.DossierType;
+import be.myrmacta.domain.dossier.model.FieldDefinition;
+import be.myrmacta.domain.dossier.model.SearchDossiersQuery;
+import be.myrmacta.domain.dossier.port.in.GetDossierTypeUseCase;
+import be.myrmacta.domain.dossier.port.in.GetDossierUseCase;
+import be.myrmacta.domain.dossier.port.in.ListDossierRelationsUseCase;
+import be.myrmacta.domain.dossier.port.in.SearchDossiersUseCase;
+import be.myrmacta.domain.promotion.model.UiAppFile;
+import be.myrmacta.domain.promotion.model.UiAppViewer;
+import be.myrmacta.domain.promotion.port.in.UiAppQueryUseCase;
+import be.myrmacta.domain.user.port.in.UserGroupsUseCase;
+import be.myrmacta.infrastructure.config.TenantProperties;
+import be.myrmacta.infrastructure.security.SecurityAuditLog;
+import be.myrmacta.infrastructure.web.document.SlidingWindowRateLimiter;
+import be.myrmacta.infrastructure.web.dossier.AccessContextFactory;
+import be.myrmacta.infrastructure.web.dossier.DossierListQueryParser;
+import io.swagger.v3.oas.annotations.Hidden;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * API de lecture d'une interface applicative (§170, A3b.2) : {@code GET /app/<id>/api/…}. Une façade fine sur les cas d'usage
+ * EXISTANTS (mêmes droits par type de dossier : l'utilisateur ne lit rien qu'il ne puisse lire par {@code /api/dossiers}), bornée par
+ * ce que l'interface déclare : seuls les types de dossier de son {@code app.yaml} (<em>dossier-types</em>) sont lisibles, tout autre est un 404.
+ *
+ * <p>Contrôle d'accès de l'interface (§170) AVANT tout appel : refusé, inconnu, type non déclaré, dossier hors périmètre ou sans droit :
+ * le même 404 vide. Lecture seule ; page de 50 au plus, 10 colonnes au plus, champs sensibles jamais renvoyés dans une liste ;
+ * débit limité par utilisateur ; audit de chaque appel (opération et résultat, jamais de valeur).
+ */
+@Hidden
+@RestController
+class UiAppApiController {
+
+    static final int MAX_PAGE_SIZE = 50;
+    static final int MAX_COLUMNS = 10;
+    static final int RATE_PER_MINUTE = 600;
+    private static final int MAX_MANIFESTS = 64;
+
+    private final UiAppQueryUseCase apps;
+    private final UserGroupsUseCase groups;
+    private final GetDossierTypeUseCase types;
+    private final GetDossierUseCase dossiers;
+    private final SearchDossiersUseCase search;
+    private final ListDossierRelationsUseCase relations;
+    private final AccessContextFactory accessContextFactory;
+    private final TenantProperties tenantProperties;
+    private final SlidingWindowRateLimiter rateLimiter = new SlidingWindowRateLimiter(Clock.systemUTC());
+    private final ConcurrentHashMap<String, UiAppManifest> manifests = new ConcurrentHashMap<>();
+
+    UiAppApiController(
+            UiAppQueryUseCase apps,
+            UserGroupsUseCase groups,
+            GetDossierTypeUseCase types,
+            GetDossierUseCase dossiers,
+            SearchDossiersUseCase search,
+            ListDossierRelationsUseCase relations,
+            AccessContextFactory accessContextFactory,
+            TenantProperties tenantProperties) {
+        this.apps = apps;
+        this.groups = groups;
+        this.types = types;
+        this.dossiers = dossiers;
+        this.search = search;
+        this.relations = relations;
+        this.accessContextFactory = accessContextFactory;
+        this.tenantProperties = tenantProperties;
+    }
+
+    // ---- réponses ----
+
+    record MeResponse(String id, String name, List<String> roles) {}
+
+    record FieldResponse(String name, String label, String type, boolean required, List<String> options, String group, boolean sensitive,
+            String helpText) {}
+
+    record TypeResponse(String code, String label, List<FieldResponse> fields) {}
+
+    record DossierItem(UUID id, String reference, String label, String dossierTypeCode, String status, Instant createdAt, Instant updatedAt,
+            Map<String, Object> fields) {}
+
+    record DossierPageResponse(List<DossierItem> content, int page, int size, long totalElements, int totalPages) {}
+
+    record RelationResponse(UUID id, String type, String direction, UUID dossierId, String reference, String dossierTypeCode, String status) {}
+
+    // ---- accès ----
+
+    private record Scope(UiAppManifest manifest, UiAppViewer viewer, AccessContext.User actor, String appId) {}
+
+    /** Le périmètre de l'interface pour cet utilisateur ; vide : refusé, inconnu, débit dépassé (même 404 pour les deux premiers). */
+    private Optional<Scope> scope(String id, Authentication authentication) {
+        UiAppViewer viewer = UiAppViewers.of(authentication);
+        Optional<UiAppFile> manifestFile = apps.file(id, "app.yaml", viewer);
+        if (manifestFile.isEmpty() || viewer.userId() == null) {
+            return Optional.empty();
+        }
+        String key = id + ":" + manifestFile.get().etag();
+        UiAppManifest manifest = manifests.get(key);
+        if (manifest == null) {
+            manifest = UiAppManifest.parse(manifestFile.get().text());
+            if (manifests.size() >= MAX_MANIFESTS) {
+                manifests.clear();
+            }
+            manifests.put(key, manifest);
+        }
+        return Optional.of(new Scope(manifest, viewer, accessContextFactory.user(authentication), id));
+    }
+
+    private static ResponseEntity<Void> notFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore()).build();
+    }
+
+    private ResponseEntity<?> answer(String id, Authentication authentication, String operation, UUID dossierId,
+            java.util.function.Function<Scope, ResponseEntity<?>> handler) {
+        UiAppViewer who = UiAppViewers.of(authentication);
+        // le débit d'abord, sur le sujet connecté : un sondage (interface inconnue, hors groupe) est limité comme le reste
+        if (who.userId() != null && !rateLimiter.tryConsume(who.userId(), RATE_PER_MINUTE)) {
+            SecurityAuditLog.uiAppApi(who.userId(), id, operation, "429", dossierId);
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "10").cacheControl(CacheControl.noStore()).build();
+        }
+        Optional<Scope> scope = scope(id, authentication);
+        if (scope.isEmpty()) {
+            SecurityAuditLog.uiAppApi(who.userId(), id, operation, "404", dossierId);
+            return notFound();
+        }
+        ResponseEntity<?> response;
+        try {
+            response = handler.apply(scope.get());
+        } catch (DossierNotFoundException | be.myrmacta.domain.dossier.model.AccessDeniedException e) {
+            response = notFound();
+        } catch (IllegalArgumentException e) {
+            response = ResponseEntity.status(HttpStatus.BAD_REQUEST).cacheControl(CacheControl.noStore()).build();
+        }
+        SecurityAuditLog.uiAppApi(who.userId(), id, operation, String.valueOf(response.getStatusCode().value()), dossierId);
+        return response;
+    }
+
+    private static <T> ResponseEntity<T> ok(T body) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);
+    }
+
+    // ---- endpoints ----
+
+    @GetMapping("/app/{id}/api/me")
+    ResponseEntity<?> me(@PathVariable("id") String id, Authentication authentication) {
+        return answer(id, authentication, "me", null, scope -> {
+            Set<String> memberOf = groups.groupsOf(scope.viewer().userId());
+            TreeSet<String> roles = new TreeSet<>();
+            for (Map.Entry<String, Set<String>> role : scope.manifest().roles().entrySet()) {
+                if (scope.viewer().admin() || role.getValue().stream().anyMatch(memberOf::contains)) {
+                    roles.add(role.getKey());
+                }
+            }
+            String name = authentication.getPrincipal() instanceof OidcUser user && user.getFullName() != null ? user.getFullName() : "";
+            return ok(new MeResponse(scope.viewer().userId(), name, List.copyOf(roles)));
+        });
+    }
+
+    @GetMapping("/app/{id}/api/dossier-types/{code}")
+    ResponseEntity<?> dossierType(@PathVariable("id") String id, @PathVariable("code") String code, Authentication authentication) {
+        return answer(id, authentication, "dossier-type", null, scope -> {
+            if (!scope.manifest().dossierTypes().contains(code)) {
+                return notFound();
+            }
+            DossierType type = types.getByCode(tenantProperties.id(), code, scope.actor());
+            return ok(new TypeResponse(type.code(), type.label(), type.fieldDefinitions().stream().map(UiAppApiController::field).toList()));
+        });
+    }
+
+    private static FieldResponse field(FieldDefinition d) {
+        return new FieldResponse(d.name(), d.label(), d.type().name(), d.required(), d.options(), d.group(), d.isSensitive(), d.helpText());
+    }
+
+    @GetMapping("/app/{id}/api/dossiers")
+    ResponseEntity<?> list(
+            @PathVariable("id") String id,
+            @RequestParam(name = "type", required = false) String type,
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "reference", required = false) String reference,
+            @RequestParam(name = "page", required = false) Integer page,
+            @RequestParam(name = "size", required = false) Integer size,
+            @RequestParam(name = "columns", required = false) String columns,
+            @io.swagger.v3.oas.annotations.Parameter(hidden = true) @RequestParam Map<String, String> allParams,
+            Authentication authentication) {
+        return answer(id, authentication, "dossiers", null, scope -> {
+            if (type == null || !scope.manifest().dossierTypes().contains(type)) {
+                return notFound();
+            }
+            int pageSize = size == null ? 20 : size;
+            if (pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+                throw new IllegalArgumentException("size");
+            }
+            SearchDossiersQuery base = DossierListQueryParser.parse(page, pageSize, null, status, type, reference);
+            SearchDossiersQuery query = SearchDossiersQuery.of(base.status(), base.dossierTypeCode(), base.referencePrefix(), base.page(),
+                    base.size(), DossierListQueryParser.parseFieldConditions(allParams));
+            List<String> wanted = columns(columns);
+            DossierType dossierType;
+            try {
+                dossierType = wanted.isEmpty() ? null : types.getByCode(tenantProperties.id(), type, scope.actor());
+            } catch (be.myrmacta.domain.dossier.model.AccessDeniedException e) {
+                return ok(new DossierPageResponse(List.of(), query.page(), query.size(), 0, 0));
+            }
+            if (dossierType != null) {
+                for (String name : wanted) {
+                    if (dossierType.fieldDefinitions().stream().noneMatch(d -> d.name().equals(name))) {
+                        throw new IllegalArgumentException("columns");
+                    }
+                }
+            }
+            DossierPage result = search.search(tenantProperties.id(), query, scope.actor());
+            List<DossierItem> items = new ArrayList<>();
+            for (DossierListItem item : result.content()) {
+                try {
+                    items.add(item(item, wanted, dossierType, scope.actor()));
+                } catch (DossierNotFoundException e) {
+                    // purgé entre la recherche et la lecture : la ligne disparaît, pas la page
+                }
+            }
+            return ok(new DossierPageResponse(items, result.page(), result.size(), result.totalElements(), result.totalPages()));
+        });
+    }
+
+    /** Les colonnes demandées : 10 au plus, des noms de champ ; vide si rien n'est demandé. */
+    private static List<String> columns(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        String[] parts = raw.split(",", -1);
+        if (parts.length > MAX_COLUMNS) {
+            throw new IllegalArgumentException("columns");
+        }
+        List<String> result = new ArrayList<>();
+        for (String part : parts) {
+            String name = part.strip();
+            if (name.isEmpty() || result.contains(name)) {
+                throw new IllegalArgumentException("columns");
+            }
+            result.add(name);
+        }
+        return result;
+    }
+
+    private DossierItem item(DossierListItem item, List<String> wanted, DossierType type, AccessContext.User actor) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        if (!wanted.isEmpty()) {
+            Dossier dossier = dossiers.get(item.id(), actor);
+            for (String name : wanted) {
+                FieldDefinition definition = type.fieldDefinitions().stream().filter(d -> d.name().equals(name)).findFirst()
+                        .orElseThrow(() -> new IllegalArgumentException("columns"));
+                if (!definition.isSensitive() && dossier.fields().containsKey(name)) {
+                    fields.put(name, dossier.fields().get(name));
+                }
+            }
+        }
+        return new DossierItem(item.id(), item.reference(), item.label(), item.dossierTypeCode(), item.status().name(), item.createdAt(),
+                item.updatedAt(), fields);
+    }
+
+    @GetMapping("/app/{id}/api/dossiers/{dossierId}")
+    ResponseEntity<?> dossier(@PathVariable("id") String id, @PathVariable("dossierId") UUID dossierId, Authentication authentication) {
+        return answer(id, authentication, "dossier", dossierId, scope -> {
+            Dossier dossier = dossiers.get(dossierId, scope.actor());
+            if (!scope.manifest().dossierTypes().contains(dossier.dossierTypeCode())) {
+                return notFound();
+            }
+            // seulement les champs que le type déclare (une clé orpheline d'un ancien schéma n'est pas renvoyée) ; les sensibles sont
+            // masqués par le cas d'usage pour tout autre qu'un administrateur, comme par /api/dossiers/{id}
+            DossierType type = types.getByCode(tenantProperties.id(), dossier.dossierTypeCode(), scope.actor());
+            Map<String, Object> fields = new LinkedHashMap<>();
+            for (FieldDefinition definition : type.fieldDefinitions()) {
+                if (dossier.fields().containsKey(definition.name())) {
+                    fields.put(definition.name(), dossier.fields().get(definition.name()));
+                }
+            }
+            return ok(new DossierItem(dossier.id(), dossier.reference(), dossier.label(), dossier.dossierTypeCode(), dossier.status().name(),
+                    dossier.createdAt(), dossier.updatedAt() != null ? dossier.updatedAt() : dossier.createdAt(), fields));
+        });
+    }
+
+    @GetMapping("/app/{id}/api/dossiers/{dossierId}/relations")
+    ResponseEntity<?> dossierRelations(@PathVariable("id") String id, @PathVariable("dossierId") UUID dossierId, Authentication authentication) {
+        return answer(id, authentication, "relations", dossierId, scope -> {
+            Dossier dossier = dossiers.get(dossierId, scope.actor());
+            if (!scope.manifest().dossierTypes().contains(dossier.dossierTypeCode())) {
+                return notFound();
+            }
+            List<RelationResponse> result = new ArrayList<>();
+            for (DossierRelationView view : relations.list(dossierId, scope.actor())) {
+                DossierListItem related = view.relatedDossier();
+                if (scope.manifest().dossierTypes().contains(related.dossierTypeCode())) {
+                    result.add(new RelationResponse(view.id(), view.type().name(), view.direction().name(), related.id(), related.reference(),
+                            related.dossierTypeCode(), related.status().name()));
+                }
+            }
+            return ok(result);
+        });
+    }
+
+    /** Toute autre route sous l'API : 404 vide (jamais la coquille HTML). */
+    @GetMapping({"/app/{id}/api", "/app/{id}/api/", "/app/{id}/api/{*rest}"})
+    ResponseEntity<Void> unknownRoute() {
+        return notFound();
+    }
+
+    /** Trop de lectures d'interfaces en cours : refusé après l'attente maximale, à réessayer. */
+    @ExceptionHandler(be.myrmacta.domain.promotion.model.UiAppBusyException.class)
+    ResponseEntity<Void> busy() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "2").cacheControl(CacheControl.noStore()).build();
+    }
+
+    /** Un identifiant de dossier mal formé : même 404 vide. */
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    ResponseEntity<Void> badArgument() {
+        return notFound();
+    }
+}

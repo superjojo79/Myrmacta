@@ -22,4 +22,4 @@ l'état intermédiaire (« tout connecté voit tout »).
   de groupe peut mettre ce délai à jouer. Pour un non-administrateur, l'appartenance est calculée avant de savoir si l'interface existe : refusé
   et inconnu coûtent la même chose.
 - **Hors périmètre.** L'écran d'administration (lot suivant, l'API suffit d'ici là) ; l'API de lecture du dossier pour le renderer
-  (A3b.2), qui réutilisera cette règle.
+  (A3b.2, [§171](171-api-de-lecture-d-une-interface-applicative.md)), qui réutilise cette règle.

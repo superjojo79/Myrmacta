@@ -164,7 +164,11 @@ class ArchitectureRulesTest {
             // compris sans valeur) et la valeur des seuls champs désignés par la brique et non sensibles (P7, C3), qu'elle
             // envoie au modèle ; aucune valeur n'est renvoyée à un navigateur ni journalisée (seule une empreinte SHA-256
             // des entrées est rangée).
-            "be.myrmacta.domain.precheck.PrecheckEngine");
+            "be.myrmacta.domain.precheck.PrecheckEngine",
+            // TODO §171 (API de lecture d'une interface applicative) : la liste ne lit que des colonnes demandées, déclarées par le
+            // type et NON sensibles ; le détail lit ce que le cas d'usage renvoie, qui masque déjà les champs sensibles pour tout
+            // autre qu'un administrateur (UiAppApiTest vérifie les deux cas). Rien n'est journalisé.
+            "be.myrmacta.infrastructure.web.promotion.UiAppApiController");
 
     /** Same rationale as {@link #DOSSIER_FIELDS_READ_ALLOWLIST}, for {@code FieldDefinition.defaultValue()}. */
     private static final Set<String> FIELD_DEFINITION_DEFAULT_VALUE_READ_ALLOWLIST = Set.of(

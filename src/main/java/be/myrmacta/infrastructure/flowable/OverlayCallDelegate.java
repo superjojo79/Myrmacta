@@ -103,8 +103,10 @@ class OverlayCallDelegate implements JavaDelegate {
             throw new FlowableException(activity + ": overlay " + overlayId
                     + " returned deposits, which this block does not take; the call is refused as a whole");
         }
-        JsonNode result = readResult(activity, overlayId, called.result());
-        execution.setVariable(resultVariable, objectMapper.writeValueAsString(result));
+        byte[] raw = called.result();
+        JsonNode result = readResult(activity, overlayId, raw);
+        // Le texte exact rendu par l'overlay (déjà validé) : une relecture/réécriture altérerait les nombres (précision, hors plage).
+        execution.setVariable(resultVariable, new String(raw, java.nio.charset.StandardCharsets.UTF_8));
         execution.setVariable(resultVariable + "Ok", result.path("ok").isBoolean() && result.path("ok").booleanValue());
         LOG.debug("Overlay {} called by activity {}", overlayId, activity);
     }

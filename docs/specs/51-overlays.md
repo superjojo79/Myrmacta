@@ -65,6 +65,8 @@ Après l'appel : `<overlayResult>` est le **texte JSON** du résultat (objet, sa
 
 **Incidents** (job rejouable, message `<activité>: overlay <id> failed: <CODE>` sans entrée, sortie ni message de l'invité) : tout code d'`OverlayFailure` (`NOT_LOADED`, `BUSY`, `TIMEOUT`, `MEMORY`, `TRAP`, `INPUT_TOO_LARGE`, `DEPOSIT_REFUSED`) ; `RESULT_INVALID` si le résultat n'est pas un objet JSON valide ou dépasse 64 Kio ; échec si l'overlay rend des **pièces déposées**, que cette brique ne reprend pas. Une entrée qui ne produit aucune valeur échoue avant tout appel.
 
+**Réglage.** Avec le plafond par défaut (1 appel simultané par overlay), deux process qui appellent le même overlay au même instant font échouer l'un des jobs en `BUSY` : le moteur le rejoue, mais une rafale peut épuiser ses reprises. Relever `max-concurrent-per-overlay` (sous `max-concurrent`) selon la charge. Le plafond est porté par l'overlay chargé : sans rechargement à chaud (lot 1), il ne peut pas être contourné ; un futur rechargement devra garder le compteur par identifiant.
+
 Ce que la brique **ne fait pas encore** : vérifier à l'import qu'un overlay existe (`requires.overlays`, lot suivant) ; reprendre les pièces déposées (lot ZIP).
 
 ## Limites connues du lot 1

@@ -102,6 +102,11 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
     static final int MAX_GLOBALS = 1_000;
 
     private final Map<String, Loaded> loaded = new ConcurrentHashMap<>();
+    /**
+     * Créneau par identifiant, jamais retiré : un retrait suivi d'un rechargement ne remet pas le compteur à zéro, donc ne
+     * permet pas de dépasser le plafond de simultanéité de l'overlay avec les appels encore en cours de l'ancien chargement.
+     */
+    private final Map<String, Semaphore> ownSlots = new ConcurrentHashMap<>();
     private final Semaphore slots;
     private final int maxPerOverlay;
     private final ExecutorService workers;
@@ -171,7 +176,7 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
                 throw new ModuleRejection(ModuleRejection.Code.MEMORY_DECLARED_TOO_LARGE);
             }
             Function<Instance, Machine> machine = MachineFactoryCompiler.compile(module);
-            loaded.put(id, new Loaded(overlay.manifest(), module, machine, declared, new Semaphore(maxPerOverlay)));
+            loaded.put(id, new Loaded(overlay.manifest(), module, machine, declared, ownSlots.computeIfAbsent(id, k -> new Semaphore(maxPerOverlay))));
         } catch (ModuleRejection r) {
             throw r;
         } catch (RuntimeException | LinkageError | StackOverflowError e) {
@@ -179,6 +184,26 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
             // le chargement ne doit pas pouvoir faire échouer le démarrage de l'instance.
             throw new ModuleRejection(ModuleRejection.Code.MODULE_INVALID);
         }
+    }
+
+    /**
+     * Retire de la mémoire l'overlay de cet identifiant ; rend faux s'il n'est pas chargé. Les appels en cours vont à leur
+     * terme avec l'ancien chargement ; aucun nouvel appel ne le trouve.
+     */
+    public synchronized boolean unload(String overlayId) {
+        return loaded.remove(overlayId) != null;
+    }
+
+    /** Retire de la mémoire tout overlay dont le manifeste satisfait le critère ; rend leurs identifiants, triés. */
+    public synchronized List<String> unloadWhere(java.util.function.Predicate<OverlayManifest> criterion) {
+        List<String> removed = new ArrayList<>();
+        for (Loaded l : List.copyOf(loaded.values())) {
+            if (criterion.test(l.manifest()) && loaded.remove(l.manifest().id(), l)) {
+                removed.add(l.manifest().id());
+            }
+        }
+        java.util.Collections.sort(removed);
+        return List.copyOf(removed);
     }
 
     private static void checkTablesAndGlobals(WasmModule module) {

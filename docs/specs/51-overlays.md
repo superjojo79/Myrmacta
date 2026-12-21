@@ -2,9 +2,9 @@
 
 > Extension d'une instance par du code signé, confiné dans la JVM. Décision : [§163](../decisions/163-overlays-signes-extensions-installees-cote-serveur.md) (option B), issue #200. Une flavor reste de la donnée ; un overlay lève le plafond « service externe derrière un connecteur http-rest » ([§158](../decisions/158-contrats-de-requete-et-de-reponse-http-rest.md)) **sans** le remplacer : le service externe reste la voie par défaut.
 
-## Ce que livrent les lots 1 et 2
+## Ce que livrent les lots 1, 2, 4a et 4b
 
-Le socle (lot 1) : paquet signé, vérification, chargement au démarrage, exécution bornée. Le lot 2 ajoute le **seul point d'extension** : la brique BPMN « Appeler un overlay » (voir plus bas). Rien n'est appelable depuis une expression ou l'interface ; l'overlay ZIP de la démonstration et l'API d'administration viennent dans les lots suivants ; `requires.overlays` à l'import est décrit plus bas (document de travail `docs/ai/2026-12-08-overlays.md`).
+Le socle (lot 1) : paquet signé, vérification, chargement au démarrage, exécution bornée. Le lot 2 ajoute le **seul point d'extension** : la brique BPMN « Appeler un overlay » (voir plus bas). Rien n'est appelable depuis une expression ou l'interface ; l'overlay ZIP de la démonstration vient dans un lot suivant ; `requires.overlays` à l'import est décrit plus bas (document de travail `docs/ai/2026-12-08-overlays.md`).
 
 **Désactivé par défaut** (`app.overlays.enabled=false`) : aucun fichier lu, aucun module compilé, tout appel est refusé (`NOT_LOADED`).
 
@@ -65,7 +65,7 @@ Après l'appel : `<overlayResult>` est le **texte JSON** du résultat (objet, sa
 
 **Incidents** (job rejouable, message `<activité>: overlay <id> failed: <CODE>` sans entrée, sortie ni message de l'invité) : tout code d'`OverlayFailure` (`NOT_LOADED`, `BUSY`, `TIMEOUT`, `MEMORY`, `TRAP`, `INPUT_TOO_LARGE`, `DEPOSIT_REFUSED`) ; `RESULT_INVALID` si le résultat n'est pas un objet JSON valide ou dépasse 64 Kio ; échec si l'overlay rend des **pièces déposées**, que cette brique ne reprend pas. Une entrée qui ne produit aucune valeur échoue avant tout appel.
 
-**Réglage.** Avec le plafond par défaut (1 appel simultané par overlay), deux process qui appellent le même overlay au même instant font échouer l'un des jobs en `BUSY` : le moteur le rejoue, mais une rafale peut épuiser ses reprises. Relever `max-concurrent-per-overlay` (sous `max-concurrent`) selon la charge. Le plafond est porté par l'overlay chargé : sans rechargement à chaud (lot 1), il ne peut pas être contourné ; un futur rechargement devra garder le compteur par identifiant.
+**Réglage.** Avec le plafond par défaut (1 appel simultané par overlay), deux process qui appellent le même overlay au même instant font échouer l'un des jobs en `BUSY` : le moteur le rejoue, mais une rafale peut épuiser ses reprises. Relever `max-concurrent-per-overlay` (sous `max-concurrent`) selon la charge. Le compteur est tenu **par identifiant** et survit à un retrait suivi d'un rechargement : les appels encore en cours de l'ancien chargement comptent toujours, le plafond ne peut pas être contourné.
 
 Ce que la brique **ne fait pas encore** : reprendre les pièces déposées (lot ZIP).
 
@@ -85,6 +85,23 @@ Une flavor ([50](50-flavors-et-skills-de-conception.md)) déclare les overlays d
 - Chaque `flowable:overlayId` littéral d'un BPMN du bundle doit être déclaré dans `requires.overlays`, sinon l'import est refusé de la même façon.
 - Le canal MCP (`import_configuration`) accepte `requiredOverlays` ; avec lui le bundle est de format 5 et la garde est identique.
 
+## Administration (D-OVERLAY-ADMIN)
+
+API réservée à l'administrateur du tenant (BFF, CSRF) ; **aucune route ne reçoit de paquet** : on relit le répertoire de l'opérateur, on retire, on révoque. Les clés de confiance restent celles de la configuration.
+
+| Route | Effet |
+|---|---|
+| `GET /api/overlays` | `enabled`, overlays chargés (manifeste, plafonds), clés et empreintes révoquées (configuration et base) |
+| `POST /api/overlays/rescan` | charge les paquets nouveaux et valides ; `unchanged` : déjà chargés et identiques ; `removed` : dossier disparu ou paquet qui ne passe plus la vérification ; `rejected` : dossier → code. Un overlay chargé n'est jamais remplacé en place (`ALREADY_LOADED`) : pour mettre à jour, retirer puis relire |
+| `DELETE /api/overlays/{id}` | retire de la mémoire (204, 404 si non chargé) ; **un rescan le recharge** si son paquet est resté : le retrait durable est la suppression du dossier ou la révocation |
+| `POST /api/overlays/revocations` | `{"kind":"hash","value":"<sha256>"}` ou `{"kind":"key","value":"<id d'une clé de confiance>"}` : persistée (table `overlay_revocation`, ajout seulement), puis les overlays concernés sont retirés ; rend `unloaded` |
+
+**Plusieurs nœuds** : la révocation persiste en base mais ne retire de la mémoire que le nœud qui la reçoit ; les autres la prennent au prochain rescan (`POST /api/overlays/rescan` sur chacun) ou redémarrage. Pour une révocation d'urgence, relancer le rescan sur chaque nœud. Un échec passager de lecture ou de chargement d'un paquet (`FILE_MISSING`, `FILE_UNREADABLE`, `LOAD_FAILED`) ne retire pas un overlay sain ; un refus de vérification (signature, révocation, empreinte…) le retire. Une révocation attend la fin d'un rescan en cours (compilation des modules).
+
+Erreurs : 400 (message fixe, jamais la valeur saisie), 404, 409 (overlays désactivés), 503 (répertoire illisible : rien n'est retiré). Les révocations de la base s'ajoutent à `app.overlays.revoked-*` au chargement de démarrage comme à chaque rescan ; l'API n'en lève aucune. Chaque action est journalisée (`event=overlay_admin`, acteur, opération, nombre d'overlays touchés).
+
+MCP : `list_overlays` (conception, lecture seule : id, version, description, plafonds d'un appel) pour savoir quels overlays une brique `call-overlay` et `requiredOverlays` peuvent référencer ; aucun outil d'écriture.
+
 ## Limites connues du lot 1
 
 - **La mémoire de l'invité est du tas Java.** Le plafond d'un appel est respecté, mais `max-concurrent` × plafond de mémoire doit tenir dans le tas de la JVM de l'instance ; un `OutOfMemoryError` pendant un appel est converti en `MEMORY`, ce qui n'est pas une garantie.
@@ -92,4 +109,4 @@ Une flavor ([50](50-flavors-et-skills-de-conception.md)) déclare les overlays d
 - **Pic mémoire d'environ 3 fois l'entrée** (copie dans l'invité, copies des pièces) : dimensionner le plafond en conséquence.
 - **Pas de plafond de CPU** hors le délai : un appel qui calcule jusqu'à l'échéance occupe un cœur pendant ce temps.
 - **Un appel hôte bloquant n'est pas interrompu** : l'API v1 n'en a pas (`put` copie en mémoire).
-- Pas encore de chargement à chaud ni de retrait : un changement de paquet demande un redémarrage.
+- Le chargement à chaud, le retrait et la révocation par l'administration sont décrits plus haut ; un overlay de même identifiant n'est jamais remplacé en place.

@@ -1447,6 +1447,36 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/CompileResponse"
+  /api/overlays/revocations:
+    post:
+      tags:
+      - overlay-admin-controller
+      operationId: revokeOverlay
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RevocationRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/RevocationResponse"
+  /api/overlays/rescan:
+    post:
+      tags:
+      - overlay-admin-controller
+      operationId: rescanOverlays
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/RescanResponse"
   /api/notifications/send:
     post:
       tags:
@@ -3721,6 +3751,18 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ParcoursSummary"
+  /api/overlays:
+    get:
+      tags:
+      - overlay-admin-controller
+      operationId: overlayOverview
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/OverviewResponse"
   /api/observability:
     get:
       tags:
@@ -4365,6 +4407,20 @@ paths:
         schema:
           type: string
           format: uuid
+      responses:
+        "200":
+          description: OK
+  /api/overlays/{id}:
+    delete:
+      tags:
+      - overlay-admin-controller
+      operationId: unloadOverlay
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
         "200":
           description: OK
@@ -5355,6 +5411,39 @@ components:
           type: string
         definition:
           $ref: "#/components/schemas/ParcoursDefinition"
+    RevocationRequest:
+      type: object
+      properties:
+        kind:
+          type: string
+        value:
+          type: string
+    RevocationResponse:
+      type: object
+      properties:
+        unloaded:
+          type: array
+          items:
+            type: string
+    RescanResponse:
+      type: object
+      properties:
+        loaded:
+          type: array
+          items:
+            type: string
+        unchanged:
+          type: array
+          items:
+            type: string
+        removed:
+          type: array
+          items:
+            type: string
+        rejected:
+          type: object
+          additionalProperties:
+            type: string
     SendNotificationRequest:
       type: object
       properties:
@@ -7331,6 +7420,62 @@ components:
         lastCompiledAt:
           type: string
           format: date-time
+    LimitsResponse:
+      type: object
+      properties:
+        memoryPages:
+          type: integer
+          format: int32
+        timeoutMillis:
+          type: integer
+          format: int64
+        maxInputBytes:
+          type: integer
+          format: int32
+        maxDeposits:
+          type: integer
+          format: int32
+        maxDepositBytes:
+          type: integer
+          format: int64
+        maxResultBytes:
+          type: integer
+          format: int32
+    OverlayResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        version:
+          type: string
+        apiVersion:
+          type: integer
+          format: int32
+        signer:
+          type: string
+        wasmSha256:
+          type: string
+        description:
+          type: string
+        limits:
+          $ref: "#/components/schemas/LimitsResponse"
+    OverviewResponse:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        installed:
+          type: array
+          items:
+            $ref: "#/components/schemas/OverlayResponse"
+        revokedKeys:
+          type: array
+          items:
+            type: string
+        revokedHashes:
+          type: array
+          items:
+            type: string
     LiquibaseMigrationStatus:
       type: object
       properties:

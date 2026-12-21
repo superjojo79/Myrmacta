@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -24,32 +25,45 @@ public final class OverlayDirectoryLoader {
     private static final Logger log = LoggerFactory.getLogger(OverlayDirectoryLoader.class);
 
     /** Résultat d'un chargement : identifiants installés, et dossiers refusés avec leur code. */
-    public record Report(List<String> loaded, Map<String, String> rejected) {}
+    public record Report(List<String> loaded, List<String> unchanged, Map<String, String> rejected, boolean complete) {
+    }
 
     private final OverlayPackageVerifier verifier;
     private final Consumer<VerifiedOverlay> installer;
     private final int maxModuleBytes;
+    private final Predicate<VerifiedOverlay> alreadyInstalled;
 
     /** @param installer reçoit chaque paquet vérifié ; typiquement {@code ChicoryOverlayRuntime::load} */
     public OverlayDirectoryLoader(OverlayPackageVerifier verifier, Consumer<VerifiedOverlay> installer, int maxModuleBytes) {
+        this(verifier, installer, maxModuleBytes, v -> false);
+    }
+
+    /**
+     * @param alreadyInstalled vrai si un overlay identique (même manifeste, donc même module) est déjà chargé : il est alors
+     *     rapporté « inchangé » et non rechargé ; un overlay de même identifiant mais différent reste refusé ({@code ALREADY_LOADED})
+     */
+    public OverlayDirectoryLoader(
+            OverlayPackageVerifier verifier, Consumer<VerifiedOverlay> installer, int maxModuleBytes, Predicate<VerifiedOverlay> alreadyInstalled) {
         this.verifier = verifier;
         this.installer = installer;
         this.maxModuleBytes = maxModuleBytes;
+        this.alreadyInstalled = alreadyInstalled;
     }
 
     public Report loadAll(Path root) {
         List<String> loaded = new ArrayList<>();
+        List<String> unchanged = new ArrayList<>();
         Map<String, String> rejected = new TreeMap<>();
         // La racine peut être un lien (montage Kubernetes) : on la suit ; les dossiers et fichiers de paquet, non.
         if (!Files.isDirectory(root)) {
-            return new Report(loaded, rejected);
+            return new Report(loaded, unchanged, rejected, false);
         }
         List<Path> entries;
         try (var stream = Files.list(root)) {
             entries = stream.sorted().toList();
         } catch (IOException e) {
             log.warn("Overlays : répertoire illisible");
-            return new Report(loaded, rejected);
+            return new Report(loaded, unchanged, rejected, false);
         }
         for (Path dir : entries) {
             if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
@@ -65,6 +79,10 @@ public final class OverlayDirectoryLoader {
                 if (!verified.manifest().id().equals(name)) {
                     throw new Failure("DIRECTORY_NAME_MISMATCH");
                 }
+                if (alreadyInstalled.test(verified)) {
+                    unchanged.add(name);
+                    continue;
+                }
                 installer.accept(verified);
                 loaded.add(name);
             } catch (Failure f) {
@@ -78,7 +96,7 @@ public final class OverlayDirectoryLoader {
                 reject(rejected, name, "LOAD_FAILED");
             }
         }
-        return new Report(loaded, rejected);
+        return new Report(loaded, unchanged, rejected, true);
     }
 
     private static void reject(Map<String, String> rejected, String name, String code) {

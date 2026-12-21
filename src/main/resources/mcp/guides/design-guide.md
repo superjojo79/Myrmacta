@@ -29,7 +29,9 @@ Each tool belongs to one mode (or both, for read-only catalogues). If you are de
    contract (`define_connector_contract` or `import_openapi_contract`).
 5. **Decision tables** (`deploy_decision_table`, then `test_decision` with cases).
 6. **BPMN** (`list_bpmn_building_blocks`, then `deploy_workflow`). Prefer palette blocks to hand-written Flowable
-   attributes. Alternative: `define_parcours` then `compile_parcours`.
+   attributes. Alternative: `define_parcours` then `compile_parcours`. A block that calls a signed overlay
+   (`call-overlay`) needs an installed overlay: check `list_overlays` first. It is installed by an administrator, never by
+   MCP; a flavor must declare it in `requires.overlays` (`requiredOverlays` of `import_configuration`, with a version range).
 7. Hand over: `list_pending_drafts`. A human publishes.
 
 ## Validate before you write

@@ -1,10 +1,13 @@
 package be.myrmacta.infrastructure.config;
 
 import be.myrmacta.infrastructure.overlay.ChicoryOverlayRuntime;
-import be.myrmacta.infrastructure.overlay.OverlayDirectoryLoader;
-import be.myrmacta.infrastructure.overlay.OverlayPackageVerifier;
+import be.myrmacta.domain.overlay.port.in.ManageOverlaysUseCase;
+import be.myrmacta.domain.overlay.port.out.OverlayRevocationStore;
+import be.myrmacta.domain.overlay.usecase.ManageOverlaysUseCaseImpl;
+import be.myrmacta.infrastructure.overlay.OverlayAdministrator;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,10 +30,30 @@ public class OverlayConfig {
                 runtime.close();
                 throw new IllegalStateException("app.overlays.directory is not an existing directory");
             }
-            OverlayPackageVerifier verifier = new OverlayPackageVerifier(
-                    properties.publicKeys(), properties.revokedKeySet(), properties.revokedHashSet(), properties.ceiling(), properties.maxModuleBytes());
-            new OverlayDirectoryLoader(verifier, runtime::load, properties.maxModuleBytes()).loadAll(directory);
         }
         return runtime;
+    }
+
+    @Bean
+    OverlayAdministrator overlayAdministrator(OverlayProperties properties, ChicoryOverlayRuntime runtime, OverlayRevocationStore store) {
+        return new OverlayAdministrator(properties, runtime, store);
+    }
+
+    /**
+     * Premier chargement une fois tous les singletons créés (la base et ses révocations sont prêtes), avant les premiers jobs.
+     * Un paquet refusé est journalisé et ignoré ; un répertoire illisible refuse le démarrage.
+     */
+    @Bean
+    SmartInitializingSingleton overlayInitialLoad(OverlayProperties properties, OverlayAdministrator administrator) {
+        return () -> {
+            if (properties.enabled()) {
+                administrator.rescan();
+            }
+        };
+    }
+
+    @Bean
+    ManageOverlaysUseCase manageOverlaysUseCase(OverlayAdministrator administrator, OverlayRevocationStore store) {
+        return new ManageOverlaysUseCaseImpl(administrator, store);
     }
 }

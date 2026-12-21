@@ -121,3 +121,5 @@ databaseChangeLog:
       file: db/changelog/changes/060-ui-app-multiple.yaml
   - include:
       file: db/changelog/changes/061-ui-app-access.yaml
+  - include:
+      file: db/changelog/changes/062-overlay-revocation.yaml

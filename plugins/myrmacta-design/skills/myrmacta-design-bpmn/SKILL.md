@@ -34,6 +34,12 @@ la plateforme fait seule (rappel et escalade d'échéance, participants notifié
 5. **Appels externes** : `serviceTask` avec `flowable:delegateExpression="${connectorServiceTask}"` et `flowable:connectorInstanceId` ; dans une flavor,
    écrire `{{connector:NOM}}` (nom de l'instance), jamais un UUID ni le type ni une configuration en dur (skill `myrmacta-design-connectors`).
    Directement sur une instance, utiliser l'UUID de l'instance.
+   **Dernier recours, après le service externe :** un code qui doit s'exécuter dans l'instance (isolation d'un analyseur de format non fiable,
+   par exemple) se fait par la brique « Appeler un overlay » (`call-overlay`, `serviceTask flowable:delegateExpression="${overlayCallTask}"`,
+   attributs littéraux `overlayId`, `overlayInput` (expression bornée), `overlayResult`). Le service externe reste la voie par défaut. L'overlay
+   doit déjà être **installé par un administrateur** : vérifier avec `list_overlays` (jamais l'installer ni le supposer), router sur
+   `<overlayResult>Ok` (un refus métier est un résultat, un échec d'appel est un incident) et déclarer l'overlay dans `requires.overlays` de la
+   flavor (skill `myrmacta-flavor`), sinon l'import est refusé.
 6. **Toujours une sortie** pour chaque erreur plausible : choix « réessayer ou abandonner », compensation, minuteur « traité ou échu ».
 7. **Alternative** : un parcours (`define_parcours`, `compile_parcours`) quand le concepteur est un non-développeur ; il compile vers un BPMN.
 

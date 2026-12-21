@@ -50,6 +50,8 @@ public final class McpToolModes {
             Map.entry("validate_expression", Mode.DESIGN),
             Map.entry("evaluate_expression", Mode.DESIGN),
             Map.entry("list_bpmn_building_blocks", Mode.DESIGN),
+            // TODO §163 (D-OVERLAY-ADMIN) : overlays installés, en lecture
+            Map.entry("list_overlays", Mode.DESIGN),
             Map.entry("list_connector_definitions", Mode.DESIGN),
             // TODO §158 : contrat http-rest en lecture
             Map.entry("list_connector_operations", Mode.DESIGN),

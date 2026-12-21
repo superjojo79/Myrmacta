@@ -88,6 +88,7 @@ public class ImportConfigurationTool {
             }
             list.add(new BundleEntry(artifactType, k, c.getBytes(StandardCharsets.UTF_8)));
         }
+        // §163 (D-OVERLAY-REQUIRES) : un bundle monté depuis des artefacts nus ne porte aucune exigence d'overlay (brouillons seulement)
         return new ConfigurationBundle(ConfigurationBundle.FORMAT_VERSION, Instant.now(), sourceLabel, "", list);
     }
 }

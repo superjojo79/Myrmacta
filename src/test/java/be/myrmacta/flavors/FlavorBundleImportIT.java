@@ -1,6 +1,7 @@
 package be.myrmacta.flavors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.promotion.model.ArtifactType;
@@ -9,6 +10,8 @@ import be.myrmacta.domain.promotion.model.ConfigurationBundle;
 import be.myrmacta.domain.promotion.model.ImportOutcome;
 import be.myrmacta.domain.promotion.model.ImportPlan;
 import be.myrmacta.domain.promotion.model.ImportReport;
+import be.myrmacta.domain.promotion.model.OverlayRequirement;
+import be.myrmacta.domain.promotion.model.OverlayRequirementException;
 import be.myrmacta.domain.promotion.model.ReportEntry;
 import be.myrmacta.domain.promotion.model.PlanAction;
 import be.myrmacta.domain.promotion.port.in.ImportConfigurationUseCase;
@@ -65,7 +68,9 @@ class FlavorBundleImportIT {
             String dir = flavor.getFileName().toString();
             assertThat(manifest).as(dir).containsKeys("id", "name", "version", "bundle-format", "maturity", "requires", "manual-steps", "recipe");
             assertThat(manifest.get("id")).as(dir).isEqualTo(dir);
-            assertThat(manifest.get("bundle-format")).as(dir).isEqualTo(ConfigurationBundle.FORMAT_VERSION);
+            // §163 (D-OVERLAY-REQUIRES) : une flavor qui requiert des overlays est un bundle de format 5, les autres restent en 3
+            assertThat(manifest.get("bundle-format")).as(dir)
+                    .isEqualTo(requiredOverlays(manifest).isEmpty() ? ConfigurationBundle.FORMAT_VERSION : OverlayRequirement.SINCE_FORMAT);
             assertThat(manifest.get("maturity").toString()).as(dir).isIn("mvp", "example");
             assertThat((List<?>) manifest.get("manual-steps")).as("manual-steps of %s", dir).isNotEmpty();
             assertThat(flavor.resolve(manifest.get("recipe").toString())).as("recipe of %s", dir).exists();
@@ -102,6 +107,21 @@ class FlavorBundleImportIT {
 
             assertThat(unexpected(importer.plan(ADMIN, bundle, parameters))).as("plan after the import of %s", flavor).isEmpty();
         }
+    }
+
+    /**
+     * §163 (D-OVERLAY-REQUIRES) sur l'application réelle (overlays désactivés par défaut : aucun n'est installé) : un bundle qui en
+     * requiert un est refusé net au plan comme à l'application, et rien n'est écrit.
+     */
+    @Test
+    void aBundleRequiringAnOverlayThisInstanceLacksIsRefusedBeforeAnyWrite() throws IOException {
+        ConfigurationBundle base = load(flavors().getFirst());
+        ConfigurationBundle bundle = new ConfigurationBundle(OverlayRequirement.SINCE_FORMAT, base.generatedAt(), base.sourceLabel(), "",
+                base.entries(), List.of(new OverlayRequirement("zip-reader", ">=1.0.0")));
+        assertThatThrownBy(() -> importer.plan(ADMIN, bundle, parametersOf(bundle)))
+                .isInstanceOf(OverlayRequirementException.class).hasMessageContaining("'zip-reader'");
+        assertThatThrownBy(() -> importer.apply(ADMIN, bundle, Map.of(), parametersOf(bundle), bundle.sha256(),
+                ImportConfigurationUseCase.Channel.ADMIN)).isInstanceOf(OverlayRequirementException.class);
     }
 
     /** Un humain publie les brouillons de DMN que l'import vient de déposer ; le BPMN reste un brouillon à relire. */
@@ -194,8 +214,20 @@ class FlavorBundleImportIT {
                 }
             }
         }
-        return new ConfigurationBundle(ConfigurationBundle.FORMAT_VERSION, Instant.parse("2026-12-04T10:00:00Z"),
-                flavor.getFileName().toString(), "", entries);
+        List<OverlayRequirement> overlays = requiredOverlays(manifest(flavor));
+        return new ConfigurationBundle(overlays.isEmpty() ? ConfigurationBundle.FORMAT_VERSION : OverlayRequirement.SINCE_FORMAT,
+                Instant.parse("2026-12-04T10:00:00Z"), flavor.getFileName().toString(), "", entries, overlays);
+    }
+
+    /** {@code requires.overlays} du manifeste : {@code [{id, version}]}. */
+    @SuppressWarnings("unchecked")
+    private static List<OverlayRequirement> requiredOverlays(Map<String, Object> manifest) {
+        Map<String, Object> requires = (Map<String, Object>) manifest.getOrDefault("requires", Map.of());
+        List<OverlayRequirement> result = new ArrayList<>();
+        for (Map<String, Object> o : (List<Map<String, Object>>) requires.getOrDefault("overlays", List.of())) {
+            result.add(new OverlayRequirement(o.get("id").toString(), o.get("version").toString()));
+        }
+        return result;
     }
 
     /** Une valeur plausible par paramètre rencontré (le vrai jeu de valeurs est celui de l'environnement cible). */

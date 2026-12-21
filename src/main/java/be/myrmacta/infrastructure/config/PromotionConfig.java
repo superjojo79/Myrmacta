@@ -141,10 +141,13 @@ class PromotionConfig {
             ProposeDraftUseCase propose,
             ConfigImportLogRepository journal,
             AdditionalArtifacts additional,
-            be.myrmacta.domain.promotion.port.in.ExportConfigurationUseCase exporter) {
-        return new ImportConfigurationUseCaseImpl(tenantProperties.id(), Clock.systemUTC(), guard, codec, types, createType, updateType,
-                compatibility, schemas, saveSchema, connectors, manageConnector, catalog, dmnDeployment, dmnParser,
-                workflowDeployment, bpmnParser, workflowConfigs, saveWorkflowConfig, propose, journal, additional, exporter);
+            be.myrmacta.domain.promotion.port.in.ExportConfigurationUseCase exporter,
+            be.myrmacta.domain.overlay.port.out.OverlayRuntimePort overlays) {
+        // §163 (D-OVERLAY-REQUIRES) : les overlays requis par le bundle sont vérifiés avant tout plan et toute écriture
+        return new be.myrmacta.domain.promotion.usecase.OverlayCheckedImportUseCaseImpl(guard, overlays,
+                new ImportConfigurationUseCaseImpl(tenantProperties.id(), Clock.systemUTC(), guard, codec, types, createType, updateType,
+                        compatibility, schemas, saveSchema, connectors, manageConnector, catalog, dmnDeployment, dmnParser,
+                        workflowDeployment, bpmnParser, workflowConfigs, saveWorkflowConfig, propose, journal, additional, exporter));
     }
 
     @Bean

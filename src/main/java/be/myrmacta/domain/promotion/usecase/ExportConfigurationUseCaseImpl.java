@@ -135,7 +135,7 @@ public final class ExportConfigurationUseCaseImpl implements ExportConfiguration
         List<BundleEntry> ui = additional.ui().export();
         entries.addAll(ui);
         // Format 4 seulement si une interface est présente : une instance plus ancienne importe encore les bundles qui n'en ont pas.
-        int format = ui.isEmpty() ? ConfigurationBundle.FORMAT_VERSION : ConfigurationBundle.MAX_FORMAT_VERSION;
+        int format = ui.isEmpty() ? ConfigurationBundle.FORMAT_VERSION : ConfigurationBundle.UI_FORMAT_VERSION;
         return new ConfigurationBundle(format, clock.instant(), sourceLabel, appVersion, entries);
     }
 

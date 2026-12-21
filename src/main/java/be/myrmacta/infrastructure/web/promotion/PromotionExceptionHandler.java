@@ -2,6 +2,7 @@ package be.myrmacta.infrastructure.web.promotion;
 
 import be.myrmacta.domain.dossier.model.AccessDeniedException;
 import be.myrmacta.domain.promotion.model.InvalidBundleException;
+import be.myrmacta.domain.promotion.model.OverlayRequirementException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -21,6 +22,12 @@ class PromotionExceptionHandler {
     @ExceptionHandler({InvalidBundleException.class, IllegalArgumentException.class, HttpMessageNotReadableException.class})
     ProblemDetail handleBadRequest(Exception ex) {
         return problem(HttpStatus.BAD_REQUEST, "Bad request", ex.getMessage());
+    }
+
+    /** §163 (D-OVERLAY-REQUIRES) : le bundle est valide, c'est l'instance qui ne fournit pas les overlays requis. */
+    @ExceptionHandler(OverlayRequirementException.class)
+    ProblemDetail handleOverlayRequirement(OverlayRequirementException ex) {
+        return problem(HttpStatus.CONFLICT, "Required overlays missing", ex.getMessage());
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

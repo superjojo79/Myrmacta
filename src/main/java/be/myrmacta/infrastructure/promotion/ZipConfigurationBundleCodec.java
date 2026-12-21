@@ -4,6 +4,7 @@ import be.myrmacta.domain.promotion.model.ArtifactType;
 import be.myrmacta.domain.promotion.model.BundleEntry;
 import be.myrmacta.domain.promotion.model.ConfigurationBundle;
 import be.myrmacta.domain.promotion.model.InvalidBundleException;
+import be.myrmacta.domain.promotion.model.OverlayRequirement;
 import be.myrmacta.domain.promotion.model.UiAppFiles;
 import be.myrmacta.domain.promotion.model.doc.ConfigDocs.UiAppDoc;
 import be.myrmacta.domain.promotion.port.out.ConfigurationBundleCodec;
@@ -77,6 +78,11 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
             artifacts.add(a);
         }
         manifest.put("artifacts", artifacts);
+        if (!bundle.requiredOverlays().isEmpty()) {
+            manifest.put("requires", Map.of("overlays", bundle.requiredOverlays().stream()
+                    .sorted(Comparator.comparing(OverlayRequirement::id))
+                    .map(r -> Map.of("id", r.id(), "version", r.range())).toList()));
+        }
         try (ByteArrayOutputStream out = new ByteArrayOutputStream();
                 ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
             put(zip, MANIFEST, (mapper.writeValueAsString(manifest) + "\n").getBytes(StandardCharsets.UTF_8));
@@ -239,7 +245,30 @@ public final class ZipConfigurationBundleCodec implements ConfigurationBundleCod
             throw new InvalidBundleException(MANIFEST + " has no valid generatedAt");
         }
         return new ConfigurationBundle(formatVersion, generatedAt, manifest.path("sourceLabel").asString(""),
-                manifest.path("appVersion").asString(""), entries);
+                manifest.path("appVersion").asString(""), entries, readRequiredOverlays(manifest.path("requires")));
+    }
+
+    /** {@code requires.overlays} : une liste d'objets {@code {id, version}} et rien d'autre ; toute autre forme est refusée, jamais ignorée. */
+    private static List<OverlayRequirement> readRequiredOverlays(JsonNode requires) {
+        if (requires.isMissingNode()) {
+            return List.of();
+        }
+        if (!requires.isObject() || requires.size() != 1 || !requires.has("overlays")) {
+            throw new InvalidBundleException(MANIFEST + ": 'requires' holds only 'overlays'");
+        }
+        JsonNode list = requires.get("overlays");
+        if (!list.isArray() || list.size() > OverlayRequirement.MAX_PER_BUNDLE) {
+            throw new InvalidBundleException(MANIFEST + ": 'requires.overlays' must be a list of at most "
+                    + OverlayRequirement.MAX_PER_BUNDLE + " entries");
+        }
+        List<OverlayRequirement> result = new ArrayList<>();
+        for (JsonNode item : list) {
+            if (!item.isObject() || item.size() != 2 || !item.path("id").isString() || !item.path("version").isString()) {
+                throw new InvalidBundleException(MANIFEST + ": each required overlay is {id, version} (two strings)");
+            }
+            result.add(new OverlayRequirement(item.get("id").asString(), item.get("version").asString()));
+        }
+        return result;
     }
 
     /** Rassemble l'arborescence {@code ui/} : chaque fichier est listé, présent et de somme exacte ; le document est recalculé et recomparé. */

@@ -562,4 +562,20 @@ class ConfigurationPromotionApiTest {
                 .with(user("alice", "TENANT_ADMIN"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
         return exported.find(ArtifactType.PARCOURS, key).orElseThrow().text();
     }
+
+    /** §163 (D-OVERLAY-REQUIRES) : une flavor qui requiert un overlay absent de l'instance est refusée net (409), au plan comme à l'application. */
+    @Test
+    void aBundleRequiringAnAbsentOverlayIsRefusedWith409AndWritesNothing() throws Exception {
+        String s = suffix();
+        ConfigurationBundle base = freshBundle(s, false);
+        ConfigurationBundle bundle = new ConfigurationBundle(be.myrmacta.domain.promotion.model.OverlayRequirement.SINCE_FORMAT,
+                base.generatedAt(), base.sourceLabel(), base.appVersion(), base.entries(),
+                List.of(new be.myrmacta.domain.promotion.model.OverlayRequirement("zip-reader", ">=1.0.0")));
+        for (String endpoint : List.of("plan", "apply")) {
+            mockMvc.perform(multipart("/api/admin/configuration/" + endpoint).file(file(bundle)).with(user("alice", "TENANT_ADMIN")).with(csrf()))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("'zip-reader' (>=1.0.0) is not installed")));
+        }
+        assertThat(typeRepository.findByCode("tenant_dev", "PROMO_" + s.toUpperCase())).isEmpty();
+    }
 }

@@ -445,7 +445,7 @@ class ConfigurationPromotionUseCaseTest {
 
     @Test
     void bundleInvariantsAreEnforced() {
-        assertThatThrownBy(() -> new ConfigurationBundle(5, Instant.now(), "", "", List.of())).hasMessageContaining("unsupported");
+        assertThatThrownBy(() -> new ConfigurationBundle(6, Instant.now(), "", "", List.of())).hasMessageContaining("unsupported");
         assertThatThrownBy(() -> new ConfigurationBundle(0, Instant.now(), "", "", List.of())).hasMessageContaining("unsupported");
         // TODO §117 (D-PROMO-FORMAT2) — un bundle de format 1 ne porte que les artefacts de la première tranche
         assertThat(new ConfigurationBundle(2, Instant.now(), "", "", List.of()).formatVersion()).isEqualTo(2);

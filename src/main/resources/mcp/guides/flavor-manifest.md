@@ -26,6 +26,8 @@ requires:
   myrmacta: ">=0.1.0"
   flavors:                       # other flavors this one builds on: id + version range
     - {id: ebox-sending, version: ">=0.1.0"}
+  overlays:                      # signed overlays the instance must have installed (bundle-format 5): id + range
+    - {id: zip-reader, version: ">=1.2.0 <2.0.0"}
 provides:                        # concepts delivered, by bundle directory
   dossier-types: [COURRIER]
   bpmn: [tri-courrier]
@@ -48,6 +50,7 @@ recipe: demo/recipe.md
   parameter under `prerequisites.environment-parameters`.
 - `manual-steps` is mandatory: one line per human gesture with its screen path. Never claim groups, ACLs, tenant settings or secrets are configured.
 - A BPMN that references a connector or a template that the same import creates is BLOCKED on the first run: run the import twice.
+- `requires.overlays` is only for a flavor that really calls an overlay (`call-overlay` block); range = one or two comparators (`>=`, `>`, `<=`, `<`, `=`) on `X.Y.Z`, no pre-release. The whole import is refused (409) when an overlay is missing or out of range: list the overlay under `manual-steps` (an administrator installs it), and set `bundle-format: 5`.
 - Dependencies between flavors are declared, never copied. A key present in two flavors is a conflict.
 - Bump `version` on any change to `bundle/`.
 - Validate the bundle with `import_configuration` in dry-run mode before releasing.

@@ -187,3 +187,8 @@ liste l'artefact (`path: ui/<id>/`, l'ancienne forme `key: app`, `path: ui/` res
 - **Module épinglé.** `app.ui.validator.sha256` (facultatif, recommandé) : empreinte attendue du module ; une autre empreinte refuse le démarrage. Les diagnostics du module ne gardent ni caractère de contrôle ni caractère de formatage (dont les marques bidirectionnelles) ; une sévérité autre que `warning` ou `info` bloque.
 - **Écriture.** Le remplacement de `ui_app` verrouille la ligne du tenant : deux imports simultanés comptent chacun une version.
 
+## 12. Overlays requis (format 5)
+
+Le `manifest.json` d'un bundle de format 5 peut porter `requires.overlays` (`[{id, version}]`). L'import lit les formats 1 à 5. Le plan et l'application
+sont refusés en entier (409) si un overlay requis n'est pas installé dans l'intervalle déclaré ; un bundle de format antérieur au 5 qui en déclare est refusé.
+Le `requires` du `manifest.json` ne contient que `overlays` (toute autre clé est refusée : le `requires.myrmacta` et le `requires.flavors` de `flavor.yaml` ne sont pas recopiés). L'export n'écrit pas d'exigence (formats 3 ou 4). Voir [51](51-overlays.md) (D-OVERLAY-REQUIRES).

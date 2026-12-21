@@ -23,7 +23,7 @@ flavors/<id>/
 ```
 
 - **Packaging :** le bundle de promotion ([35](35-promotion-configuration.md)), pas de format nouveau. Le `manifest.json` du bundle est généré au packaging.
-- **Dépendances :** `requires.flavors` (id + intervalle de version) ; une clé présente dans deux flavors est un conflit.
+- **Dépendances :** `requires.flavors` (id + intervalle de version) ; une clé présente dans deux flavors est un conflit. `requires.overlays` (id + intervalle, voir [51](51-overlays.md)) liste les overlays signés dont dépend la flavor : l'import la refuse en entier si l'un manque ; une flavor qui en déclare est un bundle de `bundle-format: 5`.
 - **Versions :** flavor (semver), `bundle-format`, `requires.myrmacta`. Un changement de format de bundle est une version majeure de la flavor.
 - **Montée de version :** nouvel import à blanc ; le plan dit CREATE, UPDATE, UNCHANGED ou CONFLICT ; BPMN, DMN et templates arrivent en brouillon ; rien n'est supprimé.
 - **Valeurs d'environnement :** `{{NOM}}` ; BPMN → connecteur par `{{connector:NOM}}` (format 3, §3).

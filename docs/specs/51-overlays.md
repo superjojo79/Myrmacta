@@ -4,7 +4,7 @@
 
 ## Ce que livrent les lots 1 et 2
 
-Le socle (lot 1) : paquet signé, vérification, chargement au démarrage, exécution bornée. Le lot 2 ajoute le **seul point d'extension** : la brique BPMN « Appeler un overlay » (voir plus bas). Rien n'est appelable depuis une expression ou l'interface ; l'overlay ZIP de la démonstration, l'import d'une flavor (`requires.overlays`) et l'API d'administration viennent dans les lots suivants (document de travail `docs/ai/2026-12-08-overlays.md`).
+Le socle (lot 1) : paquet signé, vérification, chargement au démarrage, exécution bornée. Le lot 2 ajoute le **seul point d'extension** : la brique BPMN « Appeler un overlay » (voir plus bas). Rien n'est appelable depuis une expression ou l'interface ; l'overlay ZIP de la démonstration et l'API d'administration viennent dans les lots suivants ; `requires.overlays` à l'import est décrit plus bas (document de travail `docs/ai/2026-12-08-overlays.md`).
 
 **Désactivé par défaut** (`app.overlays.enabled=false`) : aucun fichier lu, aucun module compilé, tout appel est refusé (`NOT_LOADED`).
 
@@ -67,7 +67,21 @@ Après l'appel : `<overlayResult>` est le **texte JSON** du résultat (objet, sa
 
 **Réglage.** Avec le plafond par défaut (1 appel simultané par overlay), deux process qui appellent le même overlay au même instant font échouer l'un des jobs en `BUSY` : le moteur le rejoue, mais une rafale peut épuiser ses reprises. Relever `max-concurrent-per-overlay` (sous `max-concurrent`) selon la charge. Le plafond est porté par l'overlay chargé : sans rechargement à chaud (lot 1), il ne peut pas être contourné ; un futur rechargement devra garder le compteur par identifiant.
 
-Ce que la brique **ne fait pas encore** : vérifier à l'import qu'un overlay existe (`requires.overlays`, lot suivant) ; reprendre les pièces déposées (lot ZIP).
+Ce que la brique **ne fait pas encore** : reprendre les pièces déposées (lot ZIP).
+
+## `requires.overlays` : l'import vérifie les overlays d'une flavor (D-OVERLAY-REQUIRES)
+
+Une flavor ([50](50-flavors-et-skills-de-conception.md)) déclare les overlays dont elle dépend ; le bundle de format 5 les porte dans son `manifest.json` :
+
+```json
+"requires": {"overlays": [{"id": "zip-reader", "version": ">=1.2.0 <2.0.0"}]}
+```
+
+- `id` : celui du manifeste de l'overlay ; `version` : un ou deux comparateurs (`>=`, `>`, `<=`, `<`, `=`) sur des `X.Y.Z`, sans `^`, `~`, `||` ni pré-version. 20 exigences au plus, sans doublon d'identifiant.
+- Un bundle de format antérieur au 5 qui déclare des exigences est refusé ; sans exigence, rien ne change (format 3 ou 4, même empreinte).
+- **Plan et application** (écran d'import, API) sont refusés **en entier** si un overlay requis n'est pas installé ou si sa version est hors de l'intervalle : 409, message qui liste chaque défaut, aucune écriture, aucune ligne de journal. Le droit d'administration est contrôlé d'abord.
+- Un overlay révoqué, refusé à la vérification ou désactivé (`app.overlays.enabled=false`) n'est pas chargé : il est absent. Un overlay en pré-version ne satisfait jamais une exigence.
+- Limites : le canal MCP ne porte pas d'exigence ; les `overlayId` des BPMN du bundle ne sont pas rapprochés de ses exigences (un appel à un overlay non déclaré échoue à l'exécution).
 
 ## Limites connues du lot 1
 

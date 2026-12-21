@@ -106,5 +106,29 @@ MCP et skills de conception, `LICENSING.md`.
   overlay lent ne prend pas tout le budget.
 - *Noms de dépôt* : un nom qui passe sous un fichier déjà déposé (`a` puis `a/b`) ou prend le nom d'un dossier implicite (`a/b` puis
   `a`) est refusé, comme un doublon.
-- *Non fait ici* : vérifier à l'import qu'un overlay existe (`requires.overlays`, lot suivant) ; l'appel d'un overlay absent échoue à
+- *Non fait ici* : vérifier à l'import qu'un overlay existe (fait au lot 4a, ci-dessous) ; l'appel d'un overlay absent échoue à
   l'exécution (`NOT_LOADED`).
+
+**Lot 4a — `requires.overlays` à l'import (D-OVERLAY-REQUIRES).** Une flavor déclare les overlays dont elle dépend ; l'import le vérifie.
+Choix, sans option laissée à l'auteur :
+
+- *Où.* Dans le `manifest.json` du bundle (`requires.overlays`, liste de `{id, version}`), et dans `flavor.yaml` (`requires.overlays`,
+  même forme) que le packaging recopie. Le bundle est la seule chose que l'import voit.
+- *Format 5.* Un bundle de format antérieur qui déclare des exigences est **refusé**, jamais lu en les ignorant : une instance
+  qui ne connaît pas le format 5 refuse déjà le bundle, au lieu de l'importer sans vérifier. L'export continue d'écrire 3 ou 4 : il
+  ne sait pas ce qu'une flavor exige.
+- *Intervalle.* Un ou deux comparateurs (`>=`, `>`, `<=`, `<`, `=`) sur des versions `X.Y.Z`, par exemple `>=1.2.0 <2.0.0`. Pas
+  de `^`, de `~`, de `||`, ni de pré-version. Un overlay installé en pré-version ne satisfait **jamais** une exigence.
+- *Refus net.* Le plan comme l'application échouent en entier (HTTP 409 côté API d'administration), avant toute lecture du bundle
+  par le reste de l'import et avant toute écriture ni entrée de journal ; le message liste tous les overlays en défaut (identifiant et
+  intervalle déclarés par le bundle, version installée). Le droit d'administration est contrôlé **avant** : un non-administrateur
+  n'apprend pas ce qui est installé.
+- *« Pas de confiance » = « absent ».* Le runtime ne charge qu'un paquet dont la signature vient d'une clé de confiance non révoquée
+  et dont l'empreinte n'est pas révoquée ; un overlay révoqué, refusé ou désactivé est donc simplement absent de l'instance. Pas de
+  second état « présent mais non fiable » à vérifier.
+- *Empreinte.* Les exigences entrent dans l'empreinte du bundle (la garde « le bundle appliqué est celui qui a été planifié » les
+  couvre) ; sans exigence, l'empreinte d'un bundle déjà journalisé ne change pas.
+- *Limites assumées.* (1) Le canal MCP construit son bundle à partir d'artefacts nus : il ne porte pas d'exigence, donc ne
+  vérifie rien (il ne dépose que des brouillons). (2) Rien ne rapproche encore les `overlayId` des BPMN du bundle de ses
+  `requires.overlays` : un BPMN peut appeler un overlay que le bundle ne déclare pas (il échoue alors à l'exécution, `NOT_LOADED`) ;
+  rapprocher les deux est un point ouvert, à décider par l'auteur.

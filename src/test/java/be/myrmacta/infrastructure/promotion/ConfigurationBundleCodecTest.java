@@ -210,11 +210,11 @@ class ConfigurationBundleCodecTest {
     }
 
     @Test
-    void aFormat3BundleCannotCarryTheUiAndFormat4IsReadable() {
+    void aFormat3BundleCannotCarryTheUiAndFormats4And5AreReadable() {
         assertThatThrownBy(() -> new ConfigurationBundle(3, Instant.EPOCH, "x", "", List.of(
                 new BundleEntry(ArtifactType.UI_APP, "demo", json.encode(new UiAppDoc(Map.of("app.yaml", "x")))))))
                 .isInstanceOf(InvalidBundleException.class).hasMessageContaining("cannot contain");
-        assertThat(ConfigurationBundle.MAX_FORMAT_VERSION).isEqualTo(4);
+        assertThat(ConfigurationBundle.MAX_FORMAT_VERSION).isEqualTo(5);
         assertThat(ConfigurationBundle.FORMAT_VERSION).isEqualTo(3);
     }
 
@@ -354,5 +354,59 @@ class ConfigurationBundleCodecTest {
             }
         }
         assertThatThrownBy(() -> zip.read(out.toByteArray())).isInstanceOf(InvalidBundleException.class).hasMessageContaining("too many files");
+    }
+
+    // ----- §163 (D-OVERLAY-REQUIRES) : requires.overlays
+
+    private static String manifestRequiring(String formatVersion, String requires) {
+        return "{\"formatVersion\":" + formatVersion + ",\"generatedAt\":\"2026-10-01T10:00:00Z\",\"sourceLabel\":\"x\",\"appVersion\":\"\","
+                + "\"requires\":" + requires + ",\"artifacts\":[]}";
+    }
+
+    private ConfigurationBundle readRequiring(String formatVersion, String requires) throws IOException {
+        return zip.read(craft(Map.of("manifest.json", manifestRequiring(formatVersion, requires).getBytes(StandardCharsets.UTF_8))));
+    }
+
+    @Test
+    void requiredOverlaysRoundTripAndTheArchiveStaysDeterministic() {
+        ConfigurationBundle bundle = new ConfigurationBundle(5, Instant.parse("2026-10-01T10:00:00Z"), "flavor", "", List.of(),
+                List.of(new be.myrmacta.domain.promotion.model.OverlayRequirement("zip-reader", ">=1.0.0 <2.0.0"),
+                        new be.myrmacta.domain.promotion.model.OverlayRequirement("ocr", "=1.2.3")));
+        byte[] archive = zip.write(bundle);
+        assertThat(zip.write(bundle)).isEqualTo(archive);
+        ConfigurationBundle back = zip.read(archive);
+        assertThat(back.requiredOverlays()).containsExactlyInAnyOrderElementsOf(bundle.requiredOverlays());
+        assertThat(back.sha256()).isEqualTo(bundle.sha256());
+    }
+
+    @Test
+    void aBundleWithoutRequirementWritesNoRequiresKey() {
+        byte[] archive = zip.write(sample());
+        assertThat(new String(archive, StandardCharsets.ISO_8859_1)).doesNotContain("requires");
+        assertThat(zip.read(archive).requiredOverlays()).isEmpty();
+    }
+
+    @Test
+    void anOlderFormatThatDeclaresRequirementsIsRefusedNotIgnored() {
+        assertThatThrownBy(() -> readRequiring("4", "{\"overlays\":[{\"id\":\"ab\",\"version\":\">=1.0.0\"}]}"))
+                .isInstanceOf(InvalidBundleException.class).hasMessageContaining("formatVersion 4");
+    }
+
+    @Test
+    void anyOtherShapeOfRequiresIsRefused() {
+        for (String requires : List.of("[]", "\"x\"", "{}", "{\"flavors\":[]}", "{\"overlays\":[],\"flavors\":[]}", "{\"overlays\":{}}",
+                "{\"overlays\":[\"ab\"]}", "{\"overlays\":[{\"id\":\"ab\"}]}", "{\"overlays\":[{\"id\":\"ab\",\"version\":1}]}",
+                "{\"overlays\":[{\"id\":\"ab\",\"version\":\">=1.0.0\",\"x\":1}]}",
+                "{\"overlays\":[{\"id\":\"ab\",\"version\":\"latest\"}]}", "{\"overlays\":[{\"id\":\"AB\",\"version\":\">=1.0.0\"}]}")) {
+            assertThatThrownBy(() -> readRequiring("5", requires)).as(requires).isInstanceOf(InvalidBundleException.class);
+        }
+    }
+
+    @Test
+    void requiresIsBoundedByTwentyEntries() throws IOException {
+        java.util.function.IntFunction<String> list = n -> "{\"overlays\":[" + java.util.stream.IntStream.range(0, n)
+                .mapToObj(i -> "{\"id\":\"ov" + i + "\",\"version\":\">=1.0.0\"}").collect(java.util.stream.Collectors.joining(",")) + "]}";
+        assertThat(readRequiring("5", list.apply(20)).requiredOverlays()).hasSize(20);
+        assertThatThrownBy(() -> readRequiring("5", list.apply(21))).isInstanceOf(InvalidBundleException.class);
     }
 }

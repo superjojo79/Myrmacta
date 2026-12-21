@@ -228,6 +228,8 @@ app:
     enabled: ${APP_OVERLAYS_ENABLED:false}
     directory: ${APP_OVERLAYS_DIRECTORY:}
     max-concurrent: ${APP_OVERLAYS_MAX_CONCURRENT:2}
+    # Appels simultanés d'un même overlay (au plus max-concurrent en tout) : un overlay lent ne prend pas tout le budget.
+    max-concurrent-per-overlay: ${APP_OVERLAYS_MAX_CONCURRENT_PER_OVERLAY:1}
     max-module-bytes: ${APP_OVERLAYS_MAX_MODULE_BYTES:8388608}
     # Plafonds au-dessus desquels un manifeste est refusé (mémoire en pages de 64 Kio).
     ceiling-memory-pages: ${APP_OVERLAYS_CEILING_MEMORY_PAGES:1024}

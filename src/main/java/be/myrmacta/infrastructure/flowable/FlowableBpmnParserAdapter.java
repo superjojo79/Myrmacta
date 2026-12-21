@@ -59,6 +59,8 @@ class FlowableBpmnParserAdapter implements BpmnParserPort {
     /** TODO §75 — la syntaxe d'une formule (brique « Évaluer une expression ») est une règle de forme : refusée au parseur. */
     private static final String EXPRESSION_DELEGATE = "businessExpressionTask";
     private static final String CONNECTOR_DELEGATE = "connectorServiceTask";
+    /** TODO §163 (D-OVERLAY-BPMN) — l'entrée d'un overlay est une expression du même langage borné. */
+    private static final String OVERLAY_DELEGATE = "overlayCallTask";
 
     private final ExpressionEnginePort expressionEngine;
 
@@ -162,7 +164,8 @@ class FlowableBpmnParserAdapter implements BpmnParserPort {
         String delegate = blockDelegate(element);
         // TODO §112 (D-ORCH-REQUEST) : la requête d'un connecteur est une expression du même langage, même contrôle.
         String attribute = EXPRESSION_DELEGATE.equals(delegate) ? "formula"
-                : CONNECTOR_DELEGATE.equals(delegate) ? "connectorRequest" : null;
+                : CONNECTOR_DELEGATE.equals(delegate) ? "connectorRequest"
+                : OVERLAY_DELEGATE.equals(delegate) ? "overlayInput" : null;
         if (attribute == null) {
             return;
         }
@@ -205,16 +208,22 @@ class FlowableBpmnParserAdapter implements BpmnParserPort {
      * même clé d'idempotence.
      */
     private static void assertEboxSendAsynchronous(FlowElement element) {
-        if (!"eboxSendTask".equals(blockDelegate(element))) {
+        assertAsynchronousSingleStep(element, "eboxSendTask", "the eBox send block");
+        // TODO §163 (D-OVERLAY-BPMN) : l'appel d'un overlay dure jusqu'au délai de l'overlay, et pose ses variables au process.
+        assertAsynchronousSingleStep(element, OVERLAY_DELEGATE, "the overlay call block");
+    }
+
+    private static void assertAsynchronousSingleStep(FlowElement element, String delegate, String label) {
+        if (!delegate.equals(blockDelegate(element))) {
             return;
         }
         if (!(element instanceof ServiceTask serviceTask) || !serviceTask.isAsynchronous()) {
             throw new InvalidBpmnException("BPMN activity " + element.getId()
-                    + ": the eBox send block must be asynchronous (flowable:async=\"true\")");
+                    + ": " + label + " must be asynchronous (flowable:async=\"true\")");
         }
         // Revue H2 : multi-instance, ses variables iraient au process et la passerelle ne verrait que le dernier tour.
         if (serviceTask.getLoopCharacteristics() != null) {
-            throw new InvalidBpmnException("BPMN activity " + element.getId() + ": the eBox send block must not be multi-instance; "
+            throw new InvalidBpmnException("BPMN activity " + element.getId() + ": " + label + " must not be multi-instance; "
                     + "loop with a multi-instance sub-process that holds the block and its gateway");
         }
     }

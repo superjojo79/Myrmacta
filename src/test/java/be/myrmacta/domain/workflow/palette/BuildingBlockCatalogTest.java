@@ -15,11 +15,11 @@ class BuildingBlockCatalogTest {
     private final List<BuildingBlock> blocks = BuildingBlockCatalog.all();
 
     @Test
-    void containsTheTwentyOneBlocksWithUniqueIds() {
+    void containsTheTwentyTwoBlocksWithUniqueIds() {
         assertThat(blocks).extracting(BuildingBlock::id).containsExactly(
                 "generate-document", "attach-document", "call-connector", "notify", "create-child-dossier",
                 "route-mail", "attach-to-thread", "ebox-action-done", "ebox-move", "ebox-send", "compute-deadline", "set-dossier-status", "set-workflow-status", "dmn-decision", "evaluate-expression", "map-fields", "search-dossiers",
-                "ai-precheck", "user-question",
+                "call-overlay", "ai-precheck", "user-question",
                 "external-task", "request-signature");
         assertThat(new HashSet<>(blocks.stream().map(BuildingBlock::id).toList())).hasSize(blocks.size());
         assertThat(blocks).allSatisfy(b -> {
@@ -45,12 +45,12 @@ class BuildingBlockCatalogTest {
         assertThat(covered).containsExactlyInAnyOrderElementsOf(AllowedBpmnDelegates.NAMES);
     }
 
-    /** TODO §106 (D-PRECHECK-BLOCK) — la palette crée la pré-vérification asynchrone, seule brique dans ce cas. */
+    /** TODO §106 (D-PRECHECK-BLOCK) — la palette crée la pré-vérification asynchrone ; TODO §163 : l'appel d'un overlay (jusqu'au délai de l'overlay) aussi. */
     @Test
-    void onlyTheAiPrecheckAndTheEboxSendAreCreatedAsynchronous() {
+    void onlyTheAiPrecheckTheEboxSendAndTheOverlayCallAreCreatedAsynchronous() {
         // TODO §155 (lot 2, D-EBOX-SEND-BLOCK) : l'envoi eBox appelle un service externe, jamais dans la transaction d'une complétion.
         assertThat(blocks.stream().filter(b -> b.marker().async()).map(BuildingBlock::id))
-                .containsExactly("ebox-send", "ai-precheck");
+                .containsExactly("ebox-send", "call-overlay", "ai-precheck");
     }
 
     @Test
@@ -84,7 +84,7 @@ class BuildingBlockCatalogTest {
         assertThat(blocks.stream().flatMap(b -> b.parameters().stream()).filter(BlockParameter::multiline)
                 .map(BlockParameter::name).distinct().toList())
                 .containsExactlyInAnyOrder("notificationBody", "formula", "fieldMapping", "searchCriteria", "precheckPieces",
-                        "precheckQuestions", "precheckRules", "connectorRequest");
+                        "precheckQuestions", "precheckRules", "connectorRequest", "overlayInput");
     }
 
     @Test
@@ -94,7 +94,7 @@ class BuildingBlockCatalogTest {
         assertThat(request.required()).isFalse();
         assertThat(request.multiline()).isTrue();
         assertThat(request.maxLength()).isEqualTo(2000);
-        assertThat(BuildingBlockCatalog.VERSION).isEqualTo(12);
+        assertThat(BuildingBlockCatalog.VERSION).isEqualTo(13);
     }
 
     @Test
@@ -108,6 +108,7 @@ class BuildingBlockCatalogTest {
         assertThat(required("set-workflow-status")).containsExactly("targetWorkflowStatus");
         assertThat(required("dmn-decision")).containsExactly("decisionTableReferenceKey");
         assertThat(required("evaluate-expression")).containsExactly("formula", "formulaResult");
+        assertThat(required("call-overlay")).containsExactly("overlayId", "overlayInput", "overlayResult");
         assertThat(required("map-fields")).containsExactly("fieldMapping");
         assertThat(required("user-question")).containsExactly("schemaKey");
         assertThat(required("external-task")).containsExactly("portalRecipient", "schemaKey");

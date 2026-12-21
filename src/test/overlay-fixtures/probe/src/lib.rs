@@ -47,6 +47,15 @@ fn deposit(name: &str, data: &[u8]) -> i32 {
 /// Z taille : dépôt d'un contenu de n octets (n = u32 petit-boutiste, octets 1..5)
 /// X adresse : résultat dont l'adresse est hors de la mémoire
 /// U nom UTF-8 invalide : dépôt sous le nom d'octets 0xFF 0xFE
+/// W boucles imbriquées : deux boucles finies mais astronomiques (aucune boucle « infinie » que le compilateur reconnaîtrait)
+/// Y appels en boucle : boucle infinie dont chaque tour appelle une fonction non inlinée
+/// Q allocations en boucle : boucle infinie qui alloue et libère sans fin (passe par `alloc`/`dealloc` du module)
+/// { écho JSON : rend l'entrée telle quelle comme résultat (une entrée JSON objet commence par « { »)
+/// F préfixe : dépôts « out/a » (un fichier) puis « out/a/b » (sous le même nom, vu comme un dossier)
+/// g préfixe inverse : dépôts « out/a/b » puis « out/a » (le fichier prend le nom d'un dossier existant)
+#[inline(never)]
+fn step(x: u64) -> u64 { std::hint::black_box(x.wrapping_mul(6364136223846793005).wrapping_add(1)) }
+
 #[no_mangle]
 pub extern "C" fn process(ptr: *const u8, len: usize) -> u64 {
     let input = unsafe { std::slice::from_raw_parts(ptr, len) };
@@ -81,6 +90,16 @@ pub extern "C" fn process(ptr: *const u8, len: usize) -> u64 {
         Some(b'Z') => { let n = u32::from_le_bytes([input[1], input[2], input[3], input[4]]) as usize; let data = vec![1u8; n]; let rc = deposit("out/size.bin", &data); out(&format!("{{\"ok\":true,\"rc\":{}}}", rc)) }
         Some(b'X') => (0x7FFF_FFF0u64 << 32) | 10,
         Some(b'U') => { let name = [0xFFu8, 0xFE]; let rc = unsafe { put(name.as_ptr(), 2, b"x".as_ptr(), 1) }; out(&format!("{{\"ok\":true,\"rc\":{}}}", rc)) }
+        Some(b'W') => {
+            let mut total: u64 = 0;
+            for i in 0..u64::MAX { for j in 0..u64::MAX { total = std::hint::black_box(total.wrapping_add(i ^ j)); } }
+            out(&format!("{{\"ok\":true,\"n\":{}}}", total))
+        }
+        Some(b'Y') => { let mut x: u64 = 0; loop { x = step(x); } }
+        Some(b'Q') => { loop { let v: Vec<u8> = Vec::with_capacity(64); std::hint::black_box(&v); } }
+        Some(b'F') => { deposit("out/a", b"1"); let rc = deposit("out/a/b", b"2"); out(&format!("{{\"ok\":true,\"rc\":{}}}", rc)) }
+        Some(b'g') => { deposit("out/a/b", b"1"); let rc = deposit("out/a", b"2"); out(&format!("{{\"ok\":true,\"rc\":{}}}", rc)) }
+        Some(b'{') => out(&String::from_utf8_lossy(input)),
         Some(b'T') => std::process::abort(),
         Some(b'R') => { let big = vec![7u8; 3 << 20]; let rc = deposit("out/big.bin", &big); out(&format!("{{\"ok\":true,\"rc\":{}}}", rc)) }
         _ => out("{\"ok\":false}"),

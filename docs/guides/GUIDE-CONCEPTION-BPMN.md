@@ -458,6 +458,7 @@ quatorze avec « Rechercher des dossiers » (§3octies), quinze avec la pré-vé
 | Évaluer une expression | `serviceTask` | `${businessExpressionTask}` |
 | Enregistrer des valeurs dans le dossier | `serviceTask` | `${fieldMappingTask}` |
 | Rechercher des dossiers | `serviceTask` | `${dossierSearchTask}` |
+| Appeler un overlay | `serviceTask` (asynchrone) | `${overlayCallTask}` |
 | Pré-vérification IA | `serviceTask` (asynchrone) | `${aiPrecheckTask}` |
 | Demander une signature | `serviceTask` | `${signatureRequestTask}` |
 | Question utilisateur | `userTask` | `flowable:formKey="user-question:<clé>"` |
@@ -1371,6 +1372,7 @@ Référence rapide — `delegateExpression`, variables lues (entrée) et écrite
 | `${businessExpressionTask}` | évalue une expression métier bornée (§3sexies) | attributs littéraux `formula`, `formulaResult` ; lit le dossier (champs non sensibles), `connectorResult`, variables scalaires | la variable nommée par `formulaResult` |
 | `${fieldMappingTask}` | enregistre des valeurs calculées dans des champs du dossier, en un patch (§3septies) | attribut littéral `fieldMapping` (lignes `champ = expression`) ; lit le dossier (champs non sensibles), `connectorResult` (+ `json`), variables | champs du dossier |
 | `${dossierSearchTask}` | compte les dossiers en cours du même type qui partagent des valeurs avec le dossier courant (§3octies) | attributs littéraux `searchCriteria` (lignes `champ = dossierField:<champ>` ou `variable:<nom>`), `searchCountResult`, `searchFirstReferenceResult` ; `dossierId` (réservée) | les variables nommées par `searchCountResult` (nombre) et `searchFirstReferenceResult` (référence ou `null`) |
+| `${overlayCallTask}` | appelle un overlay WebAssembly signé installé sur l'instance, **asynchrone** (spec 51) | attributs littéraux `overlayId`, `overlayInput` (expression bornée, champs non sensibles), `overlayResult` | la variable nommée par `overlayResult` (texte JSON) et `<nom>Ok` (booléen : `ok` vaut `true`) |
 | `${aiPrecheckTask}` | pré-vérification IA du dossier, **asynchrone** (§3nonies) | attributs littéraux `precheckPieces`, `precheckFields`, `precheckQuestions`, `precheckRules`, `precheckResult` ; `dossierId` (réservée), variables posées avant (règles) | la variable nommée par `precheckResult` (comptes déterministes) ; exécution et constats dans `precheck_run` |
 | `${computeDeadlineTask}` | calcule une échéance pour un minuteur (§« Échéance et minuteur ») | attributs littéraux `champEcheance` (champ date non sensible), `delaiJours`, `rappelJours`, `delaiOuvrable`?, `rappelOuvrable`? ; `dossierId` (réservée) | `echeance`, `echeanceRappel`, `echeanceDepassee` (réservées) |
 | `${routeMailTask}` | route un courrier entrant d'après la table de routage (§3decies) | variables `routageAction`, `routageService`, `routageTypeDossier`, `routageProcessus`, `routageDelaiJours`?, `routageDelaiOuvrable`? ; attribut littéral `groupeTri` ; `dossierId`, `dossierWorkflowLinkId` (réservées) | `routageResultat` (`ROUTE` ou `A_TRIER`), `routageMotif`, `dossierMetierId`, `dossierMetierReference` ; champs `service` et `echeance` du courrier ; champ d'échéance du dossier métier (§115) |

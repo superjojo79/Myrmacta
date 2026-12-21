@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 class OverlayPropertiesTest {
 
     private static OverlayProperties props(boolean enabled, String directory, List<TrustedKey> keys, int concurrent, int moduleBytes, int pages) {
-        return new OverlayProperties(enabled, directory, keys, List.of(), List.of(), concurrent, moduleBytes, pages, 10_000, 16_777_216, 200, 67_108_864L, 65_536);
+        return new OverlayProperties(enabled, directory, keys, List.of(), List.of(), concurrent, 1, moduleBytes, pages, 10_000, 16_777_216, 200, 67_108_864L, 65_536);
     }
 
     @Test
@@ -23,7 +23,7 @@ class OverlayPropertiesTest {
     }
 
     private static OverlayProperties withRevocations(List<String> keys, List<String> hashes) {
-        return new OverlayProperties(false, "", List.of(new TrustedKey("k1", "x")), keys, hashes, 2, 8_388_608, 1_024, 10_000, 16_777_216, 200, 67_108_864L, 65_536);
+        return new OverlayProperties(false, "", List.of(new TrustedKey("k1", "x")), keys, hashes, 2, 1, 8_388_608, 1_024, 10_000, 16_777_216, 200, 67_108_864L, 65_536);
     }
 
     private static String newPublicKey() throws Exception {
@@ -62,11 +62,22 @@ class OverlayPropertiesTest {
     @Test
     void boundsConcurrencyModuleSizeAndCeilingAtNAndNPlusOne() {
         assertThat(props(false, "", List.of(), 64, 33_554_432, 8_192).maxConcurrent()).isEqualTo(64);
+        assertThat(props(false, "", List.of(), 64, 33_554_432, 8_192).maxConcurrentPerOverlay()).isEqualTo(1);
         assertThatThrownBy(() -> props(false, "", List.of(), 65, 8_388_608, 1_024)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-concurrent");
         assertThatThrownBy(() -> props(false, "", List.of(), 0, 8_388_608, 1_024)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-concurrent");
         assertThatThrownBy(() -> props(false, "", List.of(), 2, 33_554_433, 1_024)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-module-bytes");
         assertThatThrownBy(() -> props(false, "", List.of(), 2, 0, 1_024)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-module-bytes");
         assertThatThrownBy(() -> props(false, "", List.of(), 2, 8_388_608, 8_193)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("ceiling");
+    }
+
+    @Test
+    void boundsTheConcurrencyOfOneOverlayAtNAndNPlusOne() {
+        java.util.function.IntFunction<OverlayProperties> withCap = cap -> new OverlayProperties(false, "", List.of(), List.of(), List.of(), 2, cap,
+                8_388_608, 1_024, 10_000, 16_777_216, 200, 67_108_864L, 65_536);
+        assertThat(withCap.apply(1).maxConcurrentPerOverlay()).isEqualTo(1);
+        assertThat(withCap.apply(64).maxConcurrentPerOverlay()).isEqualTo(64);
+        assertThatThrownBy(() -> withCap.apply(0)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-concurrent-per-overlay");
+        assertThatThrownBy(() -> withCap.apply(65)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-concurrent-per-overlay");
     }
 
     @Test

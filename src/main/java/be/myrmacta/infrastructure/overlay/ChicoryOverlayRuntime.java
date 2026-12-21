@@ -1,5 +1,6 @@
 package be.myrmacta.infrastructure.overlay;
 
+import be.myrmacta.domain.overlay.model.DepositNameSet;
 import be.myrmacta.domain.overlay.model.OverlayDeposit;
 import be.myrmacta.domain.overlay.model.OverlayFailure;
 import be.myrmacta.domain.overlay.model.OverlayLimits;
@@ -92,7 +93,8 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
         }
     }
 
-    private record Loaded(OverlayManifest manifest, WasmModule module, Function<Instance, Machine> machine, int declaredPages) {}
+    private record Loaded(
+            OverlayManifest manifest, WasmModule module, Function<Instance, Machine> machine, int declaredPages, Semaphore own) {}
 
     /** Une table ou une variable globale n'est pas de la mémoire linéaire : elle échappe au plafond de pages, donc elle a le sien. */
     static final int MAX_TABLE_ENTRIES = 65_536;
@@ -101,11 +103,24 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
 
     private final Map<String, Loaded> loaded = new ConcurrentHashMap<>();
     private final Semaphore slots;
+    private final int maxPerOverlay;
     private final ExecutorService workers;
+
+    /** Un overlay peut occuper au plus un créneau, quel que soit le budget de l'instance. */
+    public static final int DEFAULT_MAX_PER_OVERLAY = 1;
 
     /** @param maxConcurrent nombre maximal d'appels simultanés, tous overlays confondus */
     public ChicoryOverlayRuntime(int maxConcurrent) {
-        this(maxConcurrent, Executors.newCachedThreadPool(runnable -> {
+        this(maxConcurrent, DEFAULT_MAX_PER_OVERLAY);
+    }
+
+    /**
+     * @param maxConcurrent nombre maximal d'appels simultanés, tous overlays confondus
+     * @param maxPerOverlay nombre maximal d'appels simultanés d'un même overlay : un overlay lent ou appelé en rafale ne prend
+     *     jamais tout le budget de l'instance (le budget d'instance reste le plafond de la somme)
+     */
+    public ChicoryOverlayRuntime(int maxConcurrent, int maxPerOverlay) {
+        this(maxConcurrent, maxPerOverlay, Executors.newCachedThreadPool(runnable -> {
             Thread t = new Thread(runnable, "overlay-call");
             t.setDaemon(true);
             return t;
@@ -114,9 +129,17 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
 
     /** Variante des tests : le pool de fils d'appel est fourni (pour le rendre lent, occupé ou fermé). */
     ChicoryOverlayRuntime(int maxConcurrent, ExecutorService workers) {
+        this(maxConcurrent, DEFAULT_MAX_PER_OVERLAY, workers);
+    }
+
+    ChicoryOverlayRuntime(int maxConcurrent, int maxPerOverlay, ExecutorService workers) {
         if (maxConcurrent < 1 || maxConcurrent > 64) {
             throw new IllegalArgumentException("maxConcurrent must be between 1 and 64");
         }
+        if (maxPerOverlay < 1 || maxPerOverlay > 64) {
+            throw new IllegalArgumentException("maxPerOverlay must be between 1 and 64");
+        }
+        this.maxPerOverlay = maxPerOverlay;
         this.slots = new Semaphore(maxConcurrent);
         this.workers = workers;
     }
@@ -148,7 +171,7 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
                 throw new ModuleRejection(ModuleRejection.Code.MEMORY_DECLARED_TOO_LARGE);
             }
             Function<Instance, Machine> machine = MachineFactoryCompiler.compile(module);
-            loaded.put(id, new Loaded(overlay.manifest(), module, machine, declared));
+            loaded.put(id, new Loaded(overlay.manifest(), module, machine, declared, new Semaphore(maxPerOverlay)));
         } catch (ModuleRejection r) {
             throw r;
         } catch (RuntimeException | LinkageError | StackOverflowError e) {
@@ -259,7 +282,12 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
         if (input.length > limits.maxInputBytes()) {
             throw new OverlayFailure(OverlayFailure.Code.INPUT_TOO_LARGE);
         }
+        // Créneau de l'overlay d'abord : un refus ne prend alors rien au budget de l'instance.
+        if (!overlay.own().tryAcquire()) {
+            throw new OverlayFailure(OverlayFailure.Code.BUSY);
+        }
         if (!slots.tryAcquire()) {
+            overlay.own().release();
             throw new OverlayFailure(OverlayFailure.Code.BUSY);
         }
         // Le créneau est rendu quand le fil de l'appel a vraiment fini, pas à l'échéance : un invité qui tarde à
@@ -276,20 +304,20 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
                 try {
                     return run(overlay, limits, input);
                 } finally {
-                    slots.release();
+                    release(overlay);
                 }
             });
         } catch (RuntimeException e) {
-            slots.release();
+            release(overlay);
             throw new OverlayFailure(OverlayFailure.Code.BUSY);
         }
         try {
             return call.get(limits.timeoutMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
-            cancel(call, claimed);
+            cancel(call, claimed, overlay);
             throw new OverlayFailure(OverlayFailure.Code.TIMEOUT);
         } catch (InterruptedException e) {
-            cancel(call, claimed);
+            cancel(call, claimed, overlay);
             Thread.currentThread().interrupt();
             throw new OverlayFailure(OverlayFailure.Code.TIMEOUT);
         } catch (ExecutionException e) {
@@ -297,11 +325,16 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
         }
     }
 
-    private void cancel(Future<OverlayResult> call, AtomicBoolean claimed) {
+    private void cancel(Future<OverlayResult> call, AtomicBoolean claimed, Loaded overlay) {
         call.cancel(true);
         if (claimed.compareAndSet(false, true)) {
-            slots.release();
+            release(overlay);
         }
+    }
+
+    private void release(Loaded overlay) {
+        slots.release();
+        overlay.own().release();
     }
 
     private static OverlayFailure map(Throwable cause) {
@@ -350,7 +383,7 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
     private static final class Deposits {
         private final OverlayLimits limits;
         private final List<OverlayDeposit> items = new ArrayList<>();
-        private final Set<String> names = new HashSet<>();
+        private final DepositNameSet names = new DepositNameSet();
         private long bytes;
 
         Deposits(OverlayLimits limits) {
@@ -377,7 +410,7 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
             } catch (java.nio.charset.CharacterCodingException e) {
                 throw new OverlayFailure(OverlayFailure.Code.DEPOSIT_REFUSED);
             }
-            if (!OverlayNames.isSafeDepositName(name) || !names.add(OverlayNames.collisionKey(name))) {
+            if (!OverlayNames.isSafeDepositName(name) || !names.add(name)) {
                 throw new OverlayFailure(OverlayFailure.Code.DEPOSIT_REFUSED);
             }
             items.add(new OverlayDeposit(name, memory.readBytes(dataPtr, dataLen)));

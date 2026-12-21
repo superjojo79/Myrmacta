@@ -18,7 +18,7 @@ class OverlayConfigTest {
     private static OverlayProperties props(boolean enabled, String directory) throws Exception {
         String key = Base64.getEncoder().encodeToString(KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic().getEncoded());
         return new OverlayProperties(enabled, directory, enabled ? List.of(new TrustedKey("k1", key)) : List.of(), List.of(), List.of(),
-                2, 8_388_608, 1_024, 10_000, 16_777_216, 200, 67_108_864L, 65_536);
+                2, 1, 8_388_608, 1_024, 10_000, 16_777_216, 200, 67_108_864L, 65_536);
     }
 
     @Test

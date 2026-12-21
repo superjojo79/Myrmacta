@@ -201,7 +201,7 @@ class ChicoryOverlayRuntimeTest {
     @Test
     void refusesDuplicateNamesIncludingCaseAndInvalidUtf8() {
         ChicoryOverlayRuntime rt = runtime(2, ROOMY);
-        for (String cmd : new String[] {"D", "K", "U"}) {
+        for (String cmd : new String[] {"D", "K", "U", "F", "g"}) {
             assertThat(failureOf(rt, cmd)).as(cmd).isEqualTo(OverlayFailure.Code.DEPOSIT_REFUSED);
         }
     }
@@ -255,5 +255,119 @@ class ChicoryOverlayRuntimeTest {
         rt.invoke("probe", in("Ex"));
         rt.close();
         assertThat(failureOf(rt, "E")).isEqualTo(OverlayFailure.Code.BUSY);
+    }
+
+    // --- Interruption du code compilé en bytecode (AOT) : quelle que soit la forme de la boucle, le délai l'arrête. ---
+
+    @Test
+    void interruptsEveryShapeOfRunawayLoopAtTheDeadlineAndStaysUsable() {
+        // W : boucles imbriquées ; Y : chaque tour appelle une fonction ; Q : chaque tour passe par l'allocateur du module
+        for (String cmd : new String[] {"W", "Y", "Q"}) {
+            ChicoryOverlayRuntime rt = runtime(1, limits(1_024, 300, 1_000, 50, 10_000_000, 65_536));
+            long t0 = System.nanoTime();
+            assertThat(failureOf(rt, cmd)).as(cmd).isEqualTo(OverlayFailure.Code.TIMEOUT);
+            assertThat(Duration.ofNanos(System.nanoTime() - t0)).as(cmd).isLessThan(Duration.ofSeconds(5));
+            awaitFreeSlot(rt);
+            assertThat(text(rt.invoke("probe", in("Ex")).result())).as(cmd).isEqualTo("{\"ok\":true}");
+        }
+    }
+
+    @Test
+    void aCallerThatIsInterruptedStopsTheGuestAndGivesItsSlotBack() {
+        ChicoryOverlayRuntime rt = runtime(1, limits(1_024, 30_000, 1_000, 50, 10_000_000, 65_536));
+        Thread.currentThread().interrupt();
+        try {
+            assertThat(failureOf(rt, "S")).isEqualTo(OverlayFailure.Code.TIMEOUT);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        awaitFreeSlot(rt);
+        assertThat(text(rt.invoke("probe", in("Ex")).result())).isEqualTo("{\"ok\":true}");
+    }
+
+    @Test
+    void interruptsManyRunawayCallsInARowWithoutLeakingSlotsOrThreads() {
+        ChicoryOverlayRuntime rt = runtime(1, limits(1_024, 100, 1_000, 50, 10_000_000, 65_536));
+        for (int i = 0; i < 10; i++) {
+            assertThat(failureOf(rt, "S")).isEqualTo(OverlayFailure.Code.TIMEOUT);
+            awaitFreeSlot(rt);
+        }
+        assertThat(text(rt.invoke("probe", in("Ex")).result())).isEqualTo("{\"ok\":true}");
+    }
+
+    // --- Plafond de simultanéité par overlay : un overlay lent ne prend pas tout le budget de l'instance. ---
+
+    private static ChicoryOverlayRuntime twoOverlays(int maxConcurrent, int perOverlay, OverlayLimits l) {
+        ChicoryOverlayRuntime rt = new ChicoryOverlayRuntime(maxConcurrent, perOverlay);
+        rt.load(overlay("probe", l));
+        rt.load(overlay("other", l));
+        return rt;
+    }
+
+    @Test
+    void anOverlayCannotTakeMoreThanItsOwnShareOfTheConcurrencyBudget() throws Exception {
+        ChicoryOverlayRuntime rt = twoOverlays(2, 1, limits(1_024, 2_000, 1_000, 50, 10_000_000, 65_536));
+        Thread slow = new Thread(() -> {
+            try {
+                rt.invoke("probe", in("S"));
+            } catch (OverlayFailure ignored) {
+                // TIMEOUT attendu
+            }
+        });
+        slow.start();
+        long giveUp = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (rt.availableSlots() > 1 && System.nanoTime() < giveUp) {
+            Thread.sleep(10);
+        }
+        assertThat(rt.availableSlots()).isEqualTo(1);
+        // le même overlay est refusé alors qu'il reste un créneau d'instance...
+        assertThatThrownBy(() -> rt.invoke("probe", in("Ex"))).isInstanceOf(OverlayFailure.class)
+                .satisfies(e -> assertThat(((OverlayFailure) e).code()).isEqualTo(OverlayFailure.Code.BUSY));
+        // ...et un autre overlay passe avec ce créneau
+        assertThat(text(rt.invoke("other", in("Ex")).result())).isEqualTo("{\"ok\":true}");
+        slow.join(10_000);
+        awaitFreeSlots(rt, 2);
+        assertThat(text(rt.invoke("probe", in("Ex")).result())).isEqualTo("{\"ok\":true}");
+    }
+
+    @Test
+    void aRefusedCallOnABusyOverlayDoesNotConsumeAnInstanceSlot() throws Exception {
+        ChicoryOverlayRuntime rt = twoOverlays(2, 1, limits(1_024, 1_500, 1_000, 50, 10_000_000, 65_536));
+        Thread slow = new Thread(() -> {
+            try {
+                rt.invoke("probe", in("S"));
+            } catch (OverlayFailure ignored) {
+                // TIMEOUT attendu
+            }
+        });
+        slow.start();
+        long giveUp = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (rt.availableSlots() > 1 && System.nanoTime() < giveUp) {
+            Thread.sleep(10);
+        }
+        for (int i = 0; i < 20; i++) {
+            assertThat(failureOf(rt, "E")).isEqualTo(OverlayFailure.Code.BUSY);
+        }
+        assertThat(rt.availableSlots()).isEqualTo(1);
+        slow.join(10_000);
+        awaitFreeSlots(rt, 2);
+    }
+
+    @Test
+    void theOverlayCapCanBeRaisedButNeverAboveTheInstanceBudget() {
+        assertThatThrownBy(() -> new ChicoryOverlayRuntime(2, 0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ChicoryOverlayRuntime(2, 65)).isInstanceOf(IllegalArgumentException.class);
+        ChicoryOverlayRuntime rt = new ChicoryOverlayRuntime(2, 5); // plafond d'overlay > budget : le budget d'instance reste maître
+        rt.load(overlay("probe", ROOMY));
+        assertThat(rt.availableSlots()).isEqualTo(2);
+    }
+
+    private static void awaitFreeSlots(ChicoryOverlayRuntime rt, int expected) {
+        long giveUp = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (rt.availableSlots() < expected && System.nanoTime() < giveUp) {
+            Thread.onSpinWait();
+        }
+        assertThat(rt.availableSlots()).isEqualTo(expected);
     }
 }

@@ -20,7 +20,7 @@ public class OverlayConfig {
 
     @Bean(destroyMethod = "close")
     ChicoryOverlayRuntime overlayRuntimePort(OverlayProperties properties) {
-        ChicoryOverlayRuntime runtime = new ChicoryOverlayRuntime(properties.maxConcurrent());
+        ChicoryOverlayRuntime runtime = new ChicoryOverlayRuntime(properties.maxConcurrent(), properties.maxConcurrentPerOverlay());
         if (properties.enabled()) {
             Path directory = Path.of(properties.directory());
             if (!Files.isDirectory(directory)) {

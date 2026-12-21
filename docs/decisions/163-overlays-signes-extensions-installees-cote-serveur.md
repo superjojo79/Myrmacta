@@ -88,3 +88,23 @@ licence des overlays tiers au regard de la licence de Myrmacta (§118).
 
 **Impacte (si B ou C) :** nouvelle spec 51, `pom.xml` (dépendances Chicory), allowlist BPMN, import de flavor (`requires.overlays`),
 MCP et skills de conception, `LICENSING.md`.
+
+**Lot 2 — point d'extension BPMN (D-OVERLAY-BPMN).** Le seul point d'extension du premier lot est une brique BPMN, `call-overlay`
+(`${overlayCallTask}`), pas une fonction JSONata. Choix, sans option laissée à l'auteur :
+
+- *Attributs littéraux seulement* : l'overlay, l'entrée et la variable de résultat sont écrits dans le BPMN ; une variable de process
+  (posable à une complétion de tâche) ne choisit jamais l'overlay ni son entrée.
+- *Entrée = expression bornée* (même langage et même contexte que « Évaluer une expression » : champs sensibles exclus). L'overlay
+  ne reçoit donc que ce que le concepteur du process a décidé de lui donner.
+- *Toujours asynchrone, jamais multi-instance* (parseur et exécution) : un appel dure jusqu'au délai de l'overlay et ne tient pas dans
+  la transaction d'une complétion de tâche ; un refus de simultanéité (`BUSY`) devient un incident rejouable.
+- *Résultat = objet JSON borné à 64 Kio*, relu strictement, posé en texte ; `<nom>Ok` est vrai si et seulement si `ok` vaut `true`. Un
+  refus métier de l'overlay est un résultat qu'une passerelle lit ; un échec d'appel (code de `OverlayFailure`) est un incident.
+- *Pièces déposées : non reprises.* Cette brique n'a pas de destination pour elles ; un appel qui en rend échoue plutôt que de les
+  perdre en silence. La zone de transit validée, le dédoublonnage et l'archivage (lot « ZIP ») précisent leur destination.
+- *Plafond de simultanéité par overlay* (`app.overlays.max-concurrent-per-overlay`, 1 par défaut) en plus du budget d'instance : un
+  overlay lent ne prend pas tout le budget.
+- *Noms de dépôt* : un nom qui passe sous un fichier déjà déposé (`a` puis `a/b`) ou prend le nom d'un dossier implicite (`a/b` puis
+  `a`) est refusé, comme un doublon.
+- *Non fait ici* : vérifier à l'import qu'un overlay existe (`requires.overlays`, lot suivant) ; l'appel d'un overlay absent échoue à
+  l'exécution (`NOT_LOADED`).

@@ -239,7 +239,7 @@ class BlockAttributeRulesTest {
                 "precheckQuestions", "precheckRules", "precheckResult", "connectorRequest", "connectorOperation", "groupeTri", "champEcheance", "delaiJours",
                 "rappelJours", "delaiOuvrable", "rappelOuvrable", "eboxActionId", "eboxPartitionCible",
                 "eboxEnvoiTypeDestinataire", "eboxEnvoiDestinataire", "eboxEnvoiDocument", "eboxEnvoiObjet", "eboxEnvoiApplication", "eboxEnvoiTypeMessage",
-                "eboxEnvoiLangue", "eboxEnvoiRecommande", "eboxEnvoiSecours");
+                "eboxEnvoiLangue", "eboxEnvoiRecommande", "eboxEnvoiSecours", "overlayId", "overlayInput", "overlayResult");
     }
 
     /** TODO §155 (lot 2, D-EBOX-SEND-BLOCK) — « Envoyer en eBox » : attributs littéraux, tous les obligatoires dans le BPMN. */
@@ -385,6 +385,55 @@ class BlockAttributeRulesTest {
                             Map.of("formula", "1", "formulaResult", malformed)))
                     .as(malformed).isInstanceOf(InvalidBpmnException.class);
         }
+    }
+
+    // ---- TODO §163 (D-OVERLAY-BPMN) : brique « Appeler un overlay » ------------------------------------------------
+
+    private static Map<String, String> overlayCall(String id, String input, String result) {
+        return Map.of("overlayId", id, "overlayInput", input, "overlayResult", result);
+    }
+
+    @Test
+    void theOverlayCallBlockNeedsItsThreeLiteralAttributesAndNothingFallsBackOnAVariable() {
+        BlockAttributeRules.validate("a", "overlayCallTask", overlayCall("zip-extract", "{\"n\": variables.amount}", "extraction"));
+        for (String missing : List.of("overlayId", "overlayInput", "overlayResult")) {
+            Map<String, String> partial = new java.util.HashMap<>(overlayCall("zip-extract", "{}", "extraction"));
+            partial.remove(missing);
+            assertThatThrownBy(() -> BlockAttributeRules.validate("a", "overlayCallTask", partial))
+                    .as(missing).isInstanceOf(InvalidBpmnException.class).hasMessageContaining(missing).hasMessageContaining("required");
+        }
+        assertThatThrownBy(() -> BlockAttributeRules.validate("a", "businessExpressionTask",
+                        Map.of("formula", "1", "formulaResult", "x", "overlayId", "zip-extract")))
+                .isInstanceOf(InvalidBpmnException.class).hasMessageContaining("not allowed");
+    }
+
+    @Test
+    void anOverlayIdHasTheSameShapeAsAnInstalledOverlayAndNothingMore() {
+        for (String ok : List.of("zip-extract", "ab", "a" + "b".repeat(63))) {
+            BlockAttributeRules.validate("a", "overlayCallTask", overlayCall(ok, "{}", "extraction"));
+        }
+        for (String bad : List.of("a", "Zip", "1zip", "zip_extract", "zip.extract", "../x", "a b", "zip-extract/", "a" + "b".repeat(64), "${x}")) {
+            assertThatThrownBy(() -> BlockAttributeRules.validate("a", "overlayCallTask", overlayCall(bad, "{}", "extraction")))
+                    .as(bad).isInstanceOf(InvalidBpmnException.class);
+        }
+    }
+
+    @Test
+    void theOverlayResultVariableAndItsOkCompanionNeverShadowAReservedVariable() {
+        // « <nom>Ok » est écrit aussi : le nom plus « Ok » doit tenir dans 60 caractères
+        BlockAttributeRules.validate("a", "overlayCallTask", overlayCall("zip-extract", "{}", "a".repeat(58)));
+        for (String bad : List.of("a".repeat(59), "dossierId", "connectorResult", "nrOfInstances", "overlayId", "1x", "a-b", "dossier")) {
+            assertThatThrownBy(() -> BlockAttributeRules.validate("a", "overlayCallTask", overlayCall("zip-extract", "{}", bad)))
+                    .as(bad).isInstanceOf(InvalidBpmnException.class);
+        }
+    }
+
+    @Test
+    void theOverlayInputIsLiteralAndBoundedLikeAFormula() {
+        assertThatThrownBy(() -> BlockAttributeRules.validate("a", "overlayCallTask", overlayCall("zip-extract", "${1+1}", "extraction")))
+                .isInstanceOf(InvalidBpmnException.class).hasMessageContaining("literal");
+        assertThatThrownBy(() -> BlockAttributeRules.validate("a", "overlayCallTask", overlayCall("zip-extract", "1".repeat(2001), "extraction")))
+                .isInstanceOf(InvalidBpmnException.class).hasMessageContaining("2000");
     }
 
     @Test

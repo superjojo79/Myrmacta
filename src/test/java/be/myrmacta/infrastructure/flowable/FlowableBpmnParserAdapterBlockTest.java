@@ -82,6 +82,9 @@ class FlowableBpmnParserAdapterBlockTest {
             case TEXT -> "documentVariant".equals(p.name()) || "documentLocale".equals(p.name()) || "eboxEnvoiLangue".equals(p.name()) ? "fr"
                     : "fieldMapping".equals(p.name()) ? "score = connectorResult.json.score"
                     : "searchCriteria".equals(p.name()) ? "email = dossierField:email"
+                    : "overlayId".equals(p.name()) ? "zip-extract"
+                    : "overlayInput".equals(p.name()) ? "{&quot;n&quot;: variables.amount}"
+                    : "overlayResult".equals(p.name()) ? "extraction"
                     : "searchCountResult".equals(p.name()) ? "nbTrouves"
                     : "searchFirstReferenceResult".equals(p.name()) ? "premierTrouve"
                     : "precheckPieces".equals(p.name()) ? "preuve : obligatoire, lire"
@@ -144,6 +147,24 @@ class FlowableBpmnParserAdapterBlockTest {
                 "<multiInstanceLoopCharacteristics isSequential=\"true\"><loopCardinality>2</loopCardinality>"
                         + "</multiInstanceLoopCharacteristics></serviceTask>");
         assertRefused(element, "multi-instance");
+    }
+
+    /** TODO §163 (D-OVERLAY-BPMN) — l'appel d'un overlay dure jusqu'à son délai : jamais dans la transaction d'une complétion. */
+    @Test
+    void theOverlayCallBlockMustBeAsynchronousAndNeverMultiInstance() {
+        String element = sampleXml(BuildingBlockCatalog.byId("call-overlay").orElseThrow());
+        assertThat(adapter.extractProcessDefinitionKey(bpmn(element))).isEqualTo("testProcess");
+        assertRefused(element.replace(" flowable:async=\"true\"", ""), "must be asynchronous");
+        assertRefused(element.replace("</serviceTask>", "<multiInstanceLoopCharacteristics isSequential=\"true\"><loopCardinality>2</loopCardinality>"
+                + "</multiInstanceLoopCharacteristics></serviceTask>"), "multi-instance");
+    }
+
+    /** TODO §163 — l'entrée d'un overlay est une expression du même langage borné : une syntaxe invalide est refusée au déploiement. */
+    @Test
+    void theOverlayInputMustBeAValidBoundedExpression() {
+        String element = sampleXml(BuildingBlockCatalog.byId("call-overlay").orElseThrow());
+        assertRefused(element.replace("{&quot;n&quot;: variables.amount}", "{&quot;n&quot;: $eval(variables.amount)}"), "overlayInput");
+        assertRefused(element.replace("{&quot;n&quot;: variables.amount}", "{&quot;n&quot;: ("), "overlayInput");
     }
 
     /** Issue #19 (CS5, TODO §123) — vrai parseur : un gabarit exclut objet et corps, exige EMAIL seul et un destinataire. */

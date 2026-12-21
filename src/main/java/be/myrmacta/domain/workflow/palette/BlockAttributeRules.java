@@ -44,11 +44,13 @@ public final class BlockAttributeRules {
      */
     private static final Set<String> LITERAL_ONLY_DELEGATES =
             Set.of("businessExpressionTask", "fieldMappingTask", "dossierSearchTask", "aiPrecheckTask", "computeDeadlineTask",
-                    "eboxActionDoneTask", "eboxMoveTask", "eboxSendTask");
+                    "eboxActionDoneTask", "eboxMoveTask", "eboxSendTask", "overlayCallTask");
 
     /** TODO §102 (lot B, R4) — noms de variables écrites par la brique « Rechercher des dossiers ». */
     private static final Set<String> RESULT_VARIABLE_PARAMETERS =
-            Set.of("formulaResult", "searchCountResult", "searchFirstReferenceResult", "precheckResult");
+            Set.of("formulaResult", "searchCountResult", "searchFirstReferenceResult", "precheckResult", "overlayResult");
+    /** TODO §163 (D-OVERLAY-PACKAGE) — même grammaire que l'identifiant d'un overlay installé ({@code OverlayManifest}). */
+    private static final Pattern OVERLAY_ID = Pattern.compile("[a-z][a-z0-9-]{1,63}");
 
     /**
      * Le nom d'attribut est {@code formulaResult} et non {@code resultVariable} : ce dernier est un attribut natif de
@@ -321,6 +323,13 @@ public final class BlockAttributeRules {
                 }
                 if (RESULT_VARIABLE_PARAMETERS.contains(parameter.name())) {
                     checkFormulaResult(owner, value);
+                }
+                if ("overlayResult".equals(parameter.name())) {
+                    // « <nom>Ok » est écrite aussi : mêmes règles, et le tout tient dans la grammaire d'un nom de variable
+                    checkFormulaResult(owner, value + "Ok");
+                }
+                if ("overlayId".equals(parameter.name()) && !OVERLAY_ID.matcher(value).matches()) {
+                    throw new InvalidBpmnException(owner + " must match [a-z][a-z0-9-]{1,63}");
                 }
                 if ("searchCriteria".equals(parameter.name())) {
                     DossierSearchSpec.parse(value, owner);

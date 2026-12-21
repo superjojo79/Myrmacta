@@ -156,4 +156,26 @@ class OverlayDirectoryLoaderTest {
         assertThat(OverlayDirectoryLoader.safeForLog("x".repeat(80))).hasSize(80);
         assertThat(OverlayDirectoryLoader.safeForLog("x".repeat(81))).hasSize(81).endsWith("…");
     }
+
+    @Test
+    void anIdenticalAlreadyInstalledPackageIsReportedUnchangedNotReloaded(@TempDir Path root) throws IOException {
+        install(root, "probe", "probe", acme);
+        ChicoryOverlayRuntime rt = new ChicoryOverlayRuntime(1);
+        loader(rt).loadAll(root);
+        OverlayPackageVerifier v = new OverlayPackageVerifier(Map.of("acme", acme.getPublic()), Set.of(), Set.of(), OverlayLimits.DEFAULTS, 1024 * 1024);
+        OverlayDirectoryLoader again = new OverlayDirectoryLoader(v, rt::load, 1024 * 1024,
+                verified -> rt.manifest(verified.manifest().id()).filter(verified.manifest()::equals).isPresent());
+
+        Report report = again.loadAll(root);
+
+        assertThat(report.loaded()).isEmpty();
+        assertThat(report.unchanged()).containsExactly("probe");
+        assertThat(report.rejected()).isEmpty();
+        assertThat(report.complete()).isTrue();
+    }
+
+    @Test
+    void aMissingDirectoryIsIncompleteSoNothingMayBeUnloadedOnItsAccount(@TempDir Path root) {
+        assertThat(loader(new ChicoryOverlayRuntime(1)).loadAll(root.resolve("absent")).complete()).isFalse();
+    }
 }

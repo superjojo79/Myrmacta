@@ -370,4 +370,47 @@ class ChicoryOverlayRuntimeTest {
         }
         assertThat(rt.availableSlots()).isEqualTo(expected);
     }
+
+    // --- Retrait à chaud (D-OVERLAY-ADMIN) ---
+
+    @Test
+    void unloadMakesTheOverlayUnavailableAndIsFalseTheSecondTime() {
+        ChicoryOverlayRuntime rt = runtime(2, ROOMY);
+        assertThat(rt.unload("probe")).isTrue();
+        assertThat(rt.installed()).isEmpty();
+        assertThat(failureOf(rt, "Ex")).isEqualTo(OverlayFailure.Code.NOT_LOADED);
+        assertThat(rt.unload("probe")).isFalse();
+    }
+
+    @Test
+    void unloadWhereRemovesOnlyTheMatchingOverlaysSortedById() {
+        ChicoryOverlayRuntime rt = twoOverlays(2, 1, ROOMY);
+        assertThat(rt.unloadWhere(m -> m.id().equals("nobody"))).isEmpty();
+        assertThat(rt.unloadWhere(m -> m.signer().equals("acme"))).containsExactly("other", "probe");
+        assertThat(rt.installed()).isEmpty();
+    }
+
+    @Test
+    void anOverlayReloadedAfterAnUnloadKeepsItsConcurrencyCounter() throws Exception {
+        ChicoryOverlayRuntime rt = runtime(2, limits(1_024, 2_000, 1_000, 50, 10_000_000, 65_536));
+        Thread slow = new Thread(() -> {
+            try {
+                rt.invoke("probe", in("S"));
+            } catch (OverlayFailure ignored) {
+                // TIMEOUT attendu
+            }
+        });
+        slow.start();
+        long giveUp = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (rt.availableSlots() > 1 && System.nanoTime() < giveUp) {
+            Thread.sleep(10);
+        }
+        // l'ancien chargement est encore en cours : retirer puis recharger ne doit pas donner un second créneau à l'overlay
+        assertThat(rt.unload("probe")).isTrue();
+        rt.load(overlay("probe", limits(1_024, 2_000, 1_000, 50, 10_000_000, 65_536)));
+        assertThat(failureOf(rt, "Ex")).isEqualTo(OverlayFailure.Code.BUSY);
+        slow.join(10_000);
+        awaitFreeSlots(rt, 2);
+        assertThat(text(rt.invoke("probe", in("Ex")).result())).isEqualTo("{\"ok\":true}");
+    }
 }

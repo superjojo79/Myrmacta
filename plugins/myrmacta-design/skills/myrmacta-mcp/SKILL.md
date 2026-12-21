@@ -39,6 +39,7 @@ qui valide votre travail. Ce skill donne la méthode ; la référence vient du s
 | Expression | `validate_expression`, puis `evaluate_expression` (contexte fourni par vous) |
 | Table DMN | `test_decision` (au moins un cas par sortie, un cas sans correspondance) |
 | BPMN | `list_bpmn_building_blocks`, puis `deploy_workflow` `dryRun` ; lire `inactiveReferences` |
+| Overlay appelé par un BPMN | `list_overlays` (lecture seule : installé, version, plafonds) ; l'installation, le retrait et la révocation sont à l'administrateur |
 | Connecteur http-rest | `list_connector_operations`, `describe_connector_operation`, `define_connector_contract` / `import_openapi_contract` |
 | Template | `preview_document`, `preview_notification_template` |
 | Transfert | `export_configuration`, puis `import_configuration` à blanc (plan CREATE/UPDATE/UNCHANGED/CONFLICT/BLOCKED) |

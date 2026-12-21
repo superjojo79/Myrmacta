@@ -68,6 +68,8 @@ class McpEndpointApiTest {
             "list_decision_table_versions",
             "redeploy_decision_table",
             "list_bpmn_building_blocks",
+            // TODO §163 (D-OVERLAY-ADMIN)
+            "list_overlays",
             "validate_expression",
             "evaluate_expression",
             "evaluate_dossier_rules",

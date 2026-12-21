@@ -135,3 +135,26 @@ Choix, sans option laissée à l'auteur :
   est la même qu'à l'écran d'administration. Sans lui, un BPMN qui appelle un overlay est refusé.
 - *Intervalle contradictoire.* Un intervalle qu'aucune version ne satisfait (`>=2.0.0 <1.0.0`, `>1.0.0 <1.0.1`) est refusé à la
   lecture du bundle, pas seulement à l'import.
+
+**Lot 4b — administration des overlays (D-OVERLAY-ADMIN).** Choix de l'auteur (2026-12-21, carte) : relire le répertoire, retirer,
+révoquer en base ; **pas** de dépôt de paquet par HTTP. Choix, sans option laissée à l'auteur :
+
+- *Aucun octet de paquet ne vient d'une requête.* Les paquets restent ceux du répertoire de l'opérateur et la seule barrière reste la
+  signature par une clé de la configuration. L'API ne reçoit que des identifiants et des empreintes ; elle ne pose jamais de clé de
+  confiance (« jamais par une requête », D-OVERLAY-TRUST).
+- *Rescan* : charge les paquets nouveaux et valides, rapporte « inchangé » un overlay déjà chargé de même manifeste, **retire** celui dont le
+  dossier a disparu ou qui ne passe plus la vérification (révoqué), ne remplace **jamais** en place (un même identifiant, un autre manifeste :
+  `ALREADY_LOADED`, l'ancien reste). Une mise à jour = retrait puis rescan. Un répertoire illisible ne retire rien (erreur 503).
+- *Retrait* (`DELETE /api/overlays/{id}`) : en mémoire seulement ; un rescan recharge un paquet resté dans le répertoire. Le retrait durable est
+  la suppression du dossier, ou la révocation. Les appels en cours vont à leur terme ; le plafond de simultanéité d'un identifiant survit au
+  retrait (pas de second créneau par rechargement).
+- *Révocation* (`POST /api/overlays/revocations`, `kind` = `hash` ou `key`) : ajout seulement, persistée (table `overlay_revocation`) **avant** de
+  retirer de la mémoire ; elle s'ajoute aux listes `app.overlays.revoked-*`, que l'API ne modifie pas. Une clé révoquée doit être une clé de
+  confiance de l'instance. Lever une révocation de la base se fait en base, à la main, jamais par l'API.
+- *Chargement* : fait une fois les singletons créés (la base est prête), avec les révocations de la base ; un échec de lecture des révocations refuse
+  le démarrage (échec fermé).
+- *Désactivé* (`app.overlays.enabled=false`) : lecture vide, toute écriture 409.
+- *MCP* : `list_overlays`, conception, lecture seule, sans signataire ni empreinte. Pas d'outil d'écriture : une instruction injectée dans des
+  données ne doit pas pouvoir installer ni révoquer.
+- *Non fait* : contrat publié par overlay (entrées, sorties, configuration) lu par le MCP et l'outillage : il faut une zone `contract` **signée**
+  dans le manifeste, donc une évolution du format de paquet (point à trancher) ; écran d'administration (l'API suffit à ce stade).

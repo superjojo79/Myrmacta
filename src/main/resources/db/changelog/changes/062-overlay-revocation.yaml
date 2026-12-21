@@ -1,0 +1,19 @@
+databaseChangeLog:
+  - changeSet:
+      id: 062-overlay-revocation
+      author: myrmacta
+      comment: >-
+        Révocations d'overlays posées par l'administration (§163, lot 4b) : clé de signature (KEY, identifiant du magasin de
+        confiance) ou empreinte SHA-256 d'un module (HASH). Elles s'ajoutent à app.overlays.revoked-* ; on n'y retire rien par l'API.
+      changes:
+        - createTable:
+            tableName: overlay_revocation
+            columns:
+              - column: {name: tenant_id, type: varchar(64), constraints: {nullable: false}}
+              - column: {name: kind, type: varchar(8), constraints: {nullable: false}}
+              - column: {name: revoked_value, type: varchar(64), constraints: {nullable: false}}
+              - column: {name: revoked_at, type: timestamp with time zone, constraints: {nullable: false}}
+        - addPrimaryKey:
+            tableName: overlay_revocation
+            columnNames: tenant_id, kind, revoked_value
+            constraintName: pk_overlay_revocation

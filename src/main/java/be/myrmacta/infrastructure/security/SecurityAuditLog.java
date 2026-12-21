@@ -59,6 +59,14 @@ public final class SecurityAuditLog {
         LOGGER.info("event=ui_app_api principal={} appId={} operation={} dossierId={} outcome={}", userId, appId, operation, dossierId, outcome);
     }
 
+    /**
+     * Administration des overlays (§163, lot 4b) : opération, résultat et nombre d'overlays touchés. Jamais la valeur saisie
+     * (empreinte, identifiant de clé) : elle vient de l'appelant et ne doit pas fabriquer de lignes de journal.
+     */
+    public static void overlayAdmin(String actorId, String operation, int affected) {
+        LOGGER.info("event=overlay_admin actor={} operation={} affected={}", actorId, operation, affected);
+    }
+
     /** Les groupes autorisés à ouvrir une interface applicative ont été remplacés (le nombre seulement, jamais les codes saisis). */
     public static void uiAppAccess(String actorId, String appId, int groups) {
         LOGGER.info("event=ui_app_access actor={} appId={} groups={}", actorId, appId, groups);

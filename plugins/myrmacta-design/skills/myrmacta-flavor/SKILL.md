@@ -38,6 +38,10 @@ Référence de format : resource MCP `myrmacta://reference/flavor-manifest` et `
    l'import le remplace par l'instance de ce nom. Lister chaque paramètre dans `prerequisites.environment-parameters`.
 5. **Dépendances** : si la flavor s'appuie sur une autre, la déclarer dans `requires.flavors` (id + intervalle de version), ne jamais en copier
    les artefacts. Une même clé dans deux flavors est un conflit.
+   Un overlay signé appelé par un BPMN (brique `call-overlay`) se déclare dans `requires.overlays` (`id` + intervalle de version, par exemple
+   `>=1.2.0 <2.0.0`, 20 au plus) : la flavor est alors un bundle de `bundle-format: 5`, et chaque `overlayId` du BPMN doit y figurer. L'import est refusé
+   en entier si l'overlay manque ou n'a pas la bonne version. Le lister dans `prerequisites` : son installation est une étape d'administrateur
+   (`list_overlays` montre ce qui est installé), pas un artefact du bundle. Par MCP : `requiredOverlays` de `import_configuration`.
 6. **Ce qui ne s'automatise pas** : membres des groupes, ACL, réglages du tenant, secrets et publication des brouillons. Remplir `manual-steps`
    en checklist avec le chemin d'écran ; ne jamais écrire qu'ils sont « configurés ».
 7. **Valider** (sans instance : relire chaque fichier contre `references/bundle-files.md` et vérifier que les XML sont bien formés ; avec une instance :)  `deploy_workflow`, `deploy_decision_table` et `define_*` en `dryRun`, puis `import_configuration` **à blanc** sur le bundle :

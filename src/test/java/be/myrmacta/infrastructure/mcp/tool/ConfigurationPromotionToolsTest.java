@@ -130,7 +130,7 @@ class ConfigurationPromotionToolsTest {
         when(use.plan(any(), any(), any(), any())).thenReturn(plan);
 
         Map<String, Object> result = McpActorScope.call(AGENT, () -> new ImportConfigurationTool(use, factory)
-                .importConfiguration(entries(), "recette", Map.of("pk", 42), null, null));
+                .importConfiguration(entries(), "recette", Map.of("pk", 42), null, null, null));
 
         assertThat(result).containsKey("plan").doesNotContainKey("report");
         // Issue #285 : le plan sait qu'il est calculé pour le canal MCP (qui n'applique jamais un groupe)
@@ -144,7 +144,7 @@ class ConfigurationPromotionToolsTest {
         when(use.apply(any(), any(), any(), any(), any(), any())).thenReturn(new ImportReport("sha", Instant.now(), List.of()));
 
         McpActorScope.call(AGENT, () -> new ImportConfigurationTool(use, factory)
-                .importConfiguration(entries(), null, null, true, "reviewed-sha"));
+                .importConfiguration(entries(), null, null, true, "reviewed-sha", null));
 
         verify(use).apply(any(), any(), eq(Map.of()), eq(Map.of()), eq("reviewed-sha"), eq(ImportConfigurationUseCase.Channel.MCP));
     }
@@ -153,17 +153,38 @@ class ConfigurationPromotionToolsTest {
     void malformedEntriesAreRefused() {
         ImportConfigurationUseCase use = mock(ImportConfigurationUseCase.class);
         var tool = new ImportConfigurationTool(use, factory);
-        assertThatThrownBy(() -> McpActorScope.call(AGENT, () -> tool.importConfiguration(null, null, null, null, null)))
+        assertThatThrownBy(() -> McpActorScope.call(AGENT, () -> tool.importConfiguration(null, null, null, null, null, null)))
                 .isInstanceOf(InvalidBundleException.class);
         assertThatThrownBy(() -> McpActorScope.call(AGENT, () -> tool.importConfiguration(
-                List.of(Map.of("type", "NOPE", "key", "k", "content", "x")), null, null, null, null)))
+                List.of(Map.of("type", "NOPE", "key", "k", "content", "x")), null, null, null, null, null)))
                 .isInstanceOf(InvalidBundleException.class).hasMessageContaining("unknown artifact type");
         assertThatThrownBy(() -> McpActorScope.call(AGENT, () -> tool.importConfiguration(
-                List.of(Map.of("type", "DMN", "key", "../x", "content", "x")), null, null, null, null)))
+                List.of(Map.of("type", "DMN", "key", "../x", "content", "x")), null, null, null, null, null)))
                 .isInstanceOf(InvalidBundleException.class);
         assertThatThrownBy(() -> McpActorScope.call(AGENT, () -> tool.importConfiguration(
-                List.of(Map.of("type", "DMN", "key", "k")), null, null, null, null)))
+                List.of(Map.of("type", "DMN", "key", "k")), null, null, null, null, null)))
                 .isInstanceOf(InvalidBundleException.class);
         org.mockito.Mockito.verifyNoInteractions(use);
+    }
+
+    @Test
+    void requiredOverlaysMakeAFormatFiveBundleAndMalformedOnesAreRefused() {
+        ImportConfigurationUseCase use = mock(ImportConfigurationUseCase.class);
+        when(use.plan(any(), any(), any(), any())).thenReturn(new ImportPlan("sha", 5, "", List.of()));
+        var tool = new ImportConfigurationTool(use, factory);
+
+        McpActorScope.call(AGENT, () -> tool.importConfiguration(entries(), null, null, null, null,
+                List.of(Map.of("id", "zip-reader", "version", ">=1.0.0"))));
+        var captor = org.mockito.ArgumentCaptor.forClass(be.myrmacta.domain.promotion.model.ConfigurationBundle.class);
+        verify(use).plan(any(), captor.capture(), any(), any());
+        assertThat(captor.getValue().formatVersion()).isEqualTo(5);
+        assertThat(captor.getValue().requiredOverlays()).extracting(r -> r.id() + " " + r.range()).containsExactly("zip-reader >=1.0.0");
+
+        for (List<Map<String, Object>> bad : List.<List<Map<String, Object>>>of(List.of(Map.of("id", "zip-reader")),
+                List.of(Map.of("id", "zip-reader", "version", 1)), List.of(Map.of("id", "ZIP", "version", ">=1.0.0")),
+                List.of(Map.of("id", "ab", "version", ">=2.0.0 <1.0.0")))) {
+            assertThatThrownBy(() -> McpActorScope.call(AGENT, () -> tool.importConfiguration(entries(), null, null, null, null, bad)))
+                    .isInstanceOf(InvalidBundleException.class);
+        }
     }
 }

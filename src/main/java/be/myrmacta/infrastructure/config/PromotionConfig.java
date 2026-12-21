@@ -143,8 +143,10 @@ class PromotionConfig {
             AdditionalArtifacts additional,
             be.myrmacta.domain.promotion.port.in.ExportConfigurationUseCase exporter,
             be.myrmacta.domain.overlay.port.out.OverlayRuntimePort overlays) {
+        be.myrmacta.domain.promotion.port.out.OverlayReferenceExtractor overlayReferences =
+                new be.myrmacta.infrastructure.promotion.XmlOverlayReferenceExtractor();
         // §163 (D-OVERLAY-REQUIRES) : les overlays requis par le bundle sont vérifiés avant tout plan et toute écriture
-        return new be.myrmacta.domain.promotion.usecase.OverlayCheckedImportUseCaseImpl(guard, overlays,
+        return new be.myrmacta.domain.promotion.usecase.OverlayCheckedImportUseCaseImpl(guard, overlays, overlayReferences,
                 new ImportConfigurationUseCaseImpl(tenantProperties.id(), Clock.systemUTC(), guard, codec, types, createType, updateType,
                         compatibility, schemas, saveSchema, connectors, manageConnector, catalog, dmnDeployment, dmnParser,
                         workflowDeployment, bpmnParser, workflowConfigs, saveWorkflowConfig, propose, journal, additional, exporter));

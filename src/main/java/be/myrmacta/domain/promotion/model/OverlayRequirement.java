@@ -31,6 +31,37 @@ public record OverlayRequirement(String id, String range) {
             throw new InvalidBundleException("overlay requirement '" + id
                     + "': the version range must be one or two comparators such as '>=1.2.0 <2.0.0'");
         }
+        if (!satisfiable(comparators(range))) {
+            throw new InvalidBundleException("overlay requirement '" + id + "': the version range is contradictory (no version satisfies it)");
+        }
+    }
+
+    /**
+     * Existe-t-il une version {@code X.Y.Z} qui entre dans l'intervalle ? Le plus petit candidat est 0.0.0, une borne, ou le successeur
+     * (patch + 1) d'une borne : on essaie ceux-là.
+     */
+    private static boolean satisfiable(List<String[]> comparators) {
+        List<BigInteger[]> candidates = new ArrayList<>();
+        candidates.add(new BigInteger[] {BigInteger.ZERO, BigInteger.ZERO, BigInteger.ZERO});
+        for (String[] c : comparators) {
+            Matcher bound = RELEASE.matcher(c[1]);
+            if (bound.matches()) {
+                BigInteger[] b = parts(bound);
+                candidates.add(b);
+                candidates.add(new BigInteger[] {b[0], b[1], b[2].add(BigInteger.ONE)});
+            }
+        }
+        return candidates.stream().anyMatch(v -> inside(v, comparators));
+    }
+
+    private static boolean inside(BigInteger[] version, List<String[]> comparators) {
+        for (String[] c : comparators) {
+            Matcher bound = RELEASE.matcher(c[1]);
+            if (!bound.matches() || !holds(c[0], compare(version, parts(bound)))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Vrai si l'overlay installé en {@code version} entre dans l'intervalle (jamais pour une pré-version ou une version illisible). */
@@ -39,14 +70,7 @@ public record OverlayRequirement(String id, String range) {
         if (m == null || !m.matches()) {
             return false;
         }
-        BigInteger[] installed = parts(m);
-        for (String[] c : comparators(range)) {
-            Matcher bound = RELEASE.matcher(c[1]);
-            if (!bound.matches() || !holds(c[0], compare(installed, parts(bound)))) {
-                return false;
-            }
-        }
-        return true;
+        return inside(parts(m), comparators(range));
     }
 
     private static boolean holds(String op, int cmp) {

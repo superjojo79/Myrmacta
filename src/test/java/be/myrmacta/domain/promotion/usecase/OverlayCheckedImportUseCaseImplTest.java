@@ -37,7 +37,9 @@ class OverlayCheckedImportUseCaseImplTest {
 
     private final OverlayRuntimePort overlays = mock(OverlayRuntimePort.class);
     private final ImportConfigurationUseCase delegate = mock(ImportConfigurationUseCase.class);
-    private final OverlayCheckedImportUseCaseImpl useCase = new OverlayCheckedImportUseCaseImpl(new TenantAdminGuard(), overlays, delegate);
+    private final be.myrmacta.domain.promotion.port.out.OverlayReferenceExtractor references =
+            mock(be.myrmacta.domain.promotion.port.out.OverlayReferenceExtractor.class);
+    private final OverlayCheckedImportUseCaseImpl useCase = new OverlayCheckedImportUseCaseImpl(new TenantAdminGuard(), overlays, references, delegate);
 
     private static ConfigurationBundle requiring(OverlayRequirement... required) {
         return new ConfigurationBundle(5, T, "flavor", "", List.of(), List.of(required));
@@ -118,5 +120,32 @@ class OverlayCheckedImportUseCaseImplTest {
         useCase.recentImports(ADMIN, 5);
         verify(delegate).recentImports(ADMIN, 5);
         verifyNoInteractions(overlays);
+    }
+
+    private static ConfigurationBundle withBpmn(OverlayRequirement... required) {
+        return new ConfigurationBundle(5, T, "flavor", "", List.of(new be.myrmacta.domain.promotion.model.BundleEntry(
+                be.myrmacta.domain.promotion.model.ArtifactType.BPMN, "flow", "<bpmn/>".getBytes(java.nio.charset.StandardCharsets.UTF_8))),
+                List.of(required));
+    }
+
+    @Test
+    void aBpmnThatCallsAnOverlayTheBundleDoesNotDeclareIsRefused() {
+        ConfigurationBundle bundle = withBpmn(new OverlayRequirement("other", ">=1.0.0"));
+        when(overlays.manifest("other")).thenReturn(Optional.of(installed("other", "1.0.0")));
+        when(references.fromBpmn(any())).thenReturn(Set.of("zip-reader"));
+
+        assertThatThrownBy(() -> useCase.plan(ADMIN, bundle, Map.of(), Channel.ADMIN))
+                .isInstanceOfSatisfying(OverlayRequirementException.class, e -> assertThat(e.problems()).containsExactly(
+                        "BPMN 'flow' calls overlay 'zip-reader', which the bundle does not declare in requires.overlays"));
+        verifyNoInteractions(delegate);
+    }
+
+    @Test
+    void aBpmnThatCallsADeclaredInstalledOverlayPasses() {
+        ConfigurationBundle bundle = withBpmn(new OverlayRequirement("zip-reader", ">=1.0.0"));
+        when(overlays.manifest("zip-reader")).thenReturn(Optional.of(installed("zip-reader", "1.0.0")));
+        when(references.fromBpmn(any())).thenReturn(Set.of("zip-reader"));
+        useCase.plan(ADMIN, bundle, Map.of(), Channel.ADMIN);
+        verify(delegate).plan(ADMIN, bundle, Map.of(), Channel.ADMIN);
     }
 }

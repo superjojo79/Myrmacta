@@ -61,7 +61,7 @@ class OverlayRequirementTest {
 
     @Test
     void aRangeAtTheMaximumLengthIsAcceptedOneBeyondIsRefusedByTheForm() {
-        assertThat(new OverlayRequirement("ab", ">=123456789.123456789.123456789 <123456789.123456789.123456789")).isNotNull();
+        assertThat(new OverlayRequirement("ab", ">=123456789.123456789.123456788 <123456789.123456789.123456789")).isNotNull();
     }
 
     @ParameterizedTest
@@ -115,5 +115,19 @@ class OverlayRequirementTest {
         assertThat(a.sha256()).isNotEqualTo(none.sha256()).isNotEqualTo(b.sha256()).isNotEqualTo(c.sha256());
         // empreinte d'un bundle sans entrée ni exigence : celle de la chaîne vide, inchangée depuis le format 3
         assertThat(none.sha256()).isEqualTo(BundleEntry.sha256(new byte[0]));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {">=2.0.0 <1.0.0", ">=1.0.0 <1.0.0", ">1.0.0 <1.0.1", ">1.0.0 <=1.0.0", "=1.0.0 =2.0.0", "=1.0.0 >1.0.0", "<0.0.0",
+            "=1.0.0 <1.0.0", ">=1.0.1 <=1.0.0"})
+    void aContradictoryRangeIsRefused(String range) {
+        assertThatThrownBy(() -> new OverlayRequirement("ab", range)).isInstanceOf(InvalidBundleException.class)
+                .hasMessageContaining("contradictory");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {">=1.0.0 <=1.0.0", ">=1.0.0 <1.0.1", ">1.0.0 <1.0.2", "=1.0.0 >=1.0.0", "<=0.0.0", ">=0.0.0", "<0.0.1", ">=1.0.0 >=2.0.0"})
+    void aRangeWithExactlyOneOrMoreVersionIsAccepted(String range) {
+        assertThat(new OverlayRequirement("ab", range)).isNotNull();
     }
 }

@@ -128,7 +128,10 @@ Choix, sans option laissée à l'auteur :
   second état « présent mais non fiable » à vérifier.
 - *Empreinte.* Les exigences entrent dans l'empreinte du bundle (la garde « le bundle appliqué est celui qui a été planifié » les
   couvre) ; sans exigence, l'empreinte d'un bundle déjà journalisé ne change pas.
-- *Limites assumées.* (1) Le canal MCP construit son bundle à partir d'artefacts nus : il ne porte pas d'exigence, donc ne
-  vérifie rien (il ne dépose que des brouillons). (2) Rien ne rapproche encore les `overlayId` des BPMN du bundle de ses
-  `requires.overlays` : un BPMN peut appeler un overlay que le bundle ne déclare pas (il échoue alors à l'exécution, `NOT_LOADED`) ;
-  rapprocher les deux est un point ouvert, à décider par l'auteur.
+- *Cohérence BPMN.* Chaque `flowable:overlayId` littéral d'un BPMN du bundle doit figurer dans `requires.overlays` : sinon le plan
+  et l'application sont refusés (même 409, même message groupé). Lecture StAX sans DTD ; un document illisible ne donne aucune
+  référence (sa validation le bloque ailleurs, et l'exécution refuse de toute façon un overlay absent, `NOT_LOADED`).
+- *Canal MCP.* `import_configuration` accepte `requiredOverlays` (`[{id, version}]`) ; avec lui le bundle est de format 5, et la garde
+  est la même qu'à l'écran d'administration. Sans lui, un BPMN qui appelle un overlay est refusé.
+- *Intervalle contradictoire.* Un intervalle qu'aucune version ne satisfait (`>=2.0.0 <1.0.0`, `>1.0.0 <1.0.1`) est refusé à la
+  lecture du bundle, pas seulement à l'import.

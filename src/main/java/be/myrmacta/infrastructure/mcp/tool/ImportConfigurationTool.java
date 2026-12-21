@@ -4,6 +4,7 @@ import be.myrmacta.domain.promotion.model.ArtifactType;
 import be.myrmacta.domain.promotion.model.BundleEntry;
 import be.myrmacta.domain.promotion.model.ConfigurationBundle;
 import be.myrmacta.domain.promotion.model.InvalidBundleException;
+import be.myrmacta.domain.promotion.model.OverlayRequirement;
 import be.myrmacta.domain.promotion.port.in.ImportConfigurationUseCase;
 import be.myrmacta.infrastructure.mcp.McpAccessContextFactory;
 import java.nio.charset.StandardCharsets;
@@ -50,8 +51,11 @@ public class ImportConfigurationTool {
             @McpToolParam(required = false, description = "Environment parameters for {{name}} placeholders")
                     Map<String, Object> parameters,
             @McpToolParam(required = false, description = "false (default): dry-run plan. true: save BPMN, DMN and template drafts") Boolean apply,
-            @McpToolParam(required = false, description = "bundleSha256 returned by the plan you reviewed") String expectedBundleSha256) {
-        ConfigurationBundle bundle = toBundle(entries, sourceLabel);
+            @McpToolParam(required = false, description = "bundleSha256 returned by the plan you reviewed") String expectedBundleSha256,
+            @McpToolParam(required = false, description = "Signed overlays the bundle depends on: [{id, version}] with version a range "
+                    + "such as '>=1.2.0 <2.0.0'. Required for every overlay a BPMN calls; the import is refused if one is missing")
+                    List<Map<String, Object>> requiredOverlays) {
+        ConfigurationBundle bundle = toBundle(entries, sourceLabel, toRequirements(requiredOverlays));
         Map<String, String> params = new LinkedHashMap<>();
         if (parameters != null) {
             parameters.forEach((k, v) -> params.put(k, v == null ? "" : String.valueOf(v)));
@@ -68,7 +72,18 @@ public class ImportConfigurationTool {
         return result;
     }
 
-    private static ConfigurationBundle toBundle(List<Map<String, Object>> entries, String sourceLabel) {
+    private static List<OverlayRequirement> toRequirements(List<Map<String, Object>> requiredOverlays) {
+        List<OverlayRequirement> result = new ArrayList<>();
+        for (Map<String, Object> o : requiredOverlays == null ? List.<Map<String, Object>>of() : requiredOverlays) {
+            if (o == null || o.size() != 2 || !(o.get("id") instanceof String id) || !(o.get("version") instanceof String version)) {
+                throw new InvalidBundleException("each required overlay is {id, version} (two strings)");
+            }
+            result.add(new OverlayRequirement(id, version));
+        }
+        return result;
+    }
+
+    private static ConfigurationBundle toBundle(List<Map<String, Object>> entries, String sourceLabel, List<OverlayRequirement> overlays) {
         if (entries == null || entries.isEmpty()) {
             throw new InvalidBundleException("entries is required");
         }
@@ -88,7 +103,8 @@ public class ImportConfigurationTool {
             }
             list.add(new BundleEntry(artifactType, k, c.getBytes(StandardCharsets.UTF_8)));
         }
-        // §163 (D-OVERLAY-REQUIRES) : un bundle monté depuis des artefacts nus ne porte aucune exigence d'overlay (brouillons seulement)
-        return new ConfigurationBundle(ConfigurationBundle.FORMAT_VERSION, Instant.now(), sourceLabel, "", list);
+        // §163 (D-OVERLAY-REQUIRES) : les exigences d'overlay sont celles que l'appelant déclare ; avec elles, le bundle est de format 5
+        return new ConfigurationBundle(overlays.isEmpty() ? ConfigurationBundle.FORMAT_VERSION : OverlayRequirement.SINCE_FORMAT,
+                Instant.now(), sourceLabel, "", list, overlays);
     }
 }

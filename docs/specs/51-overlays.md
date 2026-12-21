@@ -81,7 +81,9 @@ Une flavor ([50](50-flavors-et-skills-de-conception.md)) déclare les overlays d
 - Un bundle de format antérieur au 5 qui déclare des exigences est refusé ; sans exigence, rien ne change (format 3 ou 4, même empreinte).
 - **Plan et application** (écran d'import, API) sont refusés **en entier** si un overlay requis n'est pas installé ou si sa version est hors de l'intervalle : 409, message qui liste chaque défaut, aucune écriture, aucune ligne de journal. Le droit d'administration est contrôlé d'abord.
 - Un overlay révoqué, refusé à la vérification ou désactivé (`app.overlays.enabled=false`) n'est pas chargé : il est absent. Un overlay en pré-version ne satisfait jamais une exigence.
-- Limites : le canal MCP ne porte pas d'exigence ; les `overlayId` des BPMN du bundle ne sont pas rapprochés de ses exigences (un appel à un overlay non déclaré échoue à l'exécution).
+- Un intervalle qu'aucune version ne satisfait est refusé dès la lecture du bundle.
+- Chaque `flowable:overlayId` littéral d'un BPMN du bundle doit être déclaré dans `requires.overlays`, sinon l'import est refusé de la même façon.
+- Le canal MCP (`import_configuration`) accepte `requiredOverlays` ; avec lui le bundle est de format 5 et la garde est identique.
 
 ## Limites connues du lot 1
 

@@ -28,6 +28,7 @@ public record OverlayProperties(
         @DefaultValue List<String> revokedKeys,
         @DefaultValue List<String> revokedHashes,
         @DefaultValue("2") int maxConcurrent,
+        @DefaultValue("1") int maxConcurrentPerOverlay,
         @DefaultValue("8388608") int maxModuleBytes,
         @DefaultValue("1024") int ceilingMemoryPages,
         @DefaultValue("10000") long ceilingTimeoutMillis,
@@ -60,6 +61,9 @@ public record OverlayProperties(
         }
         if (maxConcurrent < 1 || maxConcurrent > 64) {
             throw new IllegalArgumentException("app.overlays.max-concurrent must be between 1 and 64");
+        }
+        if (maxConcurrentPerOverlay < 1 || maxConcurrentPerOverlay > 64) {
+            throw new IllegalArgumentException("app.overlays.max-concurrent-per-overlay must be between 1 and 64");
         }
         if (maxModuleBytes < 1 || maxModuleBytes > MAX_MODULE_BYTES_CEILING) {
             throw new IllegalArgumentException("app.overlays.max-module-bytes must be between 1 and " + MAX_MODULE_BYTES_CEILING);

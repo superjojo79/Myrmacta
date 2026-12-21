@@ -16,7 +16,7 @@ import java.util.Set;
 public final class BuildingBlockCatalog {
 
     /** Incrémenté à chaque changement de contenu du catalogue (contrat MCP / client). */
-    public static final int VERSION = 12;
+    public static final int VERSION = 13;
 
     public static final Set<String> VALUE_SOURCES = Set.of(
             "documentTemplates", "notificationTemplates", "connectorInstances", "notificationWebhooks", "dossierTypes",
@@ -213,6 +213,23 @@ public final class BuildingBlockCatalog {
                             "Nom de la variable qui reçoit le nombre de dossiers trouvés (0 si aucun).", true),
                     text("searchFirstReferenceResult", "Variable de la référence", 60,
                             "Nom de la variable qui reçoit la référence du plus ancien dossier trouvé (vide si aucun).",
+                            true)),
+            // TODO §163 (D-OVERLAY-BPMN) — appel d'un overlay WebAssembly signé ; toujours asynchrone.
+            block("call-overlay", "Appeler un overlay",
+                    "Appelle une extension signée, installée par l'administrateur de l'instance : un module qui ne voit que "
+                            + "l'entrée calculée ici, borné en mémoire et en temps. Pose le résultat (JSON, au plus 64 Kio) dans une "
+                            + "variable et une variable « <nom>Ok » (vraie si le résultat porte ok = true), qu'une passerelle lit. "
+                            + "Toujours asynchrone ; les pièces déposées par l'overlay ne sont pas reprises (l'appel échoue).",
+                    BlockCategory.INTEGRATION, BlockElement.SERVICE_TASK, BlockMarker.asyncDelegate("overlayCallTask"),
+                    text("overlayId", "Overlay", 64,
+                            "Identifiant de l'overlay installé (minuscules, chiffres, tirets ; 2 à 64 caractères). Écrit ici, "
+                                    + "jamais choisi par une variable.", true),
+                    text("overlayInput", "Entrée", 2000,
+                            "Expression métier bornée dont le résultat (JSON) est l'entrée de l'overlay. Racine : dossier "
+                                    + "(champs non sensibles), connectorResult, variables, now. Ex. {\"montant\": dossier.fields.montant}.",
+                            true),
+                    text("overlayResult", "Variable de résultat", 58,
+                            "Nom de la variable qui reçoit le résultat de l'overlay (JSON). « <nom>Ok » reçoit vrai si ok = true.",
                             true)),
             // TODO §106 (issue #211, lot B) — pré-vérification IA avant l'instruction ; toujours asynchrone.
             block("ai-precheck", "Pré-vérification IA",

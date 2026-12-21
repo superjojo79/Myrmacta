@@ -2,9 +2,9 @@
 
 > Extension d'une instance par du code signé, confiné dans la JVM. Décision : [§163](../decisions/163-overlays-signes-extensions-installees-cote-serveur.md) (option B), issue #200. Une flavor reste de la donnée ; un overlay lève le plafond « service externe derrière un connecteur http-rest » ([§158](../decisions/158-contrats-de-requete-et-de-reponse-http-rest.md)) **sans** le remplacer : le service externe reste la voie par défaut.
 
-## Ce que le lot 1 livre
+## Ce que livrent les lots 1 et 2
 
-Le socle seul : paquet signé, vérification, chargement au démarrage, exécution bornée. Rien n'est encore appelable depuis un processus BPMN, une expression ou l'interface ; l'overlay ZIP de la démonstration, le point d'extension BPMN, l'import d'une flavor (`requires.overlays`) et l'API d'administration viennent dans les lots suivants (document de travail `docs/ai/2026-12-08-overlays.md`).
+Le socle (lot 1) : paquet signé, vérification, chargement au démarrage, exécution bornée. Le lot 2 ajoute le **seul point d'extension** : la brique BPMN « Appeler un overlay » (voir plus bas). Rien n'est appelable depuis une expression ou l'interface ; l'overlay ZIP de la démonstration, l'import d'une flavor (`requires.overlays`) et l'API d'administration viennent dans les lots suivants (document de travail `docs/ai/2026-12-08-overlays.md`).
 
 **Désactivé par défaut** (`app.overlays.enabled=false`) : aucun fichier lu, aucun module compilé, tout appel est refusé (`NOT_LOADED`).
 
@@ -39,21 +39,38 @@ Le module est compilé en bytecode une fois au chargement (Chicory AOT ; l'inter
 | Dépôts (octets, au total) | 64 Mio | 256 Mio |
 | Résultat | 64 Kio | 1 Mio |
 
-À l'échéance le fil de l'appel est interrompu (mesuré à moins d'une milliseconde) et l'appelant reçoit `TIMEOUT`. Le créneau de simultanéité (`app.overlays.max-concurrent`, 2 par défaut) n'est rendu que lorsque le fil a réellement fini ; au-delà l'appel est refusé tout de suite (`BUSY`), sans file d'attente.
+À l'échéance le fil de l'appel est interrompu (mesuré à moins d'une milliseconde ; vérifié sur du code compilé en bytecode pour des boucles imbriquées, des boucles qui appellent une fonction ou l'allocateur du module, et un appelant lui-même interrompu) et l'appelant reçoit `TIMEOUT`. Deux créneaux de simultanéité, rendus seulement lorsque le fil a réellement fini : celui de l'**overlay** (`app.overlays.max-concurrent-per-overlay`, 1 par défaut) puis celui de l'**instance** (`app.overlays.max-concurrent`, 2 par défaut, tous overlays confondus). Un overlay lent ou appelé en rafale ne prend donc pas tout le budget ; un refus sur l'overlay ne consomme rien du budget d'instance. Au-delà l'appel est refusé tout de suite (`BUSY`), sans file d'attente.
 
 **Contrat de l'invité.** L'hôte copie l'entrée dans la mémoire de l'invité (`alloc`), appelle `process(adresse, longueur)` et lit le résultat `(adresse << 32) | longueur` (JSON, au plus `maxResultBytes`, lu seulement après contrôle de la longueur). L'overlay dépose ses pièces par `env.put(nom_ptr, nom_len, données_ptr, données_len)` : elles vont dans une **zone de transit** propre à l'appel.
 
-**Tout ou rien.** Les dépôts ne sont rendus que si l'appel se termine normalement. Un dépôt hors règles (nom non sûr : absolu, `..`, `.`, vide, `\`, `:`, caractère de contrôle, de format, séparateur de ligne, non attribué, substitut ou à usage privé, segment finissant par `.` ou espace, segment de plus de 100 ou nom de plus de 200 caractères ; doublon, y compris à la casse ou à la normalisation Unicode près ; doublon ; nombre ou volume dépassé) fait échouer l'appel **entier** (`DEPOSIT_REFUSED`) **immédiatement**, même si l'overlay ignore le code de retour. Un appel interrompu, en échec ou refusé ne rend aucun dépôt. Un résultat `{"ok":false}` est un résultat, pas une exception : c'est à l'appelant de jeter la zone de transit.
+**Tout ou rien.** Les dépôts ne sont rendus que si l'appel se termine normalement. Un dépôt hors règles (nom non sûr : absolu, `..`, `.`, vide, `\`, `:`, caractère de contrôle, de format, séparateur de ligne, non attribué, substitut ou à usage privé, segment finissant par `.` ou espace, segment de plus de 100 ou nom de plus de 200 caractères ; doublon, y compris à la casse ou à la normalisation Unicode près ; **collision de préfixe** : un nom sous un fichier déjà déposé (`a` puis `a/b`) ou qui prend le nom d'un dossier implicite (`a/b` puis `a`) ; nombre ou volume dépassé) fait échouer l'appel **entier** (`DEPOSIT_REFUSED`) **immédiatement**, même si l'overlay ignore le code de retour. Un appel interrompu, en échec ou refusé ne rend aucun dépôt. Un résultat `{"ok":false}` est un résultat, pas une exception : c'est à l'appelant de jeter la zone de transit.
 
 **Échecs** (`OverlayFailure`, message fixe par code, jamais d'entrée, de sortie ni de message de l'overlay) : `NOT_LOADED`, `BUSY`, `INPUT_TOO_LARGE`, `TIMEOUT`, `MEMORY`, `TRAP`, `DEPOSIT_REFUSED`, `RESULT_INVALID`.
 
 ## Configuration
 
-`app.overlays.*` (voir `application.yml`) : `enabled`, `directory`, `trusted-keys[].id` / `.public-key` (Ed25519, X.509, base64), `revoked-keys`, `revoked-hashes`, `max-concurrent`, `max-module-bytes`, `ceiling-memory-pages`, `ceiling-timeout-millis`, `ceiling-max-input-bytes`, `ceiling-max-deposits`, `ceiling-max-deposit-bytes`, `ceiling-max-result-bytes`. Une clé révoquée qui n'est pas une clé de confiance refuse le démarrage (coquille). Les clés de confiance en double sont refusées ; à signature valide par une clé révoquée, le refus est `KEY_REVOKED`. Activé sans répertoire (inexistant ou non dossier) ou sans clé, ou avec une clé illisible, l'instance refuse de démarrer.
+`app.overlays.*` (voir `application.yml`) : `enabled`, `directory`, `trusted-keys[].id` / `.public-key` (Ed25519, X.509, base64), `revoked-keys`, `revoked-hashes`, `max-concurrent`, `max-concurrent-per-overlay`, `max-module-bytes`, `ceiling-memory-pages`, `ceiling-timeout-millis`, `ceiling-max-input-bytes`, `ceiling-max-deposits`, `ceiling-max-deposit-bytes`, `ceiling-max-result-bytes`. Une clé révoquée qui n'est pas une clé de confiance refuse le démarrage (coquille). Les clés de confiance en double sont refusées ; à signature valide par une clé révoquée, le refus est `KEY_REVOKED`. Activé sans répertoire (inexistant ou non dossier) ou sans clé, ou avec une clé illisible, l'instance refuse de démarrer.
+
+## Brique BPMN « Appeler un overlay » (D-OVERLAY-BPMN)
+
+Bloc `call-overlay`, `serviceTask` `flowable:delegateExpression="${overlayCallTask}"`, **toujours asynchrone** (`flowable:async="true"`), jamais multi-instance (refusé au déploiement et à l'exécution). Attributs **littéraux** obligatoires, jamais relus depuis une variable de process :
+
+| Attribut | Contenu |
+|---|---|
+| `overlayId` | identifiant de l'overlay installé (`[a-z][a-z0-9-]{1,63}`) |
+| `overlayInput` | expression métier bornée (JSONata borné, spec 40) dont le résultat, écrit en JSON, est l'entrée de l'overlay ; racine `dossier` (champs déclarés et non sensibles), `connectorResult`, `variables`, `now` ; 2 000 caractères ; validée au déploiement |
+| `overlayResult` | nom de la variable de résultat (mêmes règles que `formulaResult` ; au plus 58 caractères, car `<nom>Ok` est écrite aussi) |
+
+Après l'appel : `<overlayResult>` est le **texte JSON** du résultat (objet, sans clé en double, sans reste, au plus 64 Kio) et `<overlayResult>Ok` un booléen, vrai si et seulement si le résultat porte `"ok": true`. Une passerelle route sur `${extractionOk == true}`. Un refus métier de l'overlay (`{"ok":false,…}`) est un résultat, pas un incident.
+
+**Incidents** (job rejouable, message `<activité>: overlay <id> failed: <CODE>` sans entrée, sortie ni message de l'invité) : tout code d'`OverlayFailure` (`NOT_LOADED`, `BUSY`, `TIMEOUT`, `MEMORY`, `TRAP`, `INPUT_TOO_LARGE`, `DEPOSIT_REFUSED`) ; `RESULT_INVALID` si le résultat n'est pas un objet JSON valide ou dépasse 64 Kio ; échec si l'overlay rend des **pièces déposées**, que cette brique ne reprend pas. Une entrée qui ne produit aucune valeur échoue avant tout appel.
+
+Ce que la brique **ne fait pas encore** : vérifier à l'import qu'un overlay existe (`requires.overlays`, lot suivant) ; reprendre les pièces déposées (lot ZIP).
 
 ## Limites connues du lot 1
 
 - **La mémoire de l'invité est du tas Java.** Le plafond d'un appel est respecté, mais `max-concurrent` × plafond de mémoire doit tenir dans le tas de la JVM de l'instance ; un `OutOfMemoryError` pendant un appel est converti en `MEMORY`, ce qui n'est pas une garantie.
+- **`max-concurrent` × plafond de mémoire** : le budget d'instance borne toujours la somme ; le plafond par overlay (défaut 1) empêche un seul overlay de le prendre, il ne le relève pas.
 - **Pic mémoire d'environ 3 fois l'entrée** (copie dans l'invité, copies des pièces) : dimensionner le plafond en conséquence.
 - **Pas de plafond de CPU** hors le délai : un appel qui calcule jusqu'à l'échéance occupe un cœur pendant ce temps.
 - **Un appel hôte bloquant n'est pas interrompu** : l'API v1 n'en a pas (`put` copie en mémoire).

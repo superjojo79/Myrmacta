@@ -360,8 +360,8 @@ export const useDossierStore = defineStore('dossier', () => {
     await loadElementsPage(elementsPage.value)
   }
 
-  async function loadAssignableUsers(linkId: string): Promise<void> {
-    assignableUsers.value = await listAssignableUsers(linkId)
+  async function loadAssignableUsers(linkId: string, taskId?: string): Promise<void> {
+    assignableUsers.value = await (taskId ? listAssignableUsers(linkId, taskId) : listAssignableUsers(linkId))
   }
 
   return {

@@ -1216,8 +1216,8 @@ export async function mockSession(page: Page, opts: MockOpts = {}) {
     })
   })
   // TODO §114 : groupes d'utilisateurs (administration du tenant), en mémoire.
-  let userGroups: Array<{ code: string; label: string; idpGroup: string | null; members: Array<{ userId: string; displayName: string }> }> = [
-    { code: 'COMPTABILITE', label: 'Comptabilité', idpGroup: '/services/compta', members: [] },
+  let userGroups: Array<{ code: string; label: string; idpGroup: string | null; members: Array<{ userId: string; displayName: string }>; responsibles: Array<{ userId: string; displayName: string }> }> = [
+    { code: 'COMPTABILITE', label: 'Comptabilité', idpGroup: '/services/compta', members: [], responsibles: [] },
   ]
   const directory = [
     { userId: 'user-1', displayName: 'Ada', email: 'ada@example.com' },
@@ -1235,7 +1235,7 @@ export async function mockSession(page: Page, opts: MockOpts = {}) {
     if (path === '/api/user-groups') {
       if (method === 'POST') {
         const posted = route.request().postDataJSON() as { code: string; label: string; idpGroup: string | null }
-        const created = { code: posted.code, label: posted.label, idpGroup: posted.idpGroup ?? null, members: [] }
+        const created = { code: posted.code, label: posted.label, idpGroup: posted.idpGroup ?? null, members: [], responsibles: [] }
         userGroups = [...userGroups, created]
         await json(201, created)
         return

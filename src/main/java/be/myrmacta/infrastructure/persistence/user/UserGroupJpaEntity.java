@@ -42,6 +42,11 @@ class UserGroupJpaEntity {
     @Column(name = "user_id", nullable = false, length = 128)
     private Set<String> memberIds = new HashSet<>();
 
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "user_group_responsible", joinColumns = @JoinColumn(name = "group_id"))
+    @Column(name = "user_id", nullable = false, length = 128)
+    private Set<String> responsibleIds = new HashSet<>();
+
     protected UserGroupJpaEntity() {
         // JPA
     }
@@ -60,9 +65,11 @@ class UserGroupJpaEntity {
         this.idpGroup = group.idpGroup();
         this.memberIds.retainAll(group.memberIds());
         this.memberIds.addAll(group.memberIds());
+        this.responsibleIds.retainAll(group.responsibleIds());
+        this.responsibleIds.addAll(group.responsibleIds());
     }
 
     UserGroup toDomain() {
-        return new UserGroup(tenantId, code, label, idpGroup, Set.copyOf(memberIds));
+        return new UserGroup(tenantId, code, label, idpGroup, Set.copyOf(memberIds), Set.copyOf(responsibleIds));
     }
 }

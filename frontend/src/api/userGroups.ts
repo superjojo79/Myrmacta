@@ -11,6 +11,8 @@ export interface UserGroup {
   label: string
   idpGroup: string | null
   members: UserGroupMember[]
+  /** §175 — peuvent confier une tâche du groupe à l'un de ses membres. */
+  responsibles: UserGroupMember[]
 }
 
 export interface DirectoryUser {
@@ -51,6 +53,16 @@ export async function addUserGroupMember(code: string, userId: string): Promise<
 
 export async function removeUserGroupMember(code: string, userId: string): Promise<UserGroup> {
   const { data } = await axios.delete<UserGroup>(`${path(code)}/members/${encodeURIComponent(userId)}`)
+  return data
+}
+
+export async function addUserGroupResponsible(code: string, userId: string): Promise<UserGroup> {
+  const { data } = await axios.put<UserGroup>(`${path(code)}/responsibles/${encodeURIComponent(userId)}`)
+  return data
+}
+
+export async function removeUserGroupResponsible(code: string, userId: string): Promise<UserGroup> {
+  const { data } = await axios.delete<UserGroup>(`${path(code)}/responsibles/${encodeURIComponent(userId)}`)
   return data
 }
 

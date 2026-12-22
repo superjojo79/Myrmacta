@@ -69,4 +69,16 @@ class UserGroupTest {
         assertThat(group.includes("carol", Set.of("/services/rh"))).isFalse();
         assertThat(group("RH", "RH", null, Set.of()).includes("dave", Set.of("RH"))).isFalse();
     }
+
+    @Test
+    void atMostTwentyResponsibles() {
+        java.util.Set<String> twenty = java.util.stream.IntStream.range(0, 20).mapToObj(i -> "u" + i)
+                .collect(java.util.stream.Collectors.toSet());
+        UserGroup group = new UserGroup("t", "RH", "RH", null, java.util.Set.of(), twenty);
+        org.assertj.core.api.Assertions.assertThat(group.responsibleIds()).hasSize(20);
+        java.util.Set<String> more = new java.util.HashSet<>(twenty);
+        more.add("u20");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> group.withResponsibles(more))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

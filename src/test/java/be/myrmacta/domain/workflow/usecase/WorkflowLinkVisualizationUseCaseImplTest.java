@@ -38,6 +38,11 @@ import be.myrmacta.domain.notification.port.in.SendNotificationUseCase;
 import be.myrmacta.domain.shared.PageQuery;
 import be.myrmacta.domain.shared.PageResult;
 import be.myrmacta.domain.user.model.KnownUser;
+import java.time.ZoneOffset;
+import java.time.Clock;
+import be.myrmacta.domain.dossier.model.DossierElement;
+import be.myrmacta.domain.user.port.in.UserGroupsUseCase;
+import be.myrmacta.domain.user.model.UserGroup;
 import be.myrmacta.domain.user.port.out.KnownUserRepository;
 import be.myrmacta.domain.workflow.model.WorkflowDiagramView;
 import be.myrmacta.domain.workflow.model.WorkflowProcessInstanceMissingException;
@@ -52,11 +57,13 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class WorkflowLinkVisualizationUseCaseImplTest {
 
     private static final String TENANT = "tenant_dev";
     private static final String PROCESS = "smokeProcess";
+    private static final Instant NOW = Instant.parse("2026-12-22T10:00:00Z");
 
     private DossierWorkflowLinkRepository linkRepository;
     private DossierRepository dossierRepository;
@@ -68,6 +75,7 @@ class WorkflowLinkVisualizationUseCaseImplTest {
     private DossierAccessPolicy dossierAccessPolicy;
     private SendNotificationUseCase sendNotificationUseCase;
     private KnownUserRepository knownUserRepository;
+    private UserGroupsUseCase userGroups;
     private WorkflowLinkVisualizationUseCaseImpl useCase;
 
     @BeforeEach
@@ -84,6 +92,7 @@ class WorkflowLinkVisualizationUseCaseImplTest {
         dossierAccessPolicy = mock(DossierAccessPolicy.class);
         sendNotificationUseCase = mock(SendNotificationUseCase.class);
         knownUserRepository = mock(KnownUserRepository.class);
+        userGroups = mock(UserGroupsUseCase.class);
         when(dossierTypeRepository.findByCode(anyString(), anyString())).thenReturn(Optional.empty());
         useCase = new WorkflowLinkVisualizationUseCaseImpl(
                 TENANT,
@@ -96,7 +105,9 @@ class WorkflowLinkVisualizationUseCaseImplTest {
                 participantPort,
                 dossierAccessPolicy,
                 sendNotificationUseCase,
-                knownUserRepository);
+                knownUserRepository,
+                userGroups,
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -400,6 +411,122 @@ class WorkflowLinkVisualizationUseCaseImplTest {
         verify(visualizationPort, never()).reassignTask("proc-1", "task-1", "viewer-sub", TENANT);
     }
 
+    // ---- §175 : réassignation par un responsable de groupe ----
+
+    /** chef est responsable de COMPTA (membres : bob, lea, vue) ; la tâche « task-1 » est candidate pour {@code taskGroups}. */
+    private DossierWorkflowLink responsibleFixture(List<String> taskGroups) {
+        DossierWorkflowLink link = activeLink("proc-1");
+        when(linkRepository.findById(link.id())).thenReturn(Optional.of(link));
+        Dossier dossier = dossier(link.dossierId());
+        when(dossierRepository.findById(link.dossierId())).thenReturn(Optional.of(dossier));
+        when(userGroups.list()).thenReturn(List.of(
+                new UserGroup(TENANT, "COMPTA", "Compta", null, Set.of("bob", "vue"), Set.of("chef")),
+                new UserGroup(TENANT, "RH", "RH", null, Set.of("rita"), Set.of("autre-chef"))));
+        when(userGroups.membersOf("COMPTA")).thenReturn(Set.of("bob", "vue"));
+        when(userGroups.membersOf("RH")).thenReturn(Set.of("rita"));
+        when(visualizationPort.activeTask("proc-1", "task-1", TENANT))
+                .thenReturn(new WorkflowTaskView("task-1", "Traiter", "lea", "traiter", NOW, null, taskGroups));
+        List<KnownUser> directory = java.util.stream.Stream.of("bob", "rita", "vue", "zoe")
+                .map(id -> new KnownUser(TENANT, id, id + "@example.org", id + "@example.org",
+                        Set.of(id.equals("vue") ? "DOSSIER_VIEWER" : "DOSSIER_MANAGER"), Set.of(), NOW))
+                .toList();
+        directory.forEach(known -> when(knownUserRepository.findById(TENANT, known.userId())).thenReturn(Optional.of(known)));
+        when(knownUserRepository.findAll(TENANT)).thenReturn(directory);
+        // « vue » est membre du groupe mais ne peut pas modifier le dossier
+        when(dossierAccessPolicy.canEdit(org.mockito.ArgumentMatchers.eq(dossier),
+                org.mockito.ArgumentMatchers.argThat(ctx -> ctx instanceof AccessContext.User u && !u.userId().equals("vue"))))
+                .thenReturn(true);
+        return link;
+    }
+
+    @Test
+    void reassign_letsTheGroupResponsibleGiveTheTaskToAMemberAndKeepsATrace() {
+        DossierWorkflowLink link = responsibleFixture(List.of("COMPTA"));
+
+        useCase.reassign(link.id(), "task-1", "bob", user("chef", "DOSSIER_MANAGER"));
+
+        verify(visualizationPort).reassignTask("proc-1", "task-1", "bob", TENANT);
+        ArgumentCaptor<DossierElement> note = ArgumentCaptor.forClass(DossierElement.class);
+        verify(elementRepository).save(note.capture());
+        // le nom affiché vaut l'adresse e-mail : la note garde l'identifiant
+        assertThat(note.getValue().label()).isEqualTo("Tâche « Traiter » confiée à bob");
+        assertThat(note.getValue().metadata()).containsEntry("event", "TASK_PERSON_REASSIGNED")
+                .containsEntry("fromAssignee", "lea").containsEntry("toAssignee", "bob");
+        assertThat(note.getValue().addedBy()).isEqualTo("chef");
+    }
+
+    @Test
+    void reassign_byResponsibleRefusesPeopleOutsideTheGroupOrWithoutEditRight() {
+        DossierWorkflowLink link = responsibleFixture(List.of("COMPTA"));
+
+        for (String target : List.of("rita", "zoe", "vue")) {
+            assertThatThrownBy(() -> useCase.reassign(link.id(), "task-1", target, user("chef", "DOSSIER_MANAGER")))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        verify(visualizationPort, never()).reassignTask(anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void reassign_byResponsibleRefusesTasksOfAnotherGroupOrWithoutGroup() {
+        for (List<String> groups : List.of(List.of("RH"), List.<String>of())) {
+            DossierWorkflowLink link = responsibleFixture(groups);
+
+            assertThatThrownBy(() -> useCase.reassign(link.id(), "task-1", "bob", user("chef", "DOSSIER_MANAGER")))
+                    .isInstanceOf(AccessDeniedException.class);
+        }
+        verify(visualizationPort, never()).reassignTask(anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void reassign_byResponsibleRequiresEditRightOnTheDossier() {
+        DossierWorkflowLink link = responsibleFixture(List.of("COMPTA"));
+        org.mockito.Mockito.doThrow(new AccessDeniedException("no")).when(dossierAccessPolicy)
+                .assertCanEdit(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+
+        assertThatThrownBy(() -> useCase.reassign(link.id(), "task-1", "bob", user("chef", "DOSSIER_MANAGER")))
+                .isInstanceOf(AccessDeniedException.class);
+        verify(visualizationPort, never()).activeTask(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void reassign_byAdminWritesNoTrace() {
+        DossierWorkflowLink link = responsibleFixture(List.of("COMPTA"));
+
+        useCase.reassign(link.id(), "task-1", "bob", user("admin", "TENANT_ADMIN"));
+
+        verify(elementRepository, never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void listAssignableUsers_givesTheResponsibleOnlyEditingMembersWithoutEmail() {
+        DossierWorkflowLink link = responsibleFixture(List.of("COMPTA"));
+
+        List<KnownUser> result = useCase.listAssignableUsers(link.id(), "task-1", user("chef", "DOSSIER_MANAGER"));
+
+        assertThat(result).extracting(KnownUser::userId).containsExactly("bob");
+        assertThat(result.getFirst().email()).isNull();
+        assertThat(result.getFirst().displayName()).isEqualTo("bob");
+        assertThatThrownBy(() -> useCase.listAssignableUsers(link.id(), null, user("chef", "DOSSIER_MANAGER")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void getTasks_marksWhatTheReaderMayReassign() {
+        DossierWorkflowLink link = responsibleFixture(List.of("COMPTA"));
+        PageQuery query = PageQuery.of(0, 20);
+        when(visualizationPort.listActiveTasks("proc-1", TENANT, query)).thenReturn(PageResult.of(List.of(
+                new WorkflowTaskView("a", "A", null, "a", NOW, null, List.of("COMPTA")),
+                new WorkflowTaskView("b", "B", null, "b", NOW, null, List.of("RH"))), 0, 20, 2));
+        when(participantPort.findParticipantUserIds(link)).thenReturn(List.of("chef", "bob"));
+
+        assertThat(useCase.getTasks(link.id(), user("chef"), query).content())
+                .extracting(WorkflowTaskView::reassignable).containsExactly(true, false);
+        assertThat(useCase.getTasks(link.id(), user("bob"), query).content())
+                .extracting(WorkflowTaskView::reassignable).containsExactly(false, false);
+        assertThat(useCase.getTasks(link.id(), user("admin", "WORKFLOW_ADMIN"), query).content())
+                .extracting(WorkflowTaskView::reassignable).containsExactly(true, true);
+    }
+
     @Test
     void listAssignableUsers_returnsKnownUsersWhoCanEditTheDossier() {
         DossierWorkflowLink link = activeLink("proc-1");
@@ -412,7 +539,7 @@ class WorkflowLinkVisualizationUseCaseImplTest {
         when(dossierAccessPolicy.canEdit(dossier, AccessContext.user("editor-sub", Set.of("DOSSIER_MANAGER"))))
                 .thenReturn(true);
 
-        List<KnownUser> result = useCase.listAssignableUsers(link.id(), user("admin", "WORKFLOW_ADMIN"));
+        List<KnownUser> result = useCase.listAssignableUsers(link.id(), null, user("admin", "WORKFLOW_ADMIN"));
 
         assertThat(result).containsExactly(editor);
     }
@@ -422,7 +549,7 @@ class WorkflowLinkVisualizationUseCaseImplTest {
         DossierWorkflowLink link = activeLink("proc-1");
         when(linkRepository.findById(link.id())).thenReturn(Optional.of(link));
 
-        assertThatThrownBy(() -> useCase.listAssignableUsers(link.id(), user("manager-sub", "DOSSIER_MANAGER")))
+        assertThatThrownBy(() -> useCase.listAssignableUsers(link.id(), null, user("manager-sub", "DOSSIER_MANAGER")))
                 .isInstanceOf(AccessDeniedException.class);
         verify(knownUserRepository, never()).findAll(TENANT);
     }

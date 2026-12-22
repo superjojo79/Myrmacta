@@ -1,0 +1,24 @@
+databaseChangeLog:
+  - changeSet:
+      id: 065-user-group-responsible
+      author: myrmacta
+      comment: >-
+        Registre §175 — responsables d'un groupe d'utilisateurs : ils peuvent confier une tâche du groupe à l'un de ses membres.
+        Sujets OIDC de l'annuaire (known_user).
+      changes:
+        - createTable:
+            tableName: user_group_responsible
+            columns:
+              - column:
+                  name: group_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_user_group_responsible_group
+                    references: user_group(id)
+                    deleteCascade: true
+              - column: {name: user_id, type: varchar(128), constraints: {nullable: false}}
+        - addPrimaryKey:
+            tableName: user_group_responsible
+            columnNames: group_id, user_id
+            constraintName: pk_user_group_responsible

@@ -49,7 +49,8 @@ public final class UserGroupsUseCaseImpl implements UserGroupsUseCase {
     @Override
     public UserGroup update(String code, String label, String idpGroup) {
         UserGroup current = get(code);
-        UserGroup updated = new UserGroup(tenantId, current.code(), label, idpGroup, current.memberIds());
+        UserGroup updated = new UserGroup(tenantId, current.code(), label, idpGroup, current.memberIds(),
+                current.responsibleIds());
         groups.save(updated);
         return updated;
     }
@@ -86,6 +87,35 @@ public final class UserGroupsUseCaseImpl implements UserGroupsUseCase {
         Set<String> members = new HashSet<>(current.memberIds());
         members.remove(userId);
         UserGroup updated = current.withMembers(members);
+        groups.save(updated);
+        return updated;
+    }
+
+    @Override
+    public UserGroup addResponsible(String code, String userId) {
+        UserGroup current = get(code);
+        if (userId == null || users.findById(tenantId, userId).isEmpty()) {
+            throw new UnknownUserException(String.valueOf(userId));
+        }
+        if (current.responsibleIds().contains(userId)) {
+            return current;
+        }
+        Set<String> responsibles = new HashSet<>(current.responsibleIds());
+        responsibles.add(userId);
+        UserGroup updated = current.withResponsibles(responsibles);
+        groups.save(updated);
+        return updated;
+    }
+
+    @Override
+    public UserGroup removeResponsible(String code, String userId) {
+        UserGroup current = get(code);
+        if (!current.responsibleIds().contains(userId)) {
+            return current;
+        }
+        Set<String> responsibles = new HashSet<>(current.responsibleIds());
+        responsibles.remove(userId);
+        UserGroup updated = current.withResponsibles(responsibles);
         groups.save(updated);
         return updated;
     }

@@ -6,6 +6,8 @@ import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.AccessDeniedException;
 import be.myrmacta.domain.dossier.model.Dossier;
 import be.myrmacta.domain.dossier.model.DossierNotFoundException;
+import be.myrmacta.domain.dossier.model.DossierElement;
+import be.myrmacta.domain.dossier.model.ElementType;
 import be.myrmacta.domain.dossier.model.DossierType;
 import be.myrmacta.domain.dossier.model.DossierWorkflowLink;
 import be.myrmacta.domain.dossier.model.DossierWorkflowLinkNotFoundException;
@@ -21,6 +23,8 @@ import be.myrmacta.domain.notification.port.in.SendNotificationUseCase;
 import be.myrmacta.domain.shared.PageQuery;
 import be.myrmacta.domain.shared.PageResult;
 import be.myrmacta.domain.user.model.KnownUser;
+import be.myrmacta.domain.user.model.UserGroup;
+import be.myrmacta.domain.user.port.in.UserGroupsUseCase;
 import be.myrmacta.domain.user.port.out.KnownUserRepository;
 import be.myrmacta.domain.workflow.model.ActivityHistoryEntry;
 import be.myrmacta.domain.workflow.model.WorkflowDiagramView;
@@ -36,10 +40,15 @@ import be.myrmacta.domain.workflow.port.in.ListAssignableUsersUseCase;
 import be.myrmacta.domain.workflow.port.in.ReassignWorkflowTaskUseCase;
 import be.myrmacta.domain.workflow.port.out.WorkflowParticipantPort;
 import be.myrmacta.domain.workflow.port.out.WorkflowVisualizationPort;
+import java.time.Clock;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 public final class WorkflowLinkVisualizationUseCaseImpl implements
         GetWorkflowDiagramUseCase,
@@ -61,6 +70,8 @@ public final class WorkflowLinkVisualizationUseCaseImpl implements
     private final DossierAccessPolicy dossierAccessPolicy;
     private final SendNotificationUseCase sendNotificationUseCase;
     private final KnownUserRepository knownUserRepository;
+    private final UserGroupsUseCase userGroups;
+    private final Clock clock;
 
     public WorkflowLinkVisualizationUseCaseImpl(
             String tenantId,
@@ -73,7 +84,9 @@ public final class WorkflowLinkVisualizationUseCaseImpl implements
             WorkflowParticipantPort participantPort,
             DossierAccessPolicy dossierAccessPolicy,
             SendNotificationUseCase sendNotificationUseCase,
-            KnownUserRepository knownUserRepository) {
+            KnownUserRepository knownUserRepository,
+            UserGroupsUseCase userGroups,
+            Clock clock) {
         this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
         this.linkRepository = Objects.requireNonNull(linkRepository, "linkRepository");
         this.dossierRepository = Objects.requireNonNull(dossierRepository, "dossierRepository");
@@ -86,6 +99,8 @@ public final class WorkflowLinkVisualizationUseCaseImpl implements
         this.dossierAccessPolicy = Objects.requireNonNull(dossierAccessPolicy, "dossierAccessPolicy");
         this.sendNotificationUseCase = Objects.requireNonNull(sendNotificationUseCase, "sendNotificationUseCase");
         this.knownUserRepository = Objects.requireNonNull(knownUserRepository, "knownUserRepository");
+        this.userGroups = Objects.requireNonNull(userGroups, "userGroups");
+        this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     @Override
@@ -111,7 +126,20 @@ public final class WorkflowLinkVisualizationUseCaseImpl implements
                 && !canEditLinkedDossier(link, actor)) {
             throw new AccessDeniedException("User is not a workflow participant nor a dossier editor");
         }
-        return visualizationPort.listActiveTasks(requireProcessInstance(link), tenantId, query);
+        PageResult<WorkflowTaskView> page = visualizationPort.listActiveTasks(requireProcessInstance(link), tenantId, query);
+        return markReassignable(page, link, actor);
+    }
+
+    private PageResult<WorkflowTaskView> markReassignable(PageResult<WorkflowTaskView> page, DossierWorkflowLink link,
+            AccessContext.User actor) {
+        boolean admin = isAdmin(actor);
+        Set<String> mine = admin ? Set.of() : responsibleGroups(actor.userId());
+        if (!admin && (mine.isEmpty() || !canEditLinkedDossier(link, actor))) {
+            return page;
+        }
+        return new PageResult<>(page.content().stream()
+                .map(task -> task.withReassignable(admin || task.candidateGroups().stream().anyMatch(mine::contains)))
+                .toList(), page.page(), page.size(), page.totalElements(), page.totalPages());
     }
 
     @Override
@@ -136,9 +164,8 @@ public final class WorkflowLinkVisualizationUseCaseImpl implements
 
     @Override
     public void reassign(UUID linkId, String taskId, String assigneeId, AccessContext.User actor) {
-        if (!isAdmin(actor)) {
-            throw new AccessDeniedException("Workflow task reassignment requires TENANT_ADMIN or WORKFLOW_ADMIN");
-        }
+        boolean admin = isAdmin(actor);
+        Set<String> mine = admin ? Set.of() : requireResponsible(actor);
         if (taskId == null || taskId.isBlank()) {
             throw new IllegalArgumentException("taskId is required");
         }
@@ -146,15 +173,20 @@ public final class WorkflowLinkVisualizationUseCaseImpl implements
             throw new IllegalArgumentException("assigneeId is required");
         }
         DossierWorkflowLink link = loadTenantLink(linkId);
+        Delegation delegation = admin ? null : delegation(link, taskId, mine, actor);
         String processInstanceId = requireProcessInstance(link);
-        // Guard against typos: assigneeId must be a recognized participant or configured observer,
-        // or a user of the local directory (D-ASSIGN-DIR) who can edit the dossier — assigning a
-        // task to someone who could not complete it would only strand it.
-        if (!participantPort.findParticipantUserIds(link).contains(assigneeId)
-                && !isAssignableKnownUser(link, assigneeId)) {
-            throw new IllegalArgumentException(
-                    "assigneeId is neither a participant of this workflow nor a known user who can edit the dossier: "
-                            + assigneeId);
+        if (admin) {
+            // Guard against typos: assigneeId must be a recognized participant or configured observer,
+            // or a user of the local directory (D-ASSIGN-DIR) who can edit the dossier — assigning a
+            // task to someone who could not complete it would only strand it.
+            if (!participantPort.findParticipantUserIds(link).contains(assigneeId)
+                    && !isAssignableKnownUser(link, assigneeId)) {
+                throw new IllegalArgumentException(
+                        "assigneeId is neither a participant of this workflow nor a known user who can edit the dossier: "
+                                + assigneeId);
+            }
+        } else if (!delegation.members().contains(assigneeId) || !isAssignableKnownUser(link, assigneeId)) {
+            throw new IllegalArgumentException("assigneeId is not a member of your group who can edit the dossier");
         }
         visualizationPort.reassignTask(processInstanceId, taskId, assigneeId, tenantId);
         // M5 (TODO §66), transactional semantics fixed per F4 (Phase 10 adversarial review): not
@@ -188,6 +220,60 @@ public final class WorkflowLinkVisualizationUseCaseImpl implements
                                 "dossierId", link.dossierId().toString(),
                                 "taskId", taskId)),
                 tenantId);
+        if (delegation != null) {
+            traceDelegation(link, delegation.task(), assigneeId, actor);
+        }
+    }
+
+    /** §175 — un non-administrateur confie la tâche : la trace reste dans le dossier. */
+    private void traceDelegation(DossierWorkflowLink link, WorkflowTaskView task, String assigneeId, AccessContext.User actor) {
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("event", "TASK_PERSON_REASSIGNED");
+        metadata.put("taskId", task.taskId());
+        metadata.put("taskName", task.name());
+        if (task.assignee() != null) {
+            metadata.put("fromAssignee", task.assignee());
+        }
+        metadata.put("toAssignee", assigneeId);
+        String name = knownUserRepository.findById(tenantId, assigneeId).map(user -> safeName(user)).orElse(assigneeId);
+        elementRepository.save(new DossierElement(UUID.randomUUID(), link.dossierId(), tenantId, ElementType.NOTE,
+                "Tâche « " + task.name() + " » confiée à " + name, null, metadata, actor.userId(), clock.instant(), null));
+    }
+
+    /** Faute de nom connu, le nom affiché vaut l'adresse e-mail : on rend alors l'identifiant. */
+    private static String safeName(KnownUser user) {
+        return user.displayName() == null || user.displayName().contains("@") ? user.userId() : user.displayName();
+    }
+
+    /** La tâche et les personnes à qui un responsable peut la confier. */
+    private record Delegation(WorkflowTaskView task, Set<String> members) {}
+
+    /** Refus avant toute lecture de la tâche pour qui n'est responsable d'aucun groupe. */
+    private Set<String> requireResponsible(AccessContext.User actor) {
+        Set<String> mine = responsibleGroups(actor.userId());
+        if (mine.isEmpty()) {
+            throw new AccessDeniedException("Workflow task reassignment requires an administrator or a group responsible");
+        }
+        return mine;
+    }
+
+    private Delegation delegation(DossierWorkflowLink link, String taskId, Set<String> mine, AccessContext.User actor) {
+        dossierAccessPolicy.assertCanEdit(loadLinkedDossier(link), actor);
+        WorkflowTaskView task = visualizationPort.activeTask(requireProcessInstance(link), taskId, tenantId);
+        List<String> groups = task.candidateGroups().stream().filter(mine::contains).toList();
+        if (groups.isEmpty()) {
+            throw new AccessDeniedException("This task does not belong to a group you are responsible for");
+        }
+        Set<String> members = new HashSet<>();
+        groups.forEach(group -> members.addAll(userGroups.membersOf(group)));
+        return new Delegation(task, members);
+    }
+
+    private Set<String> responsibleGroups(String userId) {
+        return userGroups.list().stream()
+                .filter(group -> group.responsibleIds().contains(userId))
+                .map(UserGroup::code)
+                .collect(Collectors.toSet());
     }
 
     @Override
@@ -203,13 +289,24 @@ public final class WorkflowLinkVisualizationUseCaseImpl implements
     }
 
     @Override
-    public List<KnownUser> listAssignableUsers(UUID linkId, AccessContext.User actor) {
-        if (!isAdmin(actor)) {
-            throw new AccessDeniedException("Listing assignable users requires TENANT_ADMIN or WORKFLOW_ADMIN");
+    public List<KnownUser> listAssignableUsers(UUID linkId, String taskId, AccessContext.User actor) {
+        if (isAdmin(actor)) {
+            Dossier dossier = loadLinkedDossier(loadTenantLink(linkId));
+            return knownUserRepository.findAll(tenantId).stream()
+                    .filter(user -> canEdit(dossier, user))
+                    .toList();
         }
-        Dossier dossier = loadLinkedDossier(loadTenantLink(linkId));
+        Set<String> mine = requireResponsible(actor);
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("taskId is required");
+        }
+        DossierWorkflowLink link = loadTenantLink(linkId);
+        Set<String> members = delegation(link, taskId, mine, actor).members();
+        Dossier dossier = loadLinkedDossier(link);
         return knownUserRepository.findAll(tenantId).stream()
-                .filter(user -> canEdit(dossier, user))
+                .filter(user -> members.contains(user.userId()) && canEdit(dossier, user))
+                .map(user -> new KnownUser(user.tenantId(), user.userId(), safeName(user), null, user.roles(), user.idpGroups(),
+                        user.lastLoginAt()))
                 .toList();
     }
 

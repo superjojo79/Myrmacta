@@ -40,7 +40,8 @@ workflow** (table `workflow_link_group`, une ligne par lien), pas par une variab
 **D-GROUP-REASSIGN** (conception du lot 2c, 2026-10-31) — réaffecter une tâche active à un autre groupe :
 
 - **Qui :** tout éditeur du dossier (ACL EDIT, ou `TENANT_ADMIN` / `WORKFLOW_ADMIN`), comme « M'assigner » (§92). La
-  réassignation à une personne reste réservée aux administrateurs.
+  réassignation à une personne est réservée aux administrateurs et au responsable du groupe de la tâche
+  ([§177](177-responsable-de-groupe-reassignation-a-une-personne.md)).
 - **Requête :** `POST /api/workflow-links/{linkId}/tasks/{taskId}/reassign-group` `{groupCode}`. Un groupe inconnu donne 400.
 - **Effet :**
   - la tâche perd son assigné et ses groupes candidats, puis devient candidate pour ce seul groupe ;

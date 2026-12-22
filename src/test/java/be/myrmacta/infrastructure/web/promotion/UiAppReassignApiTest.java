@@ -125,6 +125,57 @@ class UiAppReassignApiTest {
         assertThat(send(api + "/" + task + "/reassign-group", user(alice), "{\"groupCode\":\"" + next + "\"}")).isEqualTo(204);
     }
 
+    @Test
+    void aGroupResponsibleDesignatedByTheAdminReassignsToAMemberOnly() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+        String group = "COMPTA_" + suffix;
+        String declared = "FACTURE_" + suffix;
+        String alice = "alice-" + suffix;
+        String bob = "bob-" + suffix;
+        String chef = "chef-" + suffix;
+        String outsider = "zoe-" + suffix;
+        for (String person : List.of(alice, bob, chef, outsider)) {
+            known(person, Set.of());
+        }
+        userGroups.create(group, "Compta", null);
+        userGroups.addMember(group, alice);
+        userGroups.addMember(group, bob);
+        configure(declared, "traiterC" + suffix, group, List.of(alice, bob, chef, outsider));
+        String dossierId = startWorkflow(declared, "traiterC" + suffix, alice);
+        repository.replace(TENANT, "chef", Map.of("app.yaml", "ui-format: 0.1.0\nid: chef\ndossier-types: [" + declared
+                + "]\nroles: {agent: {maps-to: [" + group + "]}}\n"), "sha-chef-" + suffix, "u1", Instant.parse("2026-12-15T10:00:00Z"));
+        accessUseCase.setGroups("chef", Set.of(group));
+        String task = JSON.readTree(get("/app/chef/api/tasks", user(alice)).getContentAsString()).get("content").get(0).get("id").asString();
+        String responsibles = "/api/user-groups/" + group + "/responsibles/";
+        String link = JSON.readTree(get("/api/dossiers/" + dossierId + "/workflows", admin()).getContentAsString()).get("content").get(0).get("id").asString();
+        String api = "/api/workflow-links/" + link;
+
+        // avant la désignation : rien
+        assertThat(get(api + "/assignable-users?taskId=" + task, user(chef)).getStatus()).isEqualTo(403);
+        // seul l'administrateur désigne
+        mockMvc.perform(put(responsibles + chef).with(user(chef)).with(csrf())).andExpect(status().isForbidden());
+        mockMvc.perform(put(responsibles + "inconnu").with(admin()).with(csrf())).andExpect(status().isBadRequest());
+        mockMvc.perform(put(responsibles + chef).with(admin()).with(csrf())).andExpect(status().isOk());
+        assertThat(get("/api/user-groups/" + group, admin()).getContentAsString()).contains("\"responsibles\":[{\"userId\":\"" + chef);
+
+        assertThat(get(api + "/tasks", user(chef)).getContentAsString()).contains("\"reassignable\":true");
+        String users = get(api + "/assignable-users?taskId=" + task, user(chef)).getContentAsString();
+        assertThat(users).contains(alice, bob).doesNotContain(outsider, "@");
+        assertThat(send(api + "/tasks/" + task + "/reassign", user(chef), "{\"assigneeId\":\"" + outsider + "\"}")).isEqualTo(400);
+        assertThat(send(api + "/tasks/" + task + "/reassign", user(chef), "{\"assigneeId\":\"" + bob + "\"}")).isEqualTo(204);
+        assertThat(get(api + "/tasks", admin()).getContentAsString()).contains(bob);
+        assertThat(jdbc.queryForObject("select count(*) from dossier_element where added_by = ?", Integer.class, chef)).isEqualTo(1);
+
+        // le portail suit les mêmes droits pour une tâche qu'il montre
+        mockMvc.perform(put("/api/user-groups/" + group + "/members/" + chef).with(admin()).with(csrf())).andExpect(status().isOk());
+        assertThat(send("/app/chef/api/tasks/" + task + "/reassign", user(chef), "{\"assigneeId\":\"" + alice + "\"}")).isEqualTo(204);
+
+        // retiré : le droit disparaît
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(responsibles + chef)
+                .with(admin()).with(csrf())).andExpect(status().isOk());
+        assertThat(send(api + "/tasks/" + task + "/reassign", user(chef), "{\"assigneeId\":\"" + bob + "\"}")).isEqualTo(403);
+    }
+
     private int send(String path, RequestPostProcessor who, String body) throws Exception {
         return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path).with(who).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse().getStatus();

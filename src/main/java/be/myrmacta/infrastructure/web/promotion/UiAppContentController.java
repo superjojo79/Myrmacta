@@ -49,7 +49,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * Pièces et historique d'un dossier pour une interface applicative (§173). Aucun contrôle nouveau : le périmètre de
+ * Pièces et historique d'un dossier pour une interface applicative (§174). Aucun contrôle nouveau : le périmètre de
  * {@link UiAppApiController} (accès à l'interface, types déclarés), puis les cas d'usage existants. Le dépôt et la lecture d'un
  * fichier sont ceux de {@code /api} (types autorisés, contenu vérifié, antivirus, droits du type, statut du dossier).
  */

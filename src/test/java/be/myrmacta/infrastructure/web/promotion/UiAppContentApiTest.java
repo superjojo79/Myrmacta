@@ -38,7 +38,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-/** Pièces et historique d'un dossier par une interface applicative (§173) : chaîne HTTP réelle, droits de {@code /api}. */
+/** Pièces et historique d'un dossier par une interface applicative (§174) : chaîne HTTP réelle, droits de {@code /api}. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(OidcClientTestConfiguration.class)

@@ -190,7 +190,8 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 170 | [Accès aux interfaces applicatives par groupes](170-acces-aux-interfaces-applicatives-par-groupes.md) | ouvert | — |
 | 171 | [API de lecture d'une interface applicative](171-api-de-lecture-d-une-interface-applicative.md) | ouvert | — |
 | 172 | [Écritures d'une interface applicative](172-ecritures-d-une-interface-applicative.md) | ouvert | — |
-| 173 | [Pièces et historique d'un dossier dans une interface applicative](173-pieces-et-historique-d-une-interface-applicative.md) | ouvert | — |
+| 173 | [Mise en page BPMN calculée à l'affichage](173-mise-en-page-bpmn-calculee-a-l-affichage.md) | clos | — |
+| 174 | [Pièces et historique d'un dossier dans une interface applicative](174-pieces-et-historique-d-une-interface-applicative.md) | ouvert | — |
 
 ## Sections de l'ancien registre
 

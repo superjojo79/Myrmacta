@@ -80,6 +80,8 @@ describe('BpmnEditorView', () => {
     await flushPromises()
 
     expect(workflowsApi.getBpmnDraft).toHaveBeenCalledWith('wf')
+    // La mise en page précède l'import (registre §173) : attendre l'appel plutôt qu'un seul tour de boucle.
+    await vi.waitFor(() => expect(importXML).toHaveBeenCalled())
     expect(importXML).toHaveBeenCalledWith('<definitions><process id="wf"/></definitions>')
   })
 

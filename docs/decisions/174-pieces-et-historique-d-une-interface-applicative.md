@@ -1,4 +1,4 @@
-# §173 — Pièces et historique d'un dossier dans une interface applicative
+# §174 — Pièces et historique d'un dossier dans une interface applicative
 
 > **Statut :** ouvert · point de premier niveau · [registre](README.md)
 

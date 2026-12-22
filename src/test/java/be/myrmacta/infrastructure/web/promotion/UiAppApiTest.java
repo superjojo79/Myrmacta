@@ -220,6 +220,9 @@ class UiAppApiTest {
         String other = createDossier(undeclared, "Bob");
         JsonNode ok = JSON.readTree(call("/app/demo/api/dossiers/" + mine, member("u-api-7")).getContentAsString());
         assertThat(ok.get("fields").get("nom").asString()).isEqualTo("Ada");
+        // aucun parcours démarré : pas de statut métier (et la clé est bien présente, à null)
+        assertThat(ok.has("workflowStatus")).isTrue();
+        assertThat(ok.get("workflowStatus").isNull()).isTrue();
         assertEmpty404(call("/app/demo/api/dossiers/" + other, member("u-api-7")), "type non déclaré");
         assertEmpty404(call("/app/demo/api/dossiers/" + UUID.randomUUID(), member("u-api-7")), "inconnu");
         assertEmpty404(call("/app/demo/api/dossiers/pas-un-uuid", member("u-api-7")), "mal formé");

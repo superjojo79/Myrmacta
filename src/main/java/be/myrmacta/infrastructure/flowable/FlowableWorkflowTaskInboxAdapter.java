@@ -58,7 +58,8 @@ class FlowableWorkflowTaskInboxAdapter implements WorkflowTaskInboxPort {
                         task.getAssignee(),
                         toInstant(task.getCreateTime()),
                         task.getProcessInstanceId(),
-                        task.getFormKey()))
+                        task.getFormKey(),
+                        task.getTaskDefinitionKey()))
                 .toList();
         return PageResult.of(content, query.page(), query.size(), total);
     }

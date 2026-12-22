@@ -66,3 +66,8 @@ absent ; sans objet tant que la coquille révèle l'existence, à égaliser avec
 régulier (lien non suivi), au plus `app.ui.renderer.max-bytes` (4 Mio par défaut, 16 Mio au plus), conforme à
 `app.ui.renderer.sha256-js` / `sha256-css` s'ils sont donnés ; sinon l'instance ne démarre pas. Aucune autre adresse de `/app-assets/`
 n'est servie. Le contrat entre le renderer et l'API du portail reste à fixer (lot suivant).
+
+**Contrat de lecture complété (2026-12-22).** Pour qu'un renderer afficher ce que le moteur sait, l'API de lecture du portail ajoute, sans rien
+retirer : `workflowStatus` sur `GET /app/<id>/api/dossiers/{id}` (statut du parcours en cours, à défaut du dernier ; `null` si aucun parcours
+n'a démarré ; absent des listes) ; sur chaque tâche de `GET /app/<id>/api/tasks`, `key` (identifiant de l'élément BPMN), `workflowStatus` et
+`dossierFields` (champs déclarés du dossier, sensibles masqués par le cas d'usage comme dans le détail).

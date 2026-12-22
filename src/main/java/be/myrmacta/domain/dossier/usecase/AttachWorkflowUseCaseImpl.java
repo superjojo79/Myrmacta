@@ -18,6 +18,7 @@ import be.myrmacta.domain.workflow.port.out.WorkflowTypeConfigRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 public final class AttachWorkflowUseCaseImpl implements AttachWorkflowUseCase, GetDossierWorkflowHistoryUseCase {
@@ -102,5 +103,13 @@ public final class AttachWorkflowUseCaseImpl implements AttachWorkflowUseCase, G
     @Override
     public PageResult<DossierWorkflowLink> getHistory(UUID dossierId, PageQuery query) {
         return linkRepository.pageByDossierId(dossierId, query);
+    }
+
+    @Override
+    public Optional<DossierWorkflowLink> latest(UUID dossierId) {
+        return linkRepository.findActiveByDossierId(dossierId).or(() -> {
+            var all = linkRepository.findByDossierIdOrderBySequence(dossierId);
+            return all.isEmpty() ? Optional.empty() : Optional.of(all.get(all.size() - 1));
+        });
     }
 }

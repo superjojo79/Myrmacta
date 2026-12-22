@@ -148,7 +148,9 @@ public final class ListMyTasksUseCaseImpl implements ListMyTasksUseCase {
                     loaded.reference(),
                     link.get().id(),
                     SlaReportAssembler.remainingHoursFor(slaRow, slaHours, clock.instant()),
-                    task.formKey()));
+                    task.formKey(),
+                    task.taskDefinitionKey(),
+                    link.get().status()));
         }
         return PageResult.of(List.copyOf(result), page.page(), page.size(), page.totalElements());
     }

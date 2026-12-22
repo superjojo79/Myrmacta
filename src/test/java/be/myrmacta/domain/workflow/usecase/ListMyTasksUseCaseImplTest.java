@@ -63,7 +63,7 @@ class ListMyTasksUseCaseImplTest {
         when(inboxPort.findActiveAssignedTo(eq(SUB), eq(query))).thenReturn(PageResult.of(
                 List.of(
                         new WorkflowTaskInboxPort.ActiveTaskSnapshot(
-                                "task-ok", "Instruction", SUB, created, "pi-1"),
+                                "task-ok", "Instruction", SUB, created, "pi-1", null, "traiter"),
                         new WorkflowTaskInboxPort.ActiveTaskSnapshot(
                                 "task-skip", "Orphan", SUB, created, "pi-2")),
                 0, 20, 2));
@@ -93,7 +93,10 @@ class ListMyTasksUseCaseImplTest {
                 dossierId,
                 "DOS-1",
                 linkId,
-                null));
+                null,
+                null,
+                "traiter",
+                "ACTIVE"));
     }
 
     @Test

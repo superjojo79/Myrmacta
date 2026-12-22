@@ -478,6 +478,7 @@ class UiAppApiController {
     ResponseEntity<?> task(@PathVariable("id") String id, @PathVariable("taskId") String taskId, Authentication authentication) {
         return answer(id, authentication, "task", null, scope -> {
             Dossier dossier = declaredDossierOf(scope, taskId);
+            SecurityAuditLog.uiAppApi(scope.viewer().userId(), id, "task-target", "attempt", dossier.id());
             accessGuard.requireEditable(dossier.id(), scope.actor());
             String assignee = engine.findAssigneeByTaskId(taskId).orElse(null);
             TaskAssignmentGuard.assertActorMayAct(assignee, scope.actor());

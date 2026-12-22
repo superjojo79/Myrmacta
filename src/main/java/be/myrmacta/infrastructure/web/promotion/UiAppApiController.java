@@ -359,16 +359,22 @@ class UiAppApiController {
             }
             var result = tasks.listMine(scope.actor(), PageQueryParser.parse(page, pageSize, null, ListSorts.MY_WORKFLOW_TASKS));
             List<TaskItem> items = new ArrayList<>();
+            Map<String, DossierType> typesByCode = new java.util.HashMap<>();
             for (MyWorkflowTask task : result.content()) {
                 try {
                     Dossier dossier = dossiers.get(task.dossierId(), scope.actor());
                     if (!scope.manifest().dossierTypes().contains(dossier.dossierTypeCode())) {
                         continue;
                     }
-                    DossierType type = types.getByCode(tenantProperties.id(), dossier.dossierTypeCode(), scope.actor());
+                    DossierType type = typesByCode.get(dossier.dossierTypeCode());
+                    if (type == null) {
+                        type = types.getByCode(tenantProperties.id(), dossier.dossierTypeCode(), scope.actor());
+                        typesByCode.put(dossier.dossierTypeCode(), type);
+                    }
+                    // comme dans les listes : jamais un champ sensible, quel que soit le rôle
                     Map<String, Object> dossierFields = new LinkedHashMap<>();
                     for (FieldDefinition definition : type.fieldDefinitions()) {
-                        if (dossier.fields().containsKey(definition.name())) {
+                        if (!definition.isSensitive() && dossier.fields().containsKey(definition.name())) {
                             dossierFields.put(definition.name(), dossier.fields().get(definition.name()));
                         }
                     }

@@ -16,6 +16,8 @@ import org.springframework.context.annotation.Configuration;
 @EnableConfigurationProperties(UiRendererProperties.class)
 public class UiRendererConfig {
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(UiRendererConfig.class);
+
     /** Les deux fichiers servis, ou {@link #NONE}. */
     public record UiRendererAssets(byte[] js, byte[] css, String jsEtag, String cssEtag) {
         public static final UiRendererAssets NONE = new UiRendererAssets(null, null, null, null);
@@ -37,10 +39,20 @@ public class UiRendererConfig {
 
     private static byte[] read(Path path, int maxBytes, String expected, String name) {
         try {
-            if (!Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) || Files.size(path) > maxBytes) {
-                throw new IllegalStateException("app.ui.renderer.dir: " + name + " is not a regular file within app.ui.renderer.max-bytes");
+            if (!Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                throw new IllegalStateException("app.ui.renderer.dir: " + name + " is not a regular file");
             }
-            byte[] bytes = Files.readAllBytes(path);
+            byte[] bytes;
+            try (java.io.InputStream in = Files.newInputStream(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                // lecture bornée : un fichier qui grossit entre le contrôle et la lecture ne dépasse jamais la borne
+                bytes = in.readNBytes(maxBytes + 1);
+            }
+            if (bytes.length > maxBytes) {
+                throw new IllegalStateException("app.ui.renderer.dir: " + name + " exceeds app.ui.renderer.max-bytes");
+            }
+            if (expected.isEmpty()) {
+                LOG.warn("app.ui.renderer.dir: no SHA-256 configured for {}: its integrity is not checked", name);
+            }
             if (!expected.isEmpty() && !expected.equals(sha256(bytes))) {
                 throw new IllegalStateException("app.ui.renderer.dir: " + name + " does not match its configured SHA-256");
             }

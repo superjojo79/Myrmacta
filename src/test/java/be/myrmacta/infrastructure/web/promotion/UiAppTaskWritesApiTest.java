@@ -53,6 +53,8 @@ class UiAppTaskWritesApiTest {
     @Autowired private UiAppAccessUseCase accessUseCase;
     @Autowired private UserGroupsUseCase userGroups;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private org.flowable.engine.TaskService taskService;
+    @Autowired private org.flowable.engine.RuntimeService runtimeService;
 
     @AfterEach
     void clean() {
@@ -106,9 +108,19 @@ class UiAppTaskWritesApiTest {
         assertThat(postStatus("/app/tasks/api/tasks/" + otherTask + "/complete", user(alice), true)).isEqualTo(404);
         assertThat(postStatus("/app/tasks/api/tasks/inconnue/claim", user(alice), true)).isEqualTo(404);
         assertThat(get("/app/tasks/api/tasks", user(alice)).getContentAsString()).contains("\"claimed\":false");
+        // §178 : « mes dossiers » retient aussi celui dont une tâche m'est assignée, quel qu'en soit le créateur
+        jdbc.update("update dossier set created_by = 'un-autre' where dossier_type_code = ?", declared);
+        String mine = "/app/tasks/api/aggregates?type=" + declared + "&aggregate=count&mine=true";
+        assertThat(JSON.readTree(get(mine, user(alice)).getContentAsString()).get("total").asInt()).isZero();
 
         assertThat(postStatus("/app/tasks/api/tasks/" + declaredTask + "/claim", user(alice), true)).isEqualTo(204);
         assertThat(get("/app/tasks/api/tasks", user(alice)).getContentAsString()).contains("\"mine\":true");
+        assertThat(JSON.readTree(get(mine, user(alice)).getContentAsString()).get("total").asInt()).isEqualTo(1);
+        // une tâche suspendue n'est plus active : elle ne compte pas
+        String process = taskService.createTaskQuery().taskId(declaredTask).singleResult().getProcessInstanceId();
+        runtimeService.suspendProcessInstanceById(process);
+        assertThat(JSON.readTree(get(mine, user(alice)).getContentAsString()).get("total").asInt()).isZero();
+        runtimeService.activateProcessInstanceById(process);
 
         assertThat(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .post("/app/tasks/api/tasks/{id}/complete", declaredTask).with(user(alice)).with(csrf())

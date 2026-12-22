@@ -1,9 +1,16 @@
 package be.myrmacta.infrastructure.persistence.dossier;
 
+import be.myrmacta.domain.dossier.model.DossierScope;
 import be.myrmacta.domain.dossier.model.DossierStatus;
 import be.myrmacta.domain.dossier.port.out.DossierSearchPort;
+import be.myrmacta.infrastructure.persistence.workflow.DossierWorkflowLinkJpaEntity;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -39,8 +46,34 @@ final class DossierSpecifications {
                 predicates.add(fieldPredicate(root.get("fields"), cb, fp));
             }
 
+            if (!filter.scope().anyStatus().isEmpty()) {
+                predicates.add(anyStatus(tenantId, filter.scope().anyStatus(), root, query, cb));
+            }
+            DossierScope.Mine mine = filter.scope().mine();
+            if (mine != null) {
+                Predicate created = cb.equal(root.get("createdBy"), mine.userId());
+                predicates.add(mine.assignedDossierIds().isEmpty() ? created : cb.or(created, root.get("id").in(mine.assignedDossierIds())));
+            }
+
             return cb.and(predicates.toArray(Predicate[]::new));
         };
+    }
+
+    /** §178 — le statut du dossier est l'un de ceux-là, ou celui de son dernier processus. */
+    private static Predicate anyStatus(String tenantId, Set<String> wanted, Root<DossierJpaEntity> root, CriteriaQuery<?> query,
+            CriteriaBuilder cb) {
+        Subquery<Integer> latest = query.subquery(Integer.class);
+        Root<DossierWorkflowLinkJpaEntity> link = latest.from(DossierWorkflowLinkJpaEntity.class);
+        Subquery<Integer> last = latest.subquery(Integer.class);
+        Root<DossierWorkflowLinkJpaEntity> other = last.from(DossierWorkflowLinkJpaEntity.class);
+        last.select(cb.max(other.get("sequence"))).where(cb.equal(other.get("dossierId"), root.get("id")));
+        latest.select(cb.literal(1)).where(
+                cb.equal(link.get("tenantId"), tenantId),
+                cb.equal(link.get("dossierId"), root.get("id")),
+                cb.equal(link.get("sequence"), last),
+                link.get("status").in(wanted));
+        List<DossierStatus> own = Arrays.stream(DossierStatus.values()).filter(s -> wanted.contains(s.name())).toList();
+        return own.isEmpty() ? cb.exists(latest) : cb.or(root.get("status").in(own), cb.exists(latest));
     }
 
     /**
@@ -67,7 +100,8 @@ final class DossierSpecifications {
     /**
      * Égalité et appartenance par <b>containment</b> ({@code fields @> {...}}) : seul usage que l'index GIN
      * {@code jsonb_path_ops} sait servir. Intervalles et préfixes : extraction typée, bornée au cadrage (type de dossier).
-     * Toutes les valeurs sont des paramètres liés ; le nom du champ vient de la définition validée du type.
+     * Le nom du champ vient de la définition validée du type ; Hibernate écrit les littéraux
+     * (nom de champ, JSON du filtre) dans le SQL en les échappant.
      */
     private static Predicate fieldPredicate(
             jakarta.persistence.criteria.Expression<?> fields,

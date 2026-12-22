@@ -12,6 +12,8 @@ import org.hibernate.type.StandardBasicTypes;
  *   <li>{@code flow_jsonb_contains(fields, json)} : opérateur {@code @>} — le seul que l'index GIN {@code jsonb_path_ops} sert ;</li>
  *   <li>{@code flow_jsonb_text(fields, name)} : la chaîne JSON ou {@code null} (revue D2 : un tableau ou un entier stocké sous un champ date
  *       n'entre jamais dans une comparaison de texte) ;</li>
+ *   <li>{@code flow_jsonb_scalar(fields, name)} : le texte d'une chaîne, d'un nombre ou d'un booléen JSON, sinon {@code null}
+ *       (§178, clé d'un regroupement) ;</li>
  *   <li>{@code flow_jsonb_number(fields, name)} : le nombre ou {@code null} si la valeur n'est pas un nombre JSON — jamais de
  *       conversion qui échoue sur une ligne atypique.</li>
  * </ul>
@@ -28,6 +30,11 @@ public class DossierJsonFunctionContributor implements FunctionContributor {
                 .register();
         registry.patternDescriptorBuilder(
                         "flow_jsonb_text", "(case when jsonb_typeof(?1 -> ?2) = 'string' then (?1 ->> ?2) end)")
+                .setInvariantType(types.resolve(StandardBasicTypes.STRING))
+                .setExactArgumentCount(2)
+                .register();
+        registry.patternDescriptorBuilder(
+                        "flow_jsonb_scalar", "(case when jsonb_typeof(?1 -> ?2) in ('string', 'number', 'boolean') then (?1 ->> ?2) end)")
                 .setInvariantType(types.resolve(StandardBasicTypes.STRING))
                 .setExactArgumentCount(2)
                 .register();

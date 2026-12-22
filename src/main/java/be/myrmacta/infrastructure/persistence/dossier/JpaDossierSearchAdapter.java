@@ -1,5 +1,6 @@
 package be.myrmacta.infrastructure.persistence.dossier;
 
+import be.myrmacta.domain.dossier.model.DossierFigures;
 import be.myrmacta.domain.dossier.model.DossierListItem;
 import be.myrmacta.domain.dossier.model.DossierPage;
 import be.myrmacta.domain.dossier.model.DossierStatus;
@@ -8,10 +9,14 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Component;
@@ -83,6 +88,36 @@ public class JpaDossierSearchAdapter implements DossierSearchPort {
         cq.orderBy(cb.asc(root.get("createdAt")), cb.asc(root.get("id")));
         String first = entityManager.createQuery(cq).setMaxResults(1).getSingleResult();
         return new MatchSummary(total, first);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DossierFigures.Group> aggregate(String tenantId, Filter filter, String groupBy, String sumField, int limit) {
+        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        CriteriaQuery<Object[]> cq = cb.createQuery(Object[].class);
+        Root<DossierJpaEntity> root = cq.from(DossierJpaEntity.class);
+        cq.where(DossierSpecifications.forSearch(tenantId, filter).toPredicate(root, cq, cb));
+        Expression<?> value = sumField == null
+                ? cb.count(root)
+                : cb.sum(cb.function("flow_jsonb_number", BigDecimal.class, root.get("fields"), cb.literal(sumField)));
+        if (groupBy == null) {
+            cq.multiselect(cb.literal(""), value);
+        } else {
+            Expression<String> key = cb.function("flow_jsonb_scalar", String.class, root.get("fields"), cb.literal(groupBy));
+            cq.multiselect(key, value);
+            cq.groupBy(key);
+            cq.orderBy(cb.asc(key));
+        }
+        // sans valeur et valeur vide forment un seul groupe
+        Map<String, BigDecimal> groups = new LinkedHashMap<>();
+        for (Object[] row : entityManager.createQuery(cq).setMaxResults(limit).getResultList()) {
+            groups.merge(row[0] == null ? "" : (String) row[0], decimal(row[1]), BigDecimal::add);
+        }
+        return groups.entrySet().stream().map(g -> new DossierFigures.Group(g.getKey(), g.getValue())).toList();
+    }
+
+    private static BigDecimal decimal(Object value) {
+        return value == null ? BigDecimal.ZERO : new BigDecimal(value.toString());
     }
 
     private static DossierListItem toItem(Object[] row) {

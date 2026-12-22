@@ -382,8 +382,11 @@ travail ([requirements](https://github.com/superjojo79/FlowForge/blob/e91aa7b0f1
 - **Un enregistrement d'application par instance.** Deux instances qui le partagent accepteraient les mêmes comptes.
 - **Identifiant** : `sub`. Chez Entra il dépend de l'enregistrement d'application : le recréer change tous les
   identifiants. Le machine-to-machine sans Keycloak n'est pas pris en charge.
+- **Installation** : `scripts/provision-tenant.sh --entra <id_annuaire>` et le guide
+  [ENTRA-ID.md](../guides/ENTRA-ID.md). L'URI de redirection est `…/<tenant>/login/oauth2/code/oidc` ; celle de retour
+  après déconnexion, `…/<tenant>/`, doit aussi être déclarée dans l'application.
 - **Tests** : `OidcKeycloakShapeLoginTest`, `OidcEntraShapeLoginTest` (fournisseur simulé, connexion complète),
-  `OidcRolesTest`, `OidcStartupGuardTest`.
+  `OidcRolesTest`, `OidcStartupGuardTest`, `ProvisionTenantEntraScriptTest`.
 
 ## Implémentation — fournisseurs d'identité belges (TODO §104, issue #210)
 

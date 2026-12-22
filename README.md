@@ -17,6 +17,8 @@ Présentation : [www.myrmacta.be](https://www.myrmacta.be) · [contact@myrmacta.
 > démarrer/suivre un workflow, configurer un connecteur ou un template de document.
 >  **Déploiement :** voir [docs/guides/DEPLOIEMENT.md](docs/guides/DEPLOIEMENT.md) — au-delà du poste de dev : artefact,
 > reverse-proxy, provisioning d'un tenant, comptes Keycloak (`Dockerfile` et `scripts/provision-tenant.sh` livrés ; démarrage de l'instance, reverse-proxy et Keycloak restent documentés, non automatisés).
+>
+>  **Sans Keycloak :** voir [docs/guides/ENTRA-ID.md](docs/guides/ENTRA-ID.md) — connexion directe à Microsoft Entra ID.
 >  **Concevoir un BPMN :** voir [docs/guides/GUIDE-CONCEPTION-BPMN.md](docs/guides/GUIDE-CONCEPTION-BPMN.md) — conventions,
 > champs dynamiques, connecteurs, intervenants, génération de documents depuis un diagramme.
 

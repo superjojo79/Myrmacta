@@ -118,6 +118,70 @@ class UiAppTaskWritesApiTest {
         assertThat(JSON.readTree(get("/app/tasks/api/tasks", user(alice)).getContentAsString()).get("content").size()).isZero();
     }
 
+    @Test
+    void taskDetailGivesTheFormOfTheQuestionSchemaUnderTheSameRightsAsCompletion() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+        String group = "COMPTA_" + suffix;
+        String declared = "FACTURE_" + suffix;
+        String other = "AUTRE_" + suffix;
+        String alice = "alice-" + suffix;
+        String bob = "bob-" + suffix;
+        String schema = "decision" + suffix;
+        known(alice, Set.of());
+        known(bob, Set.of());
+        mockMvc.perform(post("/api/user-groups").with(admin()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + group + "\",\"label\":\"Comptabilité\",\"idpGroup\":\"/services/" + suffix + "\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(put("/api/user-groups/{code}/members/{userId}", group, alice).with(admin()).with(csrf())).andExpect(status().isOk());
+        mockMvc.perform(post("/api/task-question-schemas").with(admin()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"schemaKey":"%s","label":"Décision","fieldDefinitions":[
+                                 {"name":"decision","label":"Décision","type":"SELECT","required":true,"options":["APPROUVER","REFUSER"]}]}
+                                """.formatted(schema)))
+                .andExpect(status().isCreated());
+        configure(declared, "traiterA" + suffix, group, List.of(alice, bob), " flowable:formKey=\"user-question:" + schema + "\"");
+        configure(other, "traiterB" + suffix, group, List.of(alice));
+        startWorkflow(declared, "traiterA" + suffix, alice);
+        startWorkflow(other, "traiterB" + suffix, alice);
+        String appGroup = "PORTAL_" + suffix;
+        userGroups.create(appGroup, "Portail", "idp-" + suffix);
+        userGroups.addMember(appGroup, alice);
+        userGroups.addMember(appGroup, bob);
+        repository.replace(TENANT, "tasks", Map.of("app.yaml", "ui-format: 0.1.0\nid: tasks\ndossier-types: [" + declared + "]\n"),
+                "sha-detail-" + suffix, "u1", Instant.parse("2026-12-15T10:00:00Z"));
+        accessUseCase.setGroups("tasks", Set.of(appGroup));
+        String declaredTask = null;
+        String otherTask = null;
+        for (JsonNode task : JSON.readTree(get("/api/workflow-tasks/mine?size=100", user(alice)).getContentAsString()).get("content")) {
+            String type = JSON.readTree(get("/api/dossiers/" + task.get("dossierId").asString(), user(alice)).getContentAsString())
+                    .get("dossierTypeCode").asString();
+            if (type.equals(declared)) {
+                declaredTask = task.get("taskId").asString();
+            } else if (type.equals(other)) {
+                otherTask = task.get("taskId").asString();
+            }
+        }
+
+        MockHttpServletResponse detail = get("/app/tasks/api/tasks/" + declaredTask, user(alice));
+        assertThat(detail.getStatus()).isEqualTo(200);
+        assertThat(detail.getHeader("Cache-Control")).contains("no-store");
+        JsonNode body = JSON.readTree(detail.getContentAsString());
+        assertThat(body.get("id").asString()).isEqualTo(declaredTask);
+        assertThat(body.get("claimed").asBoolean()).isFalse();
+        assertThat(body.get("mine").asBoolean()).isFalse();
+        assertThat(body.get("form").size()).isEqualTo(1);
+        assertThat(body.get("form").get(0).get("name").asString()).isEqualTo("decision");
+        assertThat(body.get("form").get(0).get("options").size()).isEqualTo(2);
+
+        assertThat(get("/app/tasks/api/tasks/" + otherTask, user(alice)).getStatus()).isEqualTo(404);
+        assertThat(get("/app/tasks/api/tasks/inconnue", user(alice)).getStatus()).isEqualTo(404);
+        assertThat(get("/app/tasks/api/tasks/" + declaredTask, user("eve-" + suffix)).getStatus()).isEqualTo(404);
+        // une tâche prise par quelqu'un d'autre n'est plus lisible, comme elle n'est plus terminable
+        assertThat(postStatus("/app/tasks/api/tasks/" + declaredTask + "/claim", user(alice), true)).isEqualTo(204);
+        assertThat(JSON.readTree(get("/app/tasks/api/tasks/" + declaredTask, user(alice)).getContentAsString()).get("mine").asBoolean()).isTrue();
+        assertThat(get("/app/tasks/api/tasks/" + declaredTask, user(bob)).getStatus()).isEqualTo(404);
+    }
+
     private static String manyVariables() {
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < 101; i++) {
@@ -141,6 +205,10 @@ class UiAppTaskWritesApiTest {
     }
 
     private void configure(String type, String process, String group, List<String> editors) throws Exception {
+        configure(type, process, group, editors, "");
+    }
+
+    private void configure(String type, String process, String group, List<String> editors, String taskAttributes) throws Exception {
         RequestPostProcessor admin = admin();
         mockMvc.perform(post("/api/dossier-types").with(admin).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -167,13 +235,13 @@ class UiAppTaskWritesApiTest {
                              targetNamespace="http://myrmacta/test">
                   <process id="%s" name="Traiter une facture" isExecutable="true">
                     <startEvent id="debut"/>
-                    <userTask id="traiter" name="Traiter la facture" flowable:candidateGroups="%s"/>
+                    <userTask id="traiter" name="Traiter la facture" flowable:candidateGroups="%s"%s/>
                     <endEvent id="fin"/>
                     <sequenceFlow id="f1" sourceRef="debut" targetRef="traiter"/>
                     <sequenceFlow id="f2" sourceRef="traiter" targetRef="fin"/>
                   </process>
                 </definitions>
-                """.formatted(process, group);
+                """.formatted(process, group, taskAttributes);
         mockMvc.perform(multipart("/api/workflow-bpmn-deployments").file(new MockMultipartFile("file", process + ".bpmn20.xml",
                                 "application/xml", bpmn.getBytes(StandardCharsets.UTF_8)))
                         .with(admin).with(csrf()))

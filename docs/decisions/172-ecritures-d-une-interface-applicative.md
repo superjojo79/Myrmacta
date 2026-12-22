@@ -9,6 +9,9 @@ dossier déclarés, groupes nommés par les rôles de l'interface). Refus d'acc�
 
 - **Tâches.** `tasks/{id}/claim`, `complete` (100 variables au plus), `reassign` (administrateurs, `assignable-users` sans adresse
   e-mail), `reassign-group` (vers un groupe d'un rôle de l'interface, proposés par `groups`).
+- **Détail d'une tâche (A3c.4).** `GET tasks/{id}` rend les champs du schéma de question de la tâche, pour que l'interface puisse
+  présenter le formulaire. Mêmes conditions que la clôture (type déclaré, droit d'édition, tâche libre ou assignée à soi), sinon 404 ;
+  aucune valeur saisie. Formulaire d'un autre genre : `form` vaut `null`.
 - **Création en un geste.** `POST dossiers` (`type`, `label` facultatif, `fields`) crée, ouvre et démarre le processus du type. Le
   démarrage du moteur n'étant pas transactionnel avec le reste, un échec après la création **clôt** le dossier, sauf si un processus est
   encore vivant (le dossier reste, pour l'administrateur). Un brouillon ne peut pas être clos (transition interdite). Processus non

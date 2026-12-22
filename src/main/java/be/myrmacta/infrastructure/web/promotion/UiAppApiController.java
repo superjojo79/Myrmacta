@@ -424,7 +424,13 @@ class UiAppApiController {
         String processInstanceId = engine.findProcessInstanceIdByTaskId(taskId)
                 .orElseThrow(() -> new WorkflowTaskNotFoundException("task"));
         String dossierId = engine.findDossierIdVariable(processInstanceId).orElseThrow(() -> new WorkflowTaskNotFoundException("task"));
-        Dossier dossier = dossiers.get(UUID.fromString(dossierId), scope.actor());
+        UUID parsed;
+        try {
+            parsed = UUID.fromString(dossierId);
+        } catch (IllegalArgumentException e) {
+            throw new WorkflowTaskNotFoundException("task");
+        }
+        Dossier dossier = dossiers.get(parsed, scope.actor());
         if (!scope.manifest().dossierTypes().contains(dossier.dossierTypeCode())) {
             throw new WorkflowTaskNotFoundException("task");
         }

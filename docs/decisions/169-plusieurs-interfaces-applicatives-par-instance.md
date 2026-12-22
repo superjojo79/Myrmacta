@@ -58,3 +58,11 @@ de repli `app` occupe une place (sur 20) et une part du volume tant qu'aucune ac
 `/app/<id>/_ui/…` est mémorisé par le cache de requêtes de la chaîne BFF : après connexion, l'utilisateur est renvoyé vers ce fichier brut
 (même origine, aucune redirection ouverte) ; (3) le temps de réponse d'un 404 diffère légèrement entre interface inconnue et fichier
 absent ; sans objet tant que la coquille révèle l'existence, à égaliser avec le contrôle de groupes (contrôle avant toute lecture).
+
+**Renderer du portail (2026-12-22).** Le renderer n'est pas dans ce dépôt : comme le validateur, il est fourni à l'exploitation.
+`app.ui.renderer.dir` désigne un dossier contenant `renderer.js` et `renderer.css`, servis tels quels sur `/app-assets/renderer.js` et
+`/app-assets/renderer.css` (chaîne BFF : session exigée ; type `text/javascript` / `text/css`, `ETag` = SHA-256, `private, no-cache`,
+`Cross-Origin-Resource-Policy: same-origin`). Sans dossier : 404 (échec fermé). Avec un dossier, lecture au démarrage : fichier
+régulier (lien non suivi), au plus `app.ui.renderer.max-bytes` (4 Mio par défaut, 16 Mio au plus), conforme à
+`app.ui.renderer.sha256-js` / `sha256-css` s'ils sont donnés ; sinon l'instance ne démarre pas. Aucune autre adresse de `/app-assets/`
+n'est servie. Le contrat entre le renderer et l'API du portail reste à fixer (lot suivant).

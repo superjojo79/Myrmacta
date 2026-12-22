@@ -25,7 +25,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import be.myrmacta.domain.workflow.port.in.ClaimWorkflowTaskUseCase;
 import be.myrmacta.domain.workflow.port.in.CompleteTaskUseCase;
 import be.myrmacta.domain.workflow.port.in.GetWorkflowTypeConfigUseCase;
+import be.myrmacta.domain.workflow.port.in.ListAssignableUsersUseCase;
 import be.myrmacta.domain.workflow.port.in.ListMyTasksUseCase;
+import be.myrmacta.domain.workflow.port.in.ReassignTaskToGroupUseCase;
+import be.myrmacta.domain.workflow.port.in.ReassignWorkflowTaskUseCase;
 import be.myrmacta.domain.workflow.port.out.WorkflowEnginePort;
 import be.myrmacta.infrastructure.web.dossier.DossierAccessGuard;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -100,6 +103,9 @@ class UiAppApiController {
     private final ListMyTasksUseCase tasks;
     private final be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows;
     private final GetWorkflowTypeConfigUseCase workflowConfigs;
+    private final ListAssignableUsersUseCase assignableUsers;
+    private final ReassignWorkflowTaskUseCase reassignTask;
+    private final ReassignTaskToGroupUseCase reassignGroup;
     private final UiCreationKeyStore creationKeys;
     private final CreateDossierUseCase createDossier;
     private final UpdateDossierFieldsUseCase updateFields;
@@ -126,6 +132,9 @@ class UiAppApiController {
             ListMyTasksUseCase tasks,
             be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows,
             GetWorkflowTypeConfigUseCase workflowConfigs,
+            ListAssignableUsersUseCase assignableUsers,
+            ReassignWorkflowTaskUseCase reassignTask,
+            ReassignTaskToGroupUseCase reassignGroup,
             UiCreationKeyStore creationKeys,
             CreateDossierUseCase createDossier,
             UpdateDossierFieldsUseCase updateFields,
@@ -139,6 +148,9 @@ class UiAppApiController {
             AccessContextFactory accessContextFactory,
             TenantProperties tenantProperties) {
         this.workflowConfigs = workflowConfigs;
+        this.assignableUsers = assignableUsers;
+        this.reassignTask = reassignTask;
+        this.reassignGroup = reassignGroup;
         this.creationKeys = creationKeys;
         this.createDossier = createDossier;
         this.updateFields = updateFields;
@@ -353,7 +365,8 @@ class UiAppApiController {
             }
         }
         return new DossierItem(item.id(), item.reference(), item.label(), item.dossierTypeCode(), item.status().name(), item.createdAt(),
-                item.updatedAt(), fields, null, null);
+                item.updatedAt(), fields,
+                workflows.latest(item.id()).map(be.myrmacta.domain.dossier.model.DossierWorkflowLink::status).orElse(null), null);
     }
 
     @GetMapping("/app/{id}/api/dossiers/{dossierId}")
@@ -689,6 +702,74 @@ class UiAppApiController {
             SecurityAuditLog.uiAppApi(scope.viewer().userId(), id, "task-complete-target", "attempt", dossier.id());
             accessGuard.requireEditable(dossier.id(), scope.actor());
             transaction.executeWithoutResult(status -> completeTask.complete(taskId, dossier.id().toString(), variables, scope.actor()));
+            return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+        });
+    }
+
+    record AssigneeRequest(String assigneeId) {}
+
+    record GroupRequest(String groupCode) {}
+
+    record AssignableUser(String userId, String displayName) {}
+
+    record AssignableGroup(String code, String label) {}
+
+    /** Le lien de processus du dossier d'une tâche, après les mêmes contrôles que la prise et la clôture. */
+    private UUID linkOfTask(Scope scope, String taskId) {
+        Dossier dossier = declaredDossierOf(scope, taskId);
+        SecurityAuditLog.uiAppApi(scope.viewer().userId(), scope.appId(), "task-reassign-target", "attempt", dossier.id());
+        return workflows.latest(dossier.id()).map(be.myrmacta.domain.dossier.model.DossierWorkflowLink::id)
+                .orElseThrow(() -> new WorkflowTaskNotFoundException("task"));
+    }
+
+    /** Les personnes à qui la tâche peut être réaffectée : droits du cas d'usage (administrateurs), sans adresse e-mail. */
+    @GetMapping("/app/{id}/api/tasks/{taskId}/assignable-users")
+    ResponseEntity<?> assignable(@PathVariable("id") String id, @PathVariable("taskId") String taskId, Authentication authentication) {
+        return answer(id, authentication, "task-assignable", null, scope -> ok(assignableUsers
+                .listAssignableUsers(linkOfTask(scope, taskId), scope.actor()).stream()
+                .map(user -> new AssignableUser(user.userId(), user.displayName())).toList()));
+    }
+
+    /** Les groupes que l'interface nomme dans ses rôles : les seules destinations proposées (jamais l'annuaire des groupes). */
+    @GetMapping("/app/{id}/api/groups")
+    ResponseEntity<?> assignableGroups(@PathVariable("id") String id, Authentication authentication) {
+        return answer(id, authentication, "groups", null, scope -> {
+            Set<String> codes = scope.manifest().roles().values().stream().flatMap(Set::stream).collect(java.util.stream.Collectors.toSet());
+            return ok(groups.list().stream().filter(group -> codes.contains(group.code()))
+                    .map(group -> new AssignableGroup(group.code(), group.label())).toList());
+        });
+    }
+
+    @PostMapping("/app/{id}/api/tasks/{taskId}/reassign")
+    ResponseEntity<?> reassign(@PathVariable("id") String id, @PathVariable("taskId") String taskId,
+            @RequestBody(required = false) AssigneeRequest request, Authentication authentication) {
+        return answer(id, authentication, "task-reassign", null, scope -> {
+            if (!writeAllowed(scope)) {
+                return tooMany();
+            }
+            UUID linkId = linkOfTask(scope, taskId);
+            if (request == null || request.assigneeId() == null || request.assigneeId().isBlank()) {
+                throw new IllegalArgumentException("assigneeId");
+            }
+            transaction.executeWithoutResult(status -> reassignTask.reassign(linkId, taskId, request.assigneeId(), scope.actor()));
+            return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+        });
+    }
+
+    /** Vers un des groupes de l'interface seulement. */
+    @PostMapping("/app/{id}/api/tasks/{taskId}/reassign-group")
+    ResponseEntity<?> reassignToGroup(@PathVariable("id") String id, @PathVariable("taskId") String taskId,
+            @RequestBody(required = false) GroupRequest request, Authentication authentication) {
+        return answer(id, authentication, "task-reassign-group", null, scope -> {
+            if (!writeAllowed(scope)) {
+                return tooMany();
+            }
+            UUID linkId = linkOfTask(scope, taskId);
+            if (request == null || request.groupCode() == null
+                    || scope.manifest().roles().values().stream().noneMatch(codes -> codes.contains(request.groupCode()))) {
+                throw new IllegalArgumentException("groupCode");
+            }
+            transaction.executeWithoutResult(status -> reassignGroup.reassign(linkId, taskId, request.groupCode(), scope.actor()));
             return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
         });
     }

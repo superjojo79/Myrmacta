@@ -58,3 +58,21 @@ de repli `app` occupe une place (sur 20) et une part du volume tant qu'aucune ac
 `/app/<id>/_ui/…` est mémorisé par le cache de requêtes de la chaîne BFF : après connexion, l'utilisateur est renvoyé vers ce fichier brut
 (même origine, aucune redirection ouverte) ; (3) le temps de réponse d'un 404 diffère légèrement entre interface inconnue et fichier
 absent ; sans objet tant que la coquille révèle l'existence, à égaliser avec le contrôle de groupes (contrôle avant toute lecture).
+
+**Renderer du portail (2026-12-22).** Le renderer n'est pas dans ce dépôt : comme le validateur, il est fourni à l'exploitation.
+`app.ui.renderer.dir` désigne un dossier contenant `renderer.js` et `renderer.css`, servis tels quels sur `/app-assets/renderer.js` et
+`/app-assets/renderer.css` (chaîne BFF : session exigée ; type `text/javascript` / `text/css`, `ETag` = SHA-256, `private, no-cache`,
+`Cross-Origin-Resource-Policy: same-origin`). Sans dossier : 404 (échec fermé). Avec un dossier, lecture au démarrage : fichier
+régulier (lien non suivi), au plus `app.ui.renderer.max-bytes` (4 Mio par défaut, 16 Mio au plus), conforme à
+`app.ui.renderer.sha256-js` / `sha256-css` s'ils sont donnés ; sinon l'instance ne démarre pas. Aucune autre adresse de `/app-assets/`
+n'est servie. Le contrat entre le renderer et l'API du portail reste à fixer (lot suivant).
+
+**Contrat de lecture complété (2026-12-22).** Pour qu'un renderer afficher ce que le moteur sait, l'API de lecture du portail ajoute, sans rien
+retirer : `workflowStatus` sur `GET /app/<id>/api/dossiers/{id}` (statut du parcours en cours, à défaut du dernier ; `null` si aucun parcours
+n'a démarré ; absent des listes) ; sur chaque tâche de `GET /app/<id>/api/tasks`, `key` (identifiant de l'élément BPMN), `workflowStatus` et
+`dossierFields` (champs déclarés du dossier, jamais les champs sensibles, comme dans les listes).
+
+**Index des fichiers (2026-12-22).** `GET /app/<id>/_ui` (avec ou sans `/` final) rend `{"files":[…]}` : les chemins des fichiers de l'interface, triés,
+limités aux types servis (`yaml`, `yml`, `json`, `svg`). Le renderer en a besoin : il ne peut pas deviner les écrans qu'aucune navigation ne cite.
+Même contrôle d'accès et même 404 vide que pour un fichier (`no-store`, `Cross-Origin-Resource-Policy: same-origin`). Remplace le 404 que ce
+chemin nu rendait jusque-là.

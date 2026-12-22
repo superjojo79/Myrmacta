@@ -47,6 +47,25 @@ class AttachWorkflowUseCaseImplTest {
     }
 
     @Test
+    void latest_isTheActiveLinkThenTheLastEndedOneThenEmpty() {
+        UUID dossierId = UUID.randomUUID();
+        DossierWorkflowLink first = reservedLink(dossierId);
+        DossierWorkflowLink last = reservedLink(dossierId);
+        when(linkRepository.findActiveByDossierId(dossierId)).thenReturn(Optional.empty());
+        when(linkRepository.findByDossierIdOrderBySequence(dossierId)).thenReturn(java.util.List.of(first, last));
+        assertThat(useCase.latest(dossierId)).containsSame(last);
+
+        DossierWorkflowLink active = reservedLink(dossierId).withProcessInstance("proc-1");
+        when(linkRepository.findActiveByDossierId(dossierId)).thenReturn(Optional.of(active));
+        assertThat(useCase.latest(dossierId)).containsSame(active);
+
+        UUID none = UUID.randomUUID();
+        when(linkRepository.findActiveByDossierId(none)).thenReturn(Optional.empty());
+        when(linkRepository.findByDossierIdOrderBySequence(none)).thenReturn(java.util.List.of());
+        assertThat(useCase.latest(none)).isEmpty();
+    }
+
+    @Test
     void reserveOrResume_returnsExistingReservedLinkWithoutCreatingAnother() {
         UUID dossierId = UUID.randomUUID();
         DossierWorkflowLink reserved = reservedLink(dossierId);

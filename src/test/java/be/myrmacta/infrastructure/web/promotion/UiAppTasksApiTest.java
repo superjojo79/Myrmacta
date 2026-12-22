@@ -100,7 +100,10 @@ class UiAppTasksApiTest {
             assertThat(task.get("claimed").asBoolean()).isFalse();
             assertThat(task.get("mine").asBoolean()).isFalse();
             assertThat(task.propertyNames()).containsExactlyInAnyOrder("id", "name", "dossierId", "dossierReference", "dossierType",
-                    "claimed", "mine", "createdAt", "slaRemainingHours", "formKey");
+                    "claimed", "mine", "createdAt", "slaRemainingHours", "formKey", "key", "workflowStatus", "dossierFields");
+            assertThat(task.get("key").asString()).isNotBlank();
+            assertThat(task.get("workflowStatus").asString()).isNotBlank();
+            assertThat(task.get("dossierFields").isObject()).isTrue();
         }
         assertThat(dossiers).containsExactly(declaredDossier).doesNotContain(otherDossier);
         assertThat(page.propertyNames()).containsExactlyInAnyOrder("content", "page", "size", "hasMore");

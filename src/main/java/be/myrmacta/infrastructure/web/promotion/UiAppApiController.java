@@ -75,6 +75,7 @@ class UiAppApiController {
     private final SearchDossiersUseCase search;
     private final ListDossierRelationsUseCase relations;
     private final ListMyTasksUseCase tasks;
+    private final be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows;
     private final AccessContextFactory accessContextFactory;
     private final TenantProperties tenantProperties;
     private final SlidingWindowRateLimiter rateLimiter = new SlidingWindowRateLimiter(Clock.systemUTC());
@@ -88,6 +89,7 @@ class UiAppApiController {
             SearchDossiersUseCase search,
             ListDossierRelationsUseCase relations,
             ListMyTasksUseCase tasks,
+            be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows,
             AccessContextFactory accessContextFactory,
             TenantProperties tenantProperties) {
         this.apps = apps;
@@ -97,6 +99,7 @@ class UiAppApiController {
         this.search = search;
         this.relations = relations;
         this.tasks = tasks;
+        this.workflows = workflows;
         this.accessContextFactory = accessContextFactory;
         this.tenantProperties = tenantProperties;
     }
@@ -111,14 +114,15 @@ class UiAppApiController {
     record TypeResponse(String code, String label, List<FieldResponse> fields) {}
 
     record DossierItem(UUID id, String reference, String label, String dossierTypeCode, String status, Instant createdAt, Instant updatedAt,
-            Map<String, Object> fields) {}
+            Map<String, Object> fields, String workflowStatus) {}
 
     record DossierPageResponse(List<DossierItem> content, int page, int size, long totalElements, int totalPages) {}
 
     record RelationResponse(UUID id, String type, String direction, UUID dossierId, String reference, String dossierTypeCode, String status) {}
 
     record TaskItem(String id, String name, UUID dossierId, String dossierReference, String dossierType, boolean claimed, boolean mine,
-            Instant createdAt, Double slaRemainingHours, String formKey) {}
+            Instant createdAt, Double slaRemainingHours, String formKey, String key, String workflowStatus,
+            Map<String, Object> dossierFields) {}
 
     record TaskPageResponse(List<TaskItem> content, int page, int size, boolean hasMore) {}
 
@@ -292,7 +296,7 @@ class UiAppApiController {
             }
         }
         return new DossierItem(item.id(), item.reference(), item.label(), item.dossierTypeCode(), item.status().name(), item.createdAt(),
-                item.updatedAt(), fields);
+                item.updatedAt(), fields, null);
     }
 
     @GetMapping("/app/{id}/api/dossiers/{dossierId}")
@@ -312,7 +316,8 @@ class UiAppApiController {
                 }
             }
             return ok(new DossierItem(dossier.id(), dossier.reference(), dossier.label(), dossier.dossierTypeCode(), dossier.status().name(),
-                    dossier.createdAt(), dossier.updatedAt() != null ? dossier.updatedAt() : dossier.createdAt(), fields));
+                    dossier.createdAt(), dossier.updatedAt() != null ? dossier.updatedAt() : dossier.createdAt(), fields,
+                    workflows.latest(dossier.id()).map(be.myrmacta.domain.dossier.model.DossierWorkflowLink::status).orElse(null)));
         });
     }
 
@@ -354,14 +359,28 @@ class UiAppApiController {
             }
             var result = tasks.listMine(scope.actor(), PageQueryParser.parse(page, pageSize, null, ListSorts.MY_WORKFLOW_TASKS));
             List<TaskItem> items = new ArrayList<>();
+            Map<String, DossierType> typesByCode = new java.util.HashMap<>();
             for (MyWorkflowTask task : result.content()) {
                 try {
                     Dossier dossier = dossiers.get(task.dossierId(), scope.actor());
                     if (!scope.manifest().dossierTypes().contains(dossier.dossierTypeCode())) {
                         continue;
                     }
+                    DossierType type = typesByCode.get(dossier.dossierTypeCode());
+                    if (type == null) {
+                        type = types.getByCode(tenantProperties.id(), dossier.dossierTypeCode(), scope.actor());
+                        typesByCode.put(dossier.dossierTypeCode(), type);
+                    }
+                    // comme dans les listes : jamais un champ sensible, quel que soit le rôle
+                    Map<String, Object> dossierFields = new LinkedHashMap<>();
+                    for (FieldDefinition definition : type.fieldDefinitions()) {
+                        if (!definition.isSensitive() && dossier.fields().containsKey(definition.name())) {
+                            dossierFields.put(definition.name(), dossier.fields().get(definition.name()));
+                        }
+                    }
                     items.add(new TaskItem(task.taskId(), task.name(), task.dossierId(), task.dossierReference(), dossier.dossierTypeCode(),
-                            task.assigneeId() != null, scope.actor().userId().equals(task.assigneeId()), task.createdAt(), task.slaRemainingHours(), task.formKey()));
+                            task.assigneeId() != null, scope.actor().userId().equals(task.assigneeId()), task.createdAt(), task.slaRemainingHours(), task.formKey(),
+                            task.taskDefinitionKey(), task.workflowStatus(), dossierFields));
                 } catch (DossierNotFoundException | be.myrmacta.domain.dossier.model.AccessDeniedException e) {
                     // la tâche d'un dossier que l'utilisateur ne peut pas lire n'est pas montrée
                 }

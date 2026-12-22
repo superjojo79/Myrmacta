@@ -93,20 +93,34 @@ public final class UiAppQueryUseCaseImpl implements UiAppQueryUseCase {
         } catch (InvalidBundleException e) {
             return Optional.empty();
         }
-        Optional<String> fingerprint = repository.fingerprint(tenantId, appId);
-        if (fingerprint.isEmpty()) {
-            synchronized (cache) {
-                remove(appId);
-            }
-            return Optional.empty();
-        }
-        UiAppSnapshot snapshot = snapshot(appId, fingerprint.get());
+        UiAppSnapshot snapshot = current(appId);
         if (snapshot == null) {
             return Optional.empty();
         }
         String text = snapshot.files().get(path);
         return text == null ? Optional.empty()
                 : Optional.of(new UiAppFile(path, text, BundleEntry.sha256((snapshot.sha256() + " " + path).getBytes(StandardCharsets.UTF_8))));
+    }
+
+    @Override
+    public Optional<java.util.List<String>> paths(String appId, UiAppViewer viewer) {
+        if (!UiAppFiles.isValidId(appId) || !allowed(appId, viewer)) {
+            return Optional.empty();
+        }
+        UiAppSnapshot snapshot = current(appId);
+        return snapshot == null ? Optional.empty() : Optional.of(snapshot.files().keySet().stream().sorted().toList());
+    }
+
+    /** L'interface en place, ou {@code null} : absente (le cache l'oublie) ou illisible. */
+    private UiAppSnapshot current(String appId) {
+        Optional<String> fingerprint = repository.fingerprint(tenantId, appId);
+        if (fingerprint.isEmpty()) {
+            synchronized (cache) {
+                remove(appId);
+            }
+            return null;
+        }
+        return snapshot(appId, fingerprint.get());
     }
 
     /**

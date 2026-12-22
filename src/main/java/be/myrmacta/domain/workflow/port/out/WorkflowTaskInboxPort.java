@@ -22,7 +22,8 @@ public interface WorkflowTaskInboxPort {
             String assigneeId,
             Instant createdAt,
             String processInstanceId,
-            String formKey) {
+            String formKey,
+            String taskDefinitionKey) {
 
         public ActiveTaskSnapshot {
             Objects.requireNonNull(taskId, "taskId");
@@ -33,7 +34,13 @@ public interface WorkflowTaskInboxPort {
         /** Convenience for callers built before {@code formKey} existed (TODO §52). */
         public ActiveTaskSnapshot(
                 String taskId, String name, String assigneeId, Instant createdAt, String processInstanceId) {
-            this(taskId, name, assigneeId, createdAt, processInstanceId, null);
+            this(taskId, name, assigneeId, createdAt, processInstanceId, null, null);
+        }
+
+        /** Convenience for callers built before {@code taskDefinitionKey} existed. */
+        public ActiveTaskSnapshot(
+                String taskId, String name, String assigneeId, Instant createdAt, String processInstanceId, String formKey) {
+            this(taskId, name, assigneeId, createdAt, processInstanceId, formKey, null);
         }
     }
 }

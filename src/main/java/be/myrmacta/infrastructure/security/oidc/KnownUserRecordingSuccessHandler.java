@@ -1,6 +1,8 @@
 package be.myrmacta.infrastructure.security.oidc;
 
 import be.myrmacta.domain.user.port.in.RecordUserLoginUseCase;
+import be.myrmacta.infrastructure.config.I18nProperties;
+import be.myrmacta.infrastructure.config.OidcAccessProperties;
 import be.myrmacta.infrastructure.config.OidcGroupsProperties;
 import be.myrmacta.infrastructure.config.TenantProperties;
 import be.myrmacta.infrastructure.security.SecurityAuditLog;
@@ -11,7 +13,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -20,6 +24,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
@@ -31,9 +37,9 @@ import org.springframework.stereotype.Component;
  * connexion : l'annuaire n'est qu'une aide à la saisie des assignés.
  *
  * <p>TODO §104 (A6) — ce gestionnaire s'exécute avant que {@code TenantResolutionFilter} ne voie l'utilisateur : il
- * applique donc lui-même {@link TenantMembership}. Un utilisateur sans le {@code tenant_id} de l'instance (compte créé
- * par un fournisseur d'identité, pas encore validé par un admin, ou utilisateur d'un autre tenant) n'est pas inscrit,
- * sa session est fermée et la réponse est un 403, comme celle du filtre.
+ * applique donc lui-même {@link TenantMembership}. Un utilisateur refusé (compte créé par un fournisseur d'identité, pas
+ * encore validé par un admin, utilisateur d'un autre tenant ou annuaire, aucun rôle) n'est pas inscrit, sa session est
+ * fermée et la réponse est un 403 avec une page qui le dit ({@link OidcRefusalPage}).
  */
 @Component
 public class KnownUserRecordingSuccessHandler implements AuthenticationSuccessHandler {
@@ -42,13 +48,21 @@ public class KnownUserRecordingSuccessHandler implements AuthenticationSuccessHa
 
     private final RecordUserLoginUseCase recordUserLogin;
     private final TenantMembership tenantMembership;
+    private final OidcRefusalPage refusalPage;
+    private final OAuth2AuthorizedClientService authorizedClients;
     private final AuthenticationSuccessHandler delegate;
     private final String groupsClaim;
 
     @Autowired
     public KnownUserRecordingSuccessHandler(
-            RecordUserLoginUseCase recordUserLogin, TenantProperties tenantProperties, OidcGroupsProperties groups) {
-        this(recordUserLogin, tenantProperties, new SavedRequestAwareAuthenticationSuccessHandler(), groups.groupsClaim());
+            RecordUserLoginUseCase recordUserLogin,
+            TenantProperties tenantProperties,
+            OidcGroupsProperties groups,
+            OidcAccessProperties access,
+            I18nProperties i18n,
+            OAuth2AuthorizedClientService authorizedClients) {
+        this(recordUserLogin, new TenantMembership(tenantProperties, access), new OidcRefusalPage(i18n.locale()),
+                new SavedRequestAwareAuthenticationSuccessHandler(), groups.groupsClaim(), authorizedClients);
     }
 
     KnownUserRecordingSuccessHandler(
@@ -56,8 +70,21 @@ public class KnownUserRecordingSuccessHandler implements AuthenticationSuccessHa
             TenantProperties tenantProperties,
             AuthenticationSuccessHandler delegate,
             String groupsClaim) {
+        this(recordUserLogin, new TenantMembership(tenantProperties), new OidcRefusalPage(Locale.FRENCH), delegate,
+                groupsClaim, null);
+    }
+
+    private KnownUserRecordingSuccessHandler(
+            RecordUserLoginUseCase recordUserLogin,
+            TenantMembership tenantMembership,
+            OidcRefusalPage refusalPage,
+            AuthenticationSuccessHandler delegate,
+            String groupsClaim,
+            OAuth2AuthorizedClientService authorizedClients) {
+        this.authorizedClients = authorizedClients;
         this.recordUserLogin = Objects.requireNonNull(recordUserLogin, "recordUserLogin");
-        this.tenantMembership = new TenantMembership(tenantProperties);
+        this.tenantMembership = tenantMembership;
+        this.refusalPage = refusalPage;
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.groupsClaim = Objects.requireNonNull(groupsClaim, "groupsClaim");
     }
@@ -67,14 +94,19 @@ public class KnownUserRecordingSuccessHandler implements AuthenticationSuccessHa
             HttpServletRequest request, HttpServletResponse response, Authentication authentication)
             throws IOException, ServletException {
         if (authentication.getPrincipal() instanceof OidcUser user) {
-            if (!tenantMembership.belongs(user)) {
-                SecurityAuditLog.tenantMismatch(request, TenantMembership.claimedTenantId(user));
+            Optional<TenantMembership.Refusal> refusal = tenantMembership.refusal(user);
+            if (refusal.isPresent()) {
+                SecurityAuditLog.oidcAccessRefused(request, tenantMembership, user, refusal.get());
+                // Spring a déjà rangé ses jetons en mémoire : ils ne survivent pas au refus.
+                if (authorizedClients != null && authentication instanceof OAuth2AuthenticationToken token) {
+                    authorizedClients.removeAuthorizedClient(token.getAuthorizedClientRegistrationId(), token.getName());
+                }
                 HttpSession session = request.getSession(false);
                 if (session != null) {
                     session.invalidate();
                 }
                 SecurityContextHolder.clearContext();
-                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                refusalPage.write(request, response);
                 return;
             }
             try {

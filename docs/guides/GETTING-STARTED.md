@@ -96,6 +96,11 @@ défauts adaptés au dev local — voir `.env.local.example`.
 repris par les groupes de **Admin → Groupes** (TODO §114). Rien à configurer pour suivre ce guide : sans cette claim, les
 groupes n'ont que leurs membres listés.
 
+`APP_SECURITY_OIDC_TENANT_CLAIM`, `APP_SECURITY_OIDC_TENANT_CLAIM_VALUE`, `APP_SECURITY_OIDC_ROLES_CLAIM` et
+`APP_SECURITY_OIDC_ROLES_{TENANT_ADMIN,WORKFLOW_ADMIN,DOSSIER_MANAGER,DOSSIER_VIEWER}` règlent la lecture de
+l'appartenance et des rôles pour un fournisseur sans Keycloak (voir [specs/03](../specs/03-authentification.md)). En local
+avec Keycloak, ne rien définir.
+
 Le profil Spring **`local`** (`SPRING_PROFILES_ACTIVE=local` dans `.env.local.example`) autorise les
 secrets de démo et le HMAC M2M. Hors `local`/`test`, le boot refuse `DB_PASSWORD` dans la denylist
 (`myrmacta`, `postgres`, `admin`, `password`, vide) et tout `M2M_JWT_SECRET` non vide.

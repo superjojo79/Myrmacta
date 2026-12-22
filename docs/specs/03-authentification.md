@@ -363,6 +363,28 @@ travail ([requirements](https://github.com/superjojo79/FlowForge/blob/e91aa7b0f1
 - **Tests :** `SecurityHeadersCustomizerTest`, `SecurityHeadersApiTest`, `SecurityHeadersHstsApiTest`,
   `FrontendCspLiteralConsistencyTest` ; Playwright `E2E-HDR-1/2`.
 
+## Implémentation — lecture du jeton et fournisseur direct (issue #185, §176)
+
+| Réglage `app.security.oidc` | Défaut (Keycloak) | Microsoft Entra ID |
+|---|---|---|
+| `tenant-claim` | `tenant_id` | `tid` |
+| `tenant-claim-value` | vide : `app.tenant.id` | identifiant (GUID) de l'annuaire |
+| `roles-claim` | `realm_access.roles` | `roles` (app roles) ou `groups` |
+| `roles.tenant-admin`, `workflow-admin`, `dossier-manager`, `dossier-viewer` | le nom du rôle | noms d'app roles ou GUID de groupes, séparés par des virgules |
+
+- **Lecture.** Dans l'ID token signé seulement, jamais dans la réponse UserInfo. La claim des rôles est cherchée par son
+  nom exact, puis comme chemin à points ; 1 000 valeurs au plus sont examinées.
+- **Entrée** (`TenantMembership`, au retour de connexion et à chaque requête). La claim d'appartenance vaut la valeur
+  attendue ; si elle n'est pas `tenant_id`, il faut aussi un rôle reconnu.
+- **Démarrage refusé** (`OidcStartupGuard`) : émetteur `common`, `organizations` ou `consumers` ; claim changée sans
+  valeur ; liste `tenant-admin` vide.
+- **Refus** : 403, page « Accès refusé », session fermée, rien dans l'annuaire, motif dans `SECURITY_AUDIT`.
+- **Un enregistrement d'application par instance.** Deux instances qui le partagent accepteraient les mêmes comptes.
+- **Identifiant** : `sub`. Chez Entra il dépend de l'enregistrement d'application : le recréer change tous les
+  identifiants. Le machine-to-machine sans Keycloak n'est pas pris en charge.
+- **Tests** : `OidcKeycloakShapeLoginTest`, `OidcEntraShapeLoginTest` (fournisseur simulé, connexion complète),
+  `OidcRolesTest`, `OidcStartupGuardTest`.
+
 ## Implémentation — fournisseurs d'identité belges (TODO §104, issue #210)
 
 - **Agents.** FAS (BOSA : eID, itsme, eIDAS) et itsme en direct sont des fournisseurs d'identité OIDC du realm Keycloak du

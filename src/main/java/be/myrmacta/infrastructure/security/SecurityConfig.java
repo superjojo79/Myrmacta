@@ -4,11 +4,13 @@ import be.myrmacta.infrastructure.config.ConnectorProperties;
 import be.myrmacta.infrastructure.config.DocumentGenerationProperties;
 import be.myrmacta.infrastructure.config.M2mSecurityProperties;
 import be.myrmacta.infrastructure.config.NotificationTemplateProperties;
+import be.myrmacta.infrastructure.config.OidcAccessProperties;
 import be.myrmacta.infrastructure.config.OidcGroupsProperties;
 import be.myrmacta.infrastructure.config.SecurityCookieProperties;
 import be.myrmacta.infrastructure.config.SecurityHeadersProperties;
 import be.myrmacta.infrastructure.config.TenantProperties;
 import be.myrmacta.infrastructure.security.oidc.KnownUserRecordingSuccessHandler;
+import be.myrmacta.infrastructure.security.oidc.OidcStartupGuard;
 import be.myrmacta.infrastructure.security.oidc.RealmAccessAuthoritiesMapper;
 import be.myrmacta.infrastructure.tenant.TenantResolutionFilter;
 import be.myrmacta.infrastructure.web.connector.WebhookBodySizeLimitFilter;
@@ -19,6 +21,7 @@ import be.myrmacta.infrastructure.web.security.CspReportBodySizeLimitFilter;
 import jakarta.servlet.DispatcherType;
 import java.nio.charset.StandardCharsets;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -51,6 +54,7 @@ import org.springframework.security.web.context.SecurityContextHolderFilter;
 @EnableConfigurationProperties({
     SecurityCookieProperties.class,
     OidcGroupsProperties.class,
+    OidcAccessProperties.class,
     M2mSecurityProperties.class,
     SecurityHeadersProperties.class
 })
@@ -61,6 +65,13 @@ public class SecurityConfig {
 
     /** Corps max d'un rapport CSP -- quelques centaines d'octets en usage réel (TODO §64). */
     private static final long CSP_REPORT_MAX_BODY_BYTES = 8_192L;
+
+    @Bean
+    OidcStartupGuard oidcStartupGuard(
+            OidcAccessProperties access,
+            @Value("${spring.security.oauth2.client.provider.oidc.issuer-uri:}") String issuerUri) {
+        return new OidcStartupGuard(access, issuerUri);
+    }
 
     /**
      * Empêche le double enregistrement servlet de {@link TenantResolutionFilter}

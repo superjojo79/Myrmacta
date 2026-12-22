@@ -354,7 +354,7 @@ class UiAppApiController {
     }
 
     /**
-     * §177 — un indicateur ou les groupes d'un graphique, sur les dossiers d'un type déclaré : mêmes droits, mêmes filtres que la liste.
+     * §178 — un indicateur ou les groupes d'un graphique, sur les dossiers d'un type déclaré : mêmes droits, mêmes filtres que la liste.
      * {@code aggregate} vaut {@code count} ou {@code sum} (avec {@code field}, un nombre) ; {@code groupBy} : un champ SELECT, booléen
      * ou date. Jamais un champ sensible.
      */
@@ -834,11 +834,11 @@ class UiAppApiController {
                 .orElseThrow(() -> new WorkflowTaskNotFoundException("task"));
     }
 
-    /** Les personnes à qui la tâche peut être réaffectée : droits du cas d'usage (administrateurs), sans adresse e-mail. */
+    /** Les personnes à qui la tâche peut être réaffectée : droits du cas d'usage (administrateurs, responsable du groupe de la tâche §177), sans adresse e-mail. */
     @GetMapping("/app/{id}/api/tasks/{taskId}/assignable-users")
     ResponseEntity<?> assignable(@PathVariable("id") String id, @PathVariable("taskId") String taskId, Authentication authentication) {
         return answer(id, authentication, "task-assignable", null, scope -> ok(assignableUsers
-                .listAssignableUsers(linkOfTask(scope, taskId), scope.actor()).stream()
+                .listAssignableUsers(linkOfTask(scope, taskId), taskId, scope.actor()).stream()
                 // faute de nom connu, le nom affiché vaut l'adresse e-mail : on rend alors l'identifiant
                 .map(user -> new AssignableUser(user.userId(),
                         user.displayName() == null || user.displayName().contains("@") ? user.userId() : user.displayName()))

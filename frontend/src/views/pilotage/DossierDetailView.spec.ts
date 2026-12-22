@@ -235,6 +235,16 @@ describe('DossierDetailView phase 8', () => {
     expect(workflowsApi.reassignWorkflowTask).toHaveBeenCalledWith('link-1', 'task-1', 'user-2')
   })
 
+  it('lets a group responsible reassign the tasks marked for them', async () => {
+    vi.mocked(workflowsApi.getWorkflowTasks).mockResolvedValue(
+      asPage([{ taskId: 'task-1', name: 'Review', assignee: null, taskDefinitionKey: 'k', createTime: null, reassignable: true }]),
+    )
+    const responsible = await mountDetail(['DOSSIER_MANAGER'], true)
+    await responsible.findAll('.task-list button').find((b) => b.text() === 'Réassigner')!.trigger('click')
+    await flushPromises()
+    expect(workflowsApi.listAssignableUsers).toHaveBeenCalledWith('link-1', 'task-1')
+  })
+
   it('explains an empty user list instead of showing a bare select', async () => {
     vi.mocked(workflowsApi.listAssignableUsers).mockResolvedValue([])
     const admin = await mountDetail(['TENANT_ADMIN'])

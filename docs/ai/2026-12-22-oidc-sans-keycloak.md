@@ -129,11 +129,12 @@ refus ; `scripts/provision-tenant.sh` ; `docker/tenant`, `.env*.example`. Domain
 | 1 | Socle : réglages, appartenance, rôles, contrôles de démarrage, page de refus, fournisseur simulé, point du registre (§176) ; revue de sécurité indépendante | livré | |
 | 2 | Exploitation : `provision-tenant.sh` sans Keycloak (M2M laissé vide), guide Entra pas à pas, déconnexion, specs 02 et 03 | livré | |
 | 3 | Recette sur un vrai annuaire Entra de test, corrections, clôture de #185 | à faire | |
-| 4 | Machine-to-machine et MCP avec Entra : contrôle d'audience obligatoire, appartenance ; issue à ouvrir | à faire | |
+| 4 | Machine-to-machine et MCP avec Entra : jetons d'application, audience, client, annuaire ; suivi dans #185 (fait avant le lot 3, à la demande de l'auteur) | livré | |
 
 Lot 3 : il faut un annuaire Entra de test et le droit d'y créer une application.
 
-Prochaine action : lot 3 (annuaire Entra de test à fournir). Au lot 3, confirmer sur le vrai annuaire : la claim `email`,
+Prochaine action : lot 3 (annuaire Entra de test à fournir). Au lot 3, jouer aussi le §9 du guide (version du jeton,
+`idtyp`, `azp`, `scope` en `api://…/.default`) et confirmer sur le vrai annuaire : la claim `email`,
 le retour après déconnexion et les libellés du [guide](../guides/ENTRA-ID.md). La page de refus est couverte par la connexion complète côté serveur, pas par Playwright (elle n'est pas dans le SPA).
 
 ## Preuves

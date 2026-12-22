@@ -1,4 +1,4 @@
-# §177 — Chiffres et filtres de liste d'une interface applicative
+# §178 — Chiffres et filtres de liste d'une interface applicative
 
 > **Statut :** ouvert · point de premier niveau · [registre](README.md)
 

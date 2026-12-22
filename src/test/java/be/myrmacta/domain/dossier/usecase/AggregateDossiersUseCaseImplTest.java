@@ -34,7 +34,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-/** §177 — chiffres : mêmes droits que la recherche, jamais sur un champ sensible. */
+/** §178 — chiffres : mêmes droits que la recherche, jamais sur un champ sensible. */
 class AggregateDossiersUseCaseImplTest {
 
     private static final String TENANT = "tenant_dev";

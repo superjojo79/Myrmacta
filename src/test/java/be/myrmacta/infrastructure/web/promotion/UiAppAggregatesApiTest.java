@@ -34,7 +34,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Chiffres et filtres d'une interface applicative (§177) : chaîne HTTP réelle sur le PostgreSQL embarqué. */
+/** Chiffres et filtres d'une interface applicative (§178) : chaîne HTTP réelle sur le PostgreSQL embarqué. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(OidcClientTestConfiguration.class)

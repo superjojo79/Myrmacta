@@ -91,14 +91,23 @@ public class SecurityConfig {
      * (tests / local sans IdP), sinon décodeur qui refuse tout.
      */
     @Bean
-    JwtDecoder m2mJwtDecoder(M2mSecurityProperties properties) {
+    JwtDecoder m2mJwtDecoder(
+            M2mSecurityProperties properties,
+            OidcAccessProperties access,
+            @Value("${spring.security.oauth2.client.provider.oidc.issuer-uri:}") String browserIssuer) {
+        M2mAccessRules.verify(properties);
+        M2mAccessRules.verifyAgainstBrowserLogin(properties, access.tenantClaim(), browserIssuer);
         if (properties.issuerUri() != null && !properties.issuerUri().isBlank()) {
-            return JwtDecoders.fromIssuerLocation(properties.issuerUri());
+            NimbusJwtDecoder decoder = JwtDecoders.fromIssuerLocation(properties.issuerUri());
+            decoder.setJwtValidator(M2mAccessRules.validator(properties, properties.issuerUri()));
+            return decoder;
         }
         if (properties.jwtSecret() != null && !properties.jwtSecret().isBlank()) {
             SecretKeySpec key =
                     new SecretKeySpec(properties.jwtSecret().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-            return NimbusJwtDecoder.withSecretKey(key).build();
+            NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).build();
+            decoder.setJwtValidator(M2mAccessRules.validator(properties, null));
+            return decoder;
         }
         return token -> {
             throw new BadJwtException("M2M JWT resource server is not configured");
@@ -130,6 +139,7 @@ public class SecurityConfig {
             JwtDecoder m2mJwtDecoder,
             JwtAuthenticationConverter m2mJwtAuthenticationConverter,
             TenantProperties tenantProperties,
+            M2mSecurityProperties m2mSecurityProperties,
             SecurityHeadersCustomizer securityHeadersCustomizer)
             throws Exception {
         http.securityMatcher("/api/m2m/**")
@@ -140,7 +150,7 @@ public class SecurityConfig {
                         .decoder(m2mJwtDecoder)
                         .jwtAuthenticationConverter(m2mJwtAuthenticationConverter)))
                 .addFilterAfter(
-                        new M2mTenantValidationFilter(tenantProperties),
+                        new M2mTenantValidationFilter(tenantProperties, m2mSecurityProperties),
                         BearerTokenAuthenticationFilter.class);
         securityHeadersCustomizer.apply(http);
         return http.build();

@@ -59,7 +59,7 @@ final class DossierSpecifications {
         };
     }
 
-    /** §177 — le statut du dossier est l'un de ceux-là, ou celui de son dernier processus. */
+    /** §178 — le statut du dossier est l'un de ceux-là, ou celui de son dernier processus. */
     private static Predicate anyStatus(String tenantId, Set<String> wanted, Root<DossierJpaEntity> root, CriteriaQuery<?> query,
             CriteriaBuilder cb) {
         Subquery<Integer> latest = query.subquery(Integer.class);

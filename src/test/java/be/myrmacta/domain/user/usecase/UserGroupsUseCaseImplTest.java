@@ -133,4 +133,24 @@ class UserGroupsUseCaseImplTest {
         assertThat(useCase.groupsOf("bob")).containsExactlyInAnyOrder("RH", "COMPTABILITE");
         assertThat(useCase.groupsOf("stranger")).isEmpty();
     }
+
+    @Test
+    void onlyAKnownUserCanBeResponsible_andOtherChangesKeepTheResponsibles() {
+        useCase.create("RH", "Ressources humaines", null);
+
+        assertThatThrownBy(() -> useCase.addResponsible("RH", "typo")).isInstanceOf(UnknownUserException.class);
+        assertThatThrownBy(() -> useCase.addResponsible("RH", null)).isInstanceOf(UnknownUserException.class);
+        assertThatThrownBy(() -> useCase.addResponsible("INCONNU", "alice")).isInstanceOf(UserGroupNotFoundException.class);
+        useCase.addResponsible("RH", "alice");
+        useCase.addResponsible("RH", "alice");
+        useCase.addMember("RH", "bob");
+        useCase.update("RH", "RH", null);
+        useCase.removeMember("RH", "bob");
+
+        assertThat(useCase.get("RH").responsibleIds()).containsExactly("alice");
+        assertThat(useCase.get("RH").memberIds()).isEmpty();
+        useCase.removeResponsible("RH", "bob");
+        assertThat(useCase.removeResponsible("RH", "alice").responsibleIds()).isEmpty();
+        assertThat(useCase.get("RH").responsibleIds()).isEmpty();
+    }
 }

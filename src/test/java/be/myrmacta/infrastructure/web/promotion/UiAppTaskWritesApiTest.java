@@ -108,7 +108,7 @@ class UiAppTaskWritesApiTest {
         assertThat(postStatus("/app/tasks/api/tasks/" + otherTask + "/complete", user(alice), true)).isEqualTo(404);
         assertThat(postStatus("/app/tasks/api/tasks/inconnue/claim", user(alice), true)).isEqualTo(404);
         assertThat(get("/app/tasks/api/tasks", user(alice)).getContentAsString()).contains("\"claimed\":false");
-        // §177 : « mes dossiers » retient aussi celui dont une tâche m'est assignée, quel qu'en soit le créateur
+        // §178 : « mes dossiers » retient aussi celui dont une tâche m'est assignée, quel qu'en soit le créateur
         jdbc.update("update dossier set created_by = 'un-autre' where dossier_type_code = ?", declared);
         String mine = "/app/tasks/api/aggregates?type=" + declared + "&aggregate=count&mine=true";
         assertThat(JSON.readTree(get(mine, user(alice)).getContentAsString()).get("total").asInt()).isZero();

@@ -80,6 +80,17 @@ public class UserGroupAdminController {
         return UserGroupResponse.from(groups.removeMember(code, userId), displayNames());
     }
 
+    /** §177 — responsables du groupe. */
+    @PutMapping("/{code}/responsibles/{userId}")
+    public UserGroupResponse addUserGroupResponsible(@PathVariable String code, @PathVariable String userId) {
+        return UserGroupResponse.from(groups.addResponsible(code, userId), displayNames());
+    }
+
+    @DeleteMapping("/{code}/responsibles/{userId}")
+    public UserGroupResponse removeUserGroupResponsible(@PathVariable String code, @PathVariable String userId) {
+        return UserGroupResponse.from(groups.removeResponsible(code, userId), displayNames());
+    }
+
     private Map<String, String> displayNames() {
         return groups.directory().stream()
                 .collect(Collectors.toMap(KnownUser::userId, KnownUser::displayName, (first, second) -> first));

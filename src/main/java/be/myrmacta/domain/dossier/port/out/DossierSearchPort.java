@@ -15,7 +15,7 @@ public interface DossierSearchPort {
     DossierPage search(String tenantId, Filter filter, int page, int size);
 
     /**
-     * §177 — compte (ou somme de {@code sumField}) sur les dossiers retenus par le filtre, groupé par {@code groupBy} si donné.
+     * §178 — compte (ou somme de {@code sumField}) sur les dossiers retenus par le filtre, groupé par {@code groupBy} si donné.
      * Les noms de champ viennent de la définition validée du type. Au plus {@code limit} groupes.
      */
     List<DossierFigures.Group> aggregate(String tenantId, Filter filter, String groupBy, String sumField, int limit);

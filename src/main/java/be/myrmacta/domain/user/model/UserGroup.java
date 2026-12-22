@@ -9,12 +9,15 @@ import java.util.regex.Pattern;
  * viennent du groupe {@code idpGroup} porté par le jeton OIDC (claim de groupes enregistrée à la connexion). Le code est
  * la valeur posée comme groupe candidat d'une tâche (D-GROUP-ASSIGN).
  */
-public record UserGroup(String tenantId, String code, String label, String idpGroup, Set<String> memberIds) {
+public record UserGroup(String tenantId, String code, String label, String idpGroup, Set<String> memberIds,
+        /** §177 — responsables : ils peuvent confier une tâche du groupe à l'un de ses membres. Pas forcément membres. */
+        Set<String> responsibleIds) {
 
     public static final int MAX_CODE_CHARS = 64;
     public static final int MAX_LABEL_CHARS = 200;
     public static final int MAX_IDP_GROUP_CHARS = 256;
     public static final int MAX_MEMBERS = 500;
+    public static final int MAX_RESPONSIBLES = 20;
 
     private static final Pattern CODE = Pattern.compile("[A-Z][A-Z0-9_]{1," + (MAX_CODE_CHARS - 1) + "}");
 
@@ -40,6 +43,15 @@ public record UserGroup(String tenantId, String code, String label, String idpGr
         if (memberIds.size() > MAX_MEMBERS) {
             throw new IllegalArgumentException("a group has at most " + MAX_MEMBERS + " listed members");
         }
+        responsibleIds = responsibleIds == null ? Set.of() : Set.copyOf(responsibleIds);
+        if (responsibleIds.size() > MAX_RESPONSIBLES) {
+            throw new IllegalArgumentException("a group has at most " + MAX_RESPONSIBLES + " responsibles");
+        }
+    }
+
+    /** Groupe sans responsable. */
+    public UserGroup(String tenantId, String code, String label, String idpGroup, Set<String> memberIds) {
+        this(tenantId, code, label, idpGroup, memberIds, Set.of());
     }
 
     /** Membre listé ici, ou porteur du groupe d'IdP repris. */
@@ -48,7 +60,11 @@ public record UserGroup(String tenantId, String code, String label, String idpGr
     }
 
     public UserGroup withMembers(Set<String> members) {
-        return new UserGroup(tenantId, code, label, idpGroup, members);
+        return new UserGroup(tenantId, code, label, idpGroup, members, responsibleIds);
+    }
+
+    public UserGroup withResponsibles(Set<String> responsibles) {
+        return new UserGroup(tenantId, code, label, idpGroup, memberIds, responsibles);
     }
 
     private static boolean hasControl(String value) {

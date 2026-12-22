@@ -72,6 +72,8 @@ describe('workflow api client', () => {
       vi.mocked(axios.get).mockResolvedValue(ok([{ id: 'u1' }]))
       expect(await listAssignableUsers('l1')).toEqual([{ id: 'u1' }])
       expect(axios.get).toHaveBeenCalledWith('/api/workflow-links/l1/assignable-users')
+      await listAssignableUsers('l1', 't1')
+      expect(axios.get).toHaveBeenLastCalledWith('/api/workflow-links/l1/assignable-users', { params: { taskId: 't1' } })
     })
   })
 

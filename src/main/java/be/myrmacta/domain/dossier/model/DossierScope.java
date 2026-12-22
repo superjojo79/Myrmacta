@@ -4,7 +4,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Restriction d'une liste ou d'un chiffre (§177) : « l'un de ces statuts » et « mes dossiers ». Elle ne fait que restreindre : les droits
+ * Restriction d'une liste ou d'un chiffre (§178) : « l'un de ces statuts » et « mes dossiers ». Elle ne fait que restreindre : les droits
  * par type de dossier restent ceux de la recherche.
  *
  * @param anyStatus statuts admis, du dossier ({@link DossierStatus}) ou du dernier processus ; vide : tous

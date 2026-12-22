@@ -13,7 +13,7 @@ import org.hibernate.type.StandardBasicTypes;
  *   <li>{@code flow_jsonb_text(fields, name)} : la chaîne JSON ou {@code null} (revue D2 : un tableau ou un entier stocké sous un champ date
  *       n'entre jamais dans une comparaison de texte) ;</li>
  *   <li>{@code flow_jsonb_scalar(fields, name)} : le texte d'une chaîne, d'un nombre ou d'un booléen JSON, sinon {@code null}
- *       (§177, clé d'un regroupement) ;</li>
+ *       (§178, clé d'un regroupement) ;</li>
  *   <li>{@code flow_jsonb_number(fields, name)} : le nombre ou {@code null} si la valeur n'est pas un nombre JSON — jamais de
  *       conversion qui échoue sur une ligne atypique.</li>
  * </ul>

@@ -32,7 +32,7 @@ test('E2E-GROUP-2 an administrator creates a group and adds a known user to it',
   await expect(juridique).toContainText('Aucun membre listé.')
 
   await juridique.getByTestId('group-member-select-JURIDIQUE').selectOption('user-2')
-  await juridique.getByRole('button', { name: 'Ajouter' }).click()
+  await juridique.getByRole('button', { name: 'Ajouter', exact: true }).click()
   await expect(juridique).toContainText('Grace Hopper (grace@example.com)')
   await expect(juridique).not.toContainText('Aucun membre listé.')
 })

@@ -178,7 +178,8 @@ public class WorkflowConfig {
             WorkflowParticipantPort participantPort,
             DossierAccessPolicy dossierAccessPolicy,
             SendNotificationUseCase sendNotificationUseCase,
-            KnownUserRepository knownUserRepository) {
+            KnownUserRepository knownUserRepository,
+            UserGroupsUseCase userGroups) {
         return new WorkflowLinkVisualizationUseCaseImpl(
                 tenantProperties.id(),
                 linkRepository,
@@ -190,7 +191,9 @@ public class WorkflowConfig {
                 participantPort,
                 dossierAccessPolicy,
                 sendNotificationUseCase,
-                knownUserRepository);
+                knownUserRepository,
+                userGroups,
+                java.time.Clock.systemUTC());
     }
 
     /** TODO §114 (D-GROUP-REASSIGN) — réaffecter une tâche à un autre groupe, tracé dans le dossier. */

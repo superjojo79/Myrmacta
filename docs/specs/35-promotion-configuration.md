@@ -107,7 +107,7 @@ et `flowable:connectorInstanceId="{{connector:NOM}}"` devient l'identifiant de l
 
 | Artefact | Répertoire | Contenu | À l'import |
 |---|---|---|---|
-| `USER_GROUP` | `user-groups/` | code, libellé, `idpGroup` ; jamais les membres | création avec l'`idpGroup` du bundle (`{{paramètre}}` accepté, absent = bloqué) ; en mise à jour, seul le libellé change |
+| `USER_GROUP` | `user-groups/` | code, libellé, `idpGroup` ; jamais les membres ni les responsables (§177) | création avec l'`idpGroup` du bundle (`{{paramètre}}` accepté, absent = bloqué) ; en mise à jour, seul le libellé change |
 | `DOSSIER_TYPE` | `dossier-types/` | tranche 1 | tranche 1 ; avertissement pour une clé de template sans version active ni template dans le bundle |
 | `TASK_QUESTION_SCHEMA` | `task-question-schemas/` | tranche 1 | tranche 1 |
 | `DOCUMENT_TEMPLATE` | `document-templates/` | version active d'une combinaison clé, variante, langue ; fichier `clé.variante.langue` | nouvelle version **DRAFT**, jamais activée ; *Inchangé* si la version active ou un brouillon est identique ; taille et syntaxe contrôlées |

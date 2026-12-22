@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import axios from 'axios'
 import {
   addUserGroupMember,
+  addUserGroupResponsible,
   createUserGroup,
   deleteUserGroup,
   listUserDirectory,
   listUserGroupOptions,
   listUserGroups,
   removeUserGroupMember,
+  removeUserGroupResponsible,
   updateUserGroup,
 } from './userGroups'
 
@@ -45,6 +47,15 @@ describe('userGroups api', () => {
     await removeUserGroupMember('RH', 'a/b|c')
     expect(axios.put).toHaveBeenCalledWith('/api/user-groups/RH/members/a%2Fb%7Cc')
     expect(axios.delete).toHaveBeenCalledWith('/api/user-groups/RH/members/a%2Fb%7Cc')
+  })
+
+  it('designates and removes a responsible, encoding the subject', async () => {
+    vi.mocked(axios.put).mockResolvedValue({ data: { code: 'RH' } })
+    vi.mocked(axios.delete).mockResolvedValue({ data: { code: 'RH' } })
+    await addUserGroupResponsible('RH', 'a/b|c')
+    await removeUserGroupResponsible('RH', 'a/b|c')
+    expect(axios.put).toHaveBeenCalledWith('/api/user-groups/RH/responsibles/a%2Fb%7Cc')
+    expect(axios.delete).toHaveBeenCalledWith('/api/user-groups/RH/responsibles/a%2Fb%7Cc')
   })
 
   it('lists the group options readable by any signed-in user', async () => {

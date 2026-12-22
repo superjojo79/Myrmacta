@@ -26,7 +26,7 @@ public interface WorkflowEnginePort {
     Optional<String> findFormKeyByTaskId(String taskId);
 
     /**
-     * §177 — les identifiants de dossier (variable {@code dossierId}) des tâches actives assignées à cet utilisateur ; vide s'il
+     * §178 — les identifiants de dossier (variable {@code dossierId}) des tâches actives assignées à cet utilisateur ; vide s'il
      * en a plus de {@code max} (jamais de résultat tronqué).
      */
     Optional<List<String>> findDossierIdsByAssignee(String userId, int max);

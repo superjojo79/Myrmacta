@@ -282,6 +282,11 @@ app:
       # (comportement historique, un seul client M2M de confiance). À renseigner avant d'accorder
       # l'accès /api/m2m/mcp à un second client M2M (revue adversariale A3-M2, TODO §56).
       trusted-client-ids: ${M2M_TRUSTED_CLIENT_IDS:}
+      # Issue #185 (§176) — connexion directe (Entra ID) : claim d'appartenance autre que tenant_id. L'audience, la valeur
+      # attendue et les clients de confiance sont alors obligatoires, et seuls les jetons d'application sont acceptés.
+      audience: ${APP_SECURITY_M2M_AUDIENCE:}
+      tenant-claim: ${APP_SECURITY_M2M_TENANT_CLAIM:tenant_id}
+      tenant-claim-value: ${APP_SECURITY_M2M_TENANT_CLAIM_VALUE:}
   workflow:
     reserve-timeout: 5m
     outbox:

@@ -94,7 +94,7 @@ public final class SearchDossiersUseCaseImpl implements SearchDossiersUseCase {
                 tenantId, filter.withFieldPredicates(fieldPredicates(tenantId, query)).withScope(query.scope()), query.page(), query.size()));
     }
 
-    /** §177 — au-delà, le chiffre est refusé plutôt que tronqué en silence. */
+    /** §178 — au-delà, le chiffre est refusé plutôt que tronqué en silence. */
     static final int MAX_GROUPS = 1000;
 
     @Override

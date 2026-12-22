@@ -70,7 +70,7 @@ n'est servie. Le contrat entre le renderer et l'API du portail reste à fixer (l
 **Contrat de lecture complété (2026-12-22).** Pour qu'un renderer afficher ce que le moteur sait, l'API de lecture du portail ajoute, sans rien
 retirer : `workflowStatus` sur `GET /app/<id>/api/dossiers/{id}` (statut du parcours en cours, à défaut du dernier ; `null` si aucun parcours
 n'a démarré ; absent des listes) ; sur chaque tâche de `GET /app/<id>/api/tasks`, `key` (identifiant de l'élément BPMN), `workflowStatus` et
-`dossierFields` (champs déclarés du dossier, sensibles masqués par le cas d'usage comme dans le détail).
+`dossierFields` (champs déclarés du dossier, jamais les champs sensibles, comme dans les listes).
 
 **Index des fichiers (2026-12-22).** `GET /app/<id>/_ui` (avec ou sans `/` final) rend `{"files":[…]}` : les chemins des fichiers de l'interface, triés,
 limités aux types servis (`yaml`, `yml`, `json`, `svg`). Le renderer en a besoin : il ne peut pas deviner les écrans qu'aucune navigation ne cite.

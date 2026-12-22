@@ -19,6 +19,9 @@ import be.myrmacta.application.workflow.ManualStartOrchestrator;
 import be.myrmacta.domain.dossier.model.DossierStatus;
 import be.myrmacta.domain.dossier.port.in.CreateDossierUseCase;
 import be.myrmacta.domain.dossier.port.in.UpdateDossierStatusUseCase;
+import be.myrmacta.domain.dossier.port.in.UpdateDossierFieldsUseCase;
+import be.myrmacta.domain.dossier.model.DossierConflictException;
+import jakarta.servlet.http.HttpServletRequest;
 import be.myrmacta.domain.workflow.port.in.ClaimWorkflowTaskUseCase;
 import be.myrmacta.domain.workflow.port.in.CompleteTaskUseCase;
 import be.myrmacta.domain.workflow.port.in.ListMyTasksUseCase;
@@ -58,6 +61,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -92,6 +96,7 @@ class UiAppApiController {
     private final ListMyTasksUseCase tasks;
     private final be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows;
     private final CreateDossierUseCase createDossier;
+    private final UpdateDossierFieldsUseCase updateFields;
     private final UpdateDossierStatusUseCase updateStatus;
     private final ManualStartOrchestrator starter;
     private final ClaimWorkflowTaskUseCase claimTask;
@@ -115,6 +120,7 @@ class UiAppApiController {
             ListMyTasksUseCase tasks,
             be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows,
             CreateDossierUseCase createDossier,
+            UpdateDossierFieldsUseCase updateFields,
             UpdateDossierStatusUseCase updateStatus,
             ManualStartOrchestrator starter,
             ClaimWorkflowTaskUseCase claimTask,
@@ -125,6 +131,7 @@ class UiAppApiController {
             AccessContextFactory accessContextFactory,
             TenantProperties tenantProperties) {
         this.createDossier = createDossier;
+        this.updateFields = updateFields;
         this.updateStatus = updateStatus;
         this.starter = starter;
         this.claimTask = claimTask;
@@ -154,7 +161,7 @@ class UiAppApiController {
     record TypeResponse(String code, String label, List<FieldResponse> fields) {}
 
     record DossierItem(UUID id, String reference, String label, String dossierTypeCode, String status, Instant createdAt, Instant updatedAt,
-            Map<String, Object> fields, String workflowStatus) {}
+            Map<String, Object> fields, String workflowStatus, Long version) {}
 
     record DossierPageResponse(List<DossierItem> content, int page, int size, long totalElements, int totalPages) {}
 
@@ -336,7 +343,7 @@ class UiAppApiController {
             }
         }
         return new DossierItem(item.id(), item.reference(), item.label(), item.dossierTypeCode(), item.status().name(), item.createdAt(),
-                item.updatedAt(), fields, null);
+                item.updatedAt(), fields, null, null);
     }
 
     @GetMapping("/app/{id}/api/dossiers/{dossierId}")
@@ -357,7 +364,7 @@ class UiAppApiController {
             }
             return ok(new DossierItem(dossier.id(), dossier.reference(), dossier.label(), dossier.dossierTypeCode(), dossier.status().name(),
                     dossier.createdAt(), dossier.updatedAt() != null ? dossier.updatedAt() : dossier.createdAt(), fields,
-                    workflows.latest(dossier.id()).map(be.myrmacta.domain.dossier.model.DossierWorkflowLink::status).orElse(null)));
+                    workflows.latest(dossier.id()).map(be.myrmacta.domain.dossier.model.DossierWorkflowLink::status).orElse(null), dossier.version()));
         });
     }
 
@@ -500,9 +507,7 @@ class UiAppApiController {
                 dossier = createDossier.create(new CreateDossierUseCase.CreateDossierCommand(tenantProperties.id(), type.code(), label,
                         fields, scope.actor().userId()), scope.actor());
             } catch (DossierFieldValidationException e) {
-                // le champ et le code seulement (comme pour les connecteurs) : jamais la valeur saisie
-                return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(new ValidationResponse(
-                        e.errors().stream().map(error -> new FieldErrorResponse(error.field(), error.code())).toList()));
+                return invalid(e);
             }
             SecurityAuditLog.uiAppApi(scope.viewer().userId(), id, "dossier-create-target", "attempt", dossier.id());
             try {
@@ -525,6 +530,51 @@ class UiAppApiController {
                 return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).cacheControl(CacheControl.noStore()).build();
             }
         });
+    }
+
+    record UpdateFieldsRequest(Map<String, Object> fields, Long expectedVersion) {}
+
+    record UpdatedResponse(UUID id, long version) {}
+
+    /**
+     * Modification des champs (A3c.2) : même cas d'usage que {@code PATCH /api/dossiers/{id}/fields} (droit d'édition, statut,
+     * règles du type, champs pilotés par le processus refusés), borné aux types de l'interface. La version lue est obligatoire :
+     * pas d'écrasement silencieux (409).
+     */
+    @PatchMapping("/app/{id}/api/dossiers/{dossierId}")
+    ResponseEntity<?> update(@PathVariable("id") String id, @PathVariable("dossierId") UUID dossierId,
+            @RequestBody(required = false) UpdateFieldsRequest request, HttpServletRequest httpRequest, Authentication authentication) {
+        return answer(id, authentication, "dossier-update", dossierId, scope -> {
+            if (!writeAllowed(scope)) {
+                return tooMany();
+            }
+            Dossier dossier = dossiers.get(dossierId, scope.actor());
+            if (!scope.manifest().dossierTypes().contains(dossier.dossierTypeCode())) {
+                return notFound();
+            }
+            if (request == null || request.fields() == null || request.fields().isEmpty() || request.fields().size() > MAX_VARIABLES
+                    || request.expectedVersion() == null) {
+                throw new IllegalArgumentException("fields");
+            }
+            try {
+                var result = updateFields.update(new UpdateDossierFieldsUseCase.UpdateDossierFieldsCommand(dossierId, request.fields(),
+                        scope.actor().userId(), request.expectedVersion()), scope.actor());
+                for (String field : result.sensitiveFieldsChanged()) {
+                    SecurityAuditLog.sensitiveFieldChanged(httpRequest, authentication, dossierId, field);
+                }
+                return ok(new UpdatedResponse(dossierId, result.dossier().version()));
+            } catch (DossierFieldValidationException e) {
+                return invalid(e);
+            } catch (DossierConflictException e) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore()).build();
+            }
+        });
+    }
+
+    private static ResponseEntity<ValidationResponse> invalid(DossierFieldValidationException e) {
+        // le champ et le code seulement (comme pour les connecteurs) : jamais la valeur saisie
+        return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(new ValidationResponse(
+                e.errors().stream().map(error -> new FieldErrorResponse(error.field(), error.code())).toList()));
     }
 
     /** « M'assigner » : les mêmes droits que {@code /api/workflow-links/…/claim}, bornés aux dossiers des types de l'interface. */

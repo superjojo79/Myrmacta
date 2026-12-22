@@ -116,11 +116,27 @@ class UiAppDossierCreateApiTest {
         assertThat(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/app/creation/api/tasks")
                         .with(user(alice))).andReturn().getResponse().getContentAsString()).contains(id);
 
+        String path = "/app/creation/api/dossiers/" + id;
+        long version = JSON.readTree(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path)
+                .with(user(alice))).andReturn().getResponse().getContentAsString()).get("version").asLong();
+        assertThat(update(path, user(bob), version, "x").getStatus()).isEqualTo(404);
+        assertThat(update(path, user(alice), version + 1, "x").getStatus()).isEqualTo(409);
+        assertThat(update(path, user(alice), null, "x").getStatus()).isEqualTo(400);
+        assertThat(update(path, user(alice), version, "").getContentAsString()).contains("\"code\":\"REQUIRED\"");
+        assertThat(update(path, user(alice), version, "Facture 2").getStatus()).isEqualTo(200);
+        assertThat(read(id, alice).get("fields").get("objet").asString()).isEqualTo("Facture 2");
+
         int before = dossiersOf(broken, alice).size();
         assertThat(create(user(alice), "{\"type\":\"" + broken + "\"}", true).getStatus()).isEqualTo(422);
         JsonNode after = dossiersOf(broken, alice);
         assertThat(after.size()).isEqualTo(before + 1);
         assertThat(after.get(0).get("status").asString()).isEqualTo("CLOTURE");
+    }
+
+    private MockHttpServletResponse update(String path, RequestPostProcessor who, Long version, String objet) throws Exception {
+        String body = "{\"fields\":{\"objet\":\"" + objet + "\"}" + (version == null ? "" : ",\"expectedVersion\":" + version) + "}";
+        return mockMvc.perform(patch(path).with(who).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andReturn().getResponse();
     }
 
     private JsonNode read(String id, String who) throws Exception {

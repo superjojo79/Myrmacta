@@ -255,6 +255,16 @@ app:
     oidc:
       # TODO §114 : claim du jeton qui porte les groupes de l'utilisateur (groupes d'un service repris par un groupe Myrmacta).
       groups-claim: ${APP_SECURITY_OIDC_GROUPS_CLAIM:groups}
+      # Issue #185 — appartenance et rôles lus dans l'ID token. Défauts = forme Keycloak ; Microsoft Entra ID : tid + GUID de
+      # l'annuaire, roles + noms des app roles (valeurs séparées par des virgules).
+      tenant-claim: ${APP_SECURITY_OIDC_TENANT_CLAIM:tenant_id}
+      tenant-claim-value: ${APP_SECURITY_OIDC_TENANT_CLAIM_VALUE:}   # vide : app.tenant.id (claim tenant_id seulement)
+      roles-claim: ${APP_SECURITY_OIDC_ROLES_CLAIM:realm_access.roles}
+      roles:
+        tenant-admin: ${APP_SECURITY_OIDC_ROLES_TENANT_ADMIN:TENANT_ADMIN}
+        workflow-admin: ${APP_SECURITY_OIDC_ROLES_WORKFLOW_ADMIN:WORKFLOW_ADMIN}
+        dossier-manager: ${APP_SECURITY_OIDC_ROLES_DOSSIER_MANAGER:DOSSIER_MANAGER}
+        dossier-viewer: ${APP_SECURITY_OIDC_ROLES_DOSSIER_VIEWER:DOSSIER_VIEWER}
     headers:
       enabled: ${APP_SECURITY_HEADERS_ENABLED:true}
       # Pairs TCP immédiats de confiance pour l'émission HSTS (A4-HSTS-001). Défaut = loopback +

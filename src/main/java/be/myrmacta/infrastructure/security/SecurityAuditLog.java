@@ -1,10 +1,13 @@
 package be.myrmacta.infrastructure.security;
 
+import be.myrmacta.infrastructure.tenant.TenantMembership;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 
 /**
  * Structured security-relevant events, kept separate from the request's own (often generic)
@@ -28,6 +31,22 @@ public final class SecurityAuditLog {
                 request.getMethod(),
                 request.getRequestURI(),
                 claimedTenantId);
+    }
+
+    /**
+     * Refus d'une connexion OIDC (issue #185). Avec la claim {@code tenant_id}, l'événement {@code tenant_mismatch} et sa
+     * valeur sont conservés ; une claim réglée peut porter n'importe quoi, sa valeur n'est pas écrite.
+     */
+    public static void oidcAccessRefused(HttpServletRequest request, TenantMembership membership, OidcUser user,
+            TenantMembership.Refusal reason) {
+        if (membership.readsDefaultClaim()) {
+            tenantMismatch(request, membership.claimedTenantId(user));
+        }
+        LOGGER.warn(
+                "event=oidc_access_refused method={} path={} reason={}",
+                request.getMethod(),
+                request.getRequestURI(),
+                reason.name().toLowerCase(Locale.ROOT));
     }
 
     /** A request was denied by an {@code AccessDeniedException} raised from a use case. */

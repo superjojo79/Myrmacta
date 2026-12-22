@@ -73,6 +73,16 @@ final class FakeOidcProvider {
         });
     }
 
+    /** Jeton d'accès signé avec la clé publiée : les claims du test s'ajoutent à l'émetteur et à la durée de vie. */
+    String accessToken(Map<String, Object> claims) {
+        var set = new JWTClaimsSet.Builder()
+                .issuer(issuer())
+                .issueTime(Date.from(Instant.now()))
+                .expirationTime(Date.from(Instant.now().plusSeconds(300)));
+        claims.forEach(set::claim);
+        return sign(set.build());
+    }
+
     private String idToken() {
         var claims = new JWTClaimsSet.Builder()
                 .issuer(issuer())
@@ -81,8 +91,12 @@ final class FakeOidcProvider {
                 .expirationTime(Date.from(Instant.now().plusSeconds(300)))
                 .claim("nonce", nonce);
         idTokenClaims.forEach(claims::claim);
+        return sign(claims.build());
+    }
+
+    private String sign(JWTClaimsSet claims) {
         try {
-            var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("test").build(), claims.build());
+            var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("test").build(), claims);
             jwt.sign(new RSASSASigner(key));
             return jwt.serialize();
         } catch (JOSEException e) {

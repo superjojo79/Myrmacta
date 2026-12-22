@@ -23,6 +23,10 @@ class ProvisionTenantEntraScriptTest {
     @TempDir
     Path dir;
 
+    private static final String API = "aaaaaaaa-1111-2222-3333-444444444444";
+    private static final String CLIENT = "bbbbbbbb-1111-2222-3333-444444444444";
+    private static final String OTHER_CLIENT = "cccccccc-1111-2222-3333-444444444444";
+
     private record Run(int exit, String stderr) {}
 
     private Run provision(Map<String, String> environment, String... options) throws IOException, InterruptedException {
@@ -73,6 +77,35 @@ class ProvisionTenantEntraScriptTest {
         assertThat(dir.resolve("tenant_b.realm.json")).doesNotExist();
         assertThat(dir.resolve("tenant_b.compose.env")).exists();
         assertThat(dir.resolve("tenant_b.apache.conf")).exists();
+    }
+
+    @Test
+    void machineCallsAreConfiguredWhenTheApiAndItsClientsAreGiven() throws Exception {
+        Run run = provision(Map.of(), "--instance-dir", dir.toString(), "--port", "8082", "--entra", DIRECTORY,
+                "--entra-api", API.toUpperCase(), "--entra-client", CLIENT, "--entra-client", OTHER_CLIENT.toUpperCase());
+
+        assertThat(run.exit()).as(run.stderr()).isZero();
+        assertThat(settings()).contains(
+                "OAUTH2_ISSUER_URI=https://login.microsoftonline.com/" + DIRECTORY + "/v2.0",
+                "APP_SECURITY_M2M_AUDIENCE=" + API,
+                "APP_SECURITY_M2M_TENANT_CLAIM=tid",
+                "APP_SECURITY_M2M_TENANT_CLAIM_VALUE=" + DIRECTORY,
+                "M2M_TRUSTED_CLIENT_IDS=" + CLIENT + "," + OTHER_CLIENT);
+    }
+
+    @Test
+    void refusesHalfOrMalformedMachineSettings() throws Exception {
+        for (List<String> options : List.of(
+                List.of("--entra", DIRECTORY, "--entra-api", API),
+                List.of("--entra", DIRECTORY, "--entra-client", CLIENT),
+                List.of("--entra", DIRECTORY, "--entra-api", "api://myrmacta", "--entra-client", CLIENT),
+                List.of("--entra", DIRECTORY, "--entra-api", API, "--entra-client", "a,b"),
+                List.of("--entra-api", API, "--entra-client", CLIENT))) {
+            List<String> command = new ArrayList<>(List.of("--instance-dir", dir.toString(), "--port", "8082"));
+            command.addAll(options);
+            assertThat(provision(Map.of(), command.toArray(String[]::new)).exit()).as(options.toString()).isNotZero();
+        }
+        assertThat(dir.resolve("tenant_b.env")).doesNotExist();
     }
 
     /** La claim {@code tid} d'Entra est en minuscules et la comparaison est exacte. */

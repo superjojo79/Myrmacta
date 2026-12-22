@@ -37,7 +37,7 @@ public final class OidcStartupGuard implements InitializingBean {
     }
 
     /** Un segment {@code common} etc. de l'émetteur ; un realm Keycloak ({@code /realms/common}) n'en est pas un. */
-    private static boolean acceptsSeveralDirectories(String issuer) {
+    public static boolean acceptsSeveralDirectories(String issuer) {
         if (issuer == null || issuer.isBlank()) {
             return false;
         }

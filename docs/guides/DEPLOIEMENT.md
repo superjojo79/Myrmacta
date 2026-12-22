@@ -315,7 +315,9 @@ Deux décodeurs sont supportés (`app.security.m2m.*`, un seul actif à la fois)
 | HMAC HS256 | `M2M_JWT_SECRET` | **dev/test uniquement** — refusé au démarrage hors profils `local`/`test` (D-43) |
 | Émetteur OIDC réel | `OAUTH2_ISSUER_URI` | seul mécanisme valide en production |
 
-Pour la production, provisionner **un client Keycloak `client_credentials` dédié par tenant** (pas le
+Sans Keycloak (connexion directe à Entra ID), voir [ENTRA-ID.md §9](ENTRA-ID.md#9-appels-machine-et-mcp-facultatif).
+
+Pour la production avec Keycloak, provisionner **un client Keycloak `client_credentials` dédié par tenant** (pas le
 client BFF partagé) :
 
 1. Créer le client : `serviceAccountsEnabled: true`, `standardFlowEnabled: false`,

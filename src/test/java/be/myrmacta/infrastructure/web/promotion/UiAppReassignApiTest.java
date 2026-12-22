@@ -104,6 +104,21 @@ class UiAppReassignApiTest {
         assertThat(send(api + "/" + task + "/reassign", admin(), "{\"assigneeId\":\"" + alice + "\"}")).isEqualTo(204);
         assertThat(get(api, user(alice)).getContentAsString()).contains("\"mine\":true");
 
+        // CSRF exigé ; un dossier d'un type non déclaré reste invisible
+        assertThat(postStatus(api + "/" + task + "/reassign", admin(), false)).isEqualTo(403);
+        assertThat(postStatus(api + "/" + task + "/reassign-group", user(alice), false)).isEqualTo(403);
+        String other = "AUTRE_" + suffix;
+        configure(other, "traiterB" + suffix, group, List.of(alice));
+        String otherDossier = startWorkflow(other, "traiterB" + suffix, alice);
+        String otherTask = null;
+        for (JsonNode candidate : JSON.readTree(get("/api/workflow-tasks/mine?size=100", user(alice)).getContentAsString()).get("content")) {
+            if (candidate.get("dossierId").asString().equals(otherDossier)) {
+                otherTask = candidate.get("taskId").asString();
+            }
+        }
+        assertThat(otherTask).isNotNull();
+        assertThat(send(api + "/" + otherTask + "/reassign-group", user(alice), "{\"groupCode\":\"" + next + "\"}")).isEqualTo(404);
+
         // réassigner à un groupe : un éditeur du dossier, vers un groupe de l'interface seulement
         assertThat(send(api + "/" + task + "/reassign-group", user(alice), "{\"groupCode\":\"" + hidden + "\"}")).isEqualTo(400);
         assertThat(send(api + "/inconnue/reassign-group", user(alice), "{\"groupCode\":\"" + next + "\"}")).isEqualTo(404);

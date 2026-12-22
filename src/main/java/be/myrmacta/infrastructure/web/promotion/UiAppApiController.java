@@ -727,7 +727,10 @@ class UiAppApiController {
     ResponseEntity<?> assignable(@PathVariable("id") String id, @PathVariable("taskId") String taskId, Authentication authentication) {
         return answer(id, authentication, "task-assignable", null, scope -> ok(assignableUsers
                 .listAssignableUsers(linkOfTask(scope, taskId), scope.actor()).stream()
-                .map(user -> new AssignableUser(user.userId(), user.displayName())).toList()));
+                // faute de nom connu, le nom affiché vaut l'adresse e-mail : on rend alors l'identifiant
+                .map(user -> new AssignableUser(user.userId(),
+                        user.displayName() == null || user.displayName().contains("@") ? user.userId() : user.displayName()))
+                .toList()));
     }
 
     /** Les groupes que l'interface nomme dans ses rôles : les seules destinations proposées (jamais l'annuaire des groupes). */
@@ -752,6 +755,8 @@ class UiAppApiController {
                 throw new IllegalArgumentException("assigneeId");
             }
             transaction.executeWithoutResult(status -> reassignTask.reassign(linkId, taskId, request.assigneeId(), scope.actor()));
+            // après succès : la cible a été acceptée par le cas d'usage
+            SecurityAuditLog.uiAppReassigned(scope.viewer().userId(), id, "user", request.assigneeId());
             return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
         });
     }
@@ -770,6 +775,7 @@ class UiAppApiController {
                 throw new IllegalArgumentException("groupCode");
             }
             transaction.executeWithoutResult(status -> reassignGroup.reassign(linkId, taskId, request.groupCode(), scope.actor()));
+            SecurityAuditLog.uiAppReassigned(scope.viewer().userId(), id, "group", request.groupCode());
             return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
         });
     }

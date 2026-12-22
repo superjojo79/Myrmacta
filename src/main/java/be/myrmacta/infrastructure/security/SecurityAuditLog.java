@@ -59,6 +59,12 @@ public final class SecurityAuditLog {
         LOGGER.info("event=ui_app_api principal={} appId={} operation={} dossierId={} outcome={}", userId, appId, operation, dossierId, outcome);
     }
 
+    /** Réaffectation d'une tâche depuis une interface : la cible (personne ou groupe de l'interface), telle que le cas d'usage l'a acceptée. */
+    public static void uiAppReassigned(String userId, String appId, String targetKind, String target) {
+        LOGGER.info("event=ui_app_reassigned principal={} appId={} targetKind={} target={}", userId, appId, targetKind,
+                target.replaceAll("[\\r\\n\\t ]", "_"));
+    }
+
     /**
      * Administration des overlays (§163, lot 4b) : opération, résultat et nombre d'overlays touchés. Jamais la valeur saisie
      * (empreinte, identifiant de clé) : elle vient de l'appelant et ne doit pas fabriquer de lignes de journal.

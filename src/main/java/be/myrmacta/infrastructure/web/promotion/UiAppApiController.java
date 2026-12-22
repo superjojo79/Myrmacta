@@ -13,7 +13,14 @@ import be.myrmacta.domain.dossier.port.in.GetDossierTypeUseCase;
 import be.myrmacta.domain.dossier.port.in.GetDossierUseCase;
 import be.myrmacta.domain.dossier.port.in.ListDossierRelationsUseCase;
 import be.myrmacta.domain.workflow.model.MyWorkflowTask;
+import be.myrmacta.domain.workflow.model.WorkflowTaskNotFoundException;
+import be.myrmacta.domain.workflow.port.in.ClaimWorkflowTaskUseCase;
+import be.myrmacta.domain.workflow.port.in.CompleteTaskUseCase;
 import be.myrmacta.domain.workflow.port.in.ListMyTasksUseCase;
+import be.myrmacta.domain.workflow.port.out.WorkflowEnginePort;
+import be.myrmacta.infrastructure.web.dossier.DossierAccessGuard;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import be.myrmacta.infrastructure.web.ListSorts;
 import be.myrmacta.infrastructure.web.PageQueryParser;
 import be.myrmacta.domain.dossier.port.in.SearchDossiersUseCase;
@@ -46,6 +53,8 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -76,6 +85,12 @@ class UiAppApiController {
     private final ListDossierRelationsUseCase relations;
     private final ListMyTasksUseCase tasks;
     private final be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows;
+    private final ClaimWorkflowTaskUseCase claimTask;
+    private final CompleteTaskUseCase completeTask;
+    private final WorkflowEnginePort engine;
+    private final DossierAccessGuard accessGuard;
+    private final TransactionTemplate transaction;
+    private final SlidingWindowRateLimiter writeLimiter = new SlidingWindowRateLimiter(Clock.systemUTC());
     private final AccessContextFactory accessContextFactory;
     private final TenantProperties tenantProperties;
     private final SlidingWindowRateLimiter rateLimiter = new SlidingWindowRateLimiter(Clock.systemUTC());
@@ -90,8 +105,18 @@ class UiAppApiController {
             ListDossierRelationsUseCase relations,
             ListMyTasksUseCase tasks,
             be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows,
+            ClaimWorkflowTaskUseCase claimTask,
+            CompleteTaskUseCase completeTask,
+            WorkflowEnginePort engine,
+            DossierAccessGuard accessGuard,
+            PlatformTransactionManager transactionManager,
             AccessContextFactory accessContextFactory,
             TenantProperties tenantProperties) {
+        this.claimTask = claimTask;
+        this.completeTask = completeTask;
+        this.engine = engine;
+        this.accessGuard = accessGuard;
+        this.transaction = new TransactionTemplate(transactionManager);
         this.apps = apps;
         this.groups = groups;
         this.types = types;
@@ -169,7 +194,7 @@ class UiAppApiController {
         ResponseEntity<?> response;
         try {
             response = handler.apply(scope.get());
-        } catch (DossierNotFoundException | be.myrmacta.domain.dossier.model.AccessDeniedException e) {
+        } catch (DossierNotFoundException | WorkflowTaskNotFoundException | be.myrmacta.domain.dossier.model.AccessDeniedException e) {
             response = notFound();
         } catch (IllegalArgumentException e) {
             response = ResponseEntity.status(HttpStatus.BAD_REQUEST).cacheControl(CacheControl.noStore()).build();
@@ -386,6 +411,65 @@ class UiAppApiController {
                 }
             }
             return ok(new TaskPageResponse(items, result.page(), result.size(), result.page() + 1 < result.totalPages()));
+        });
+    }
+
+    static final int WRITE_RATE_PER_MINUTE = 60;
+    static final int MAX_VARIABLES = 100;
+
+    record CompleteRequest(Map<String, Object> variables) {}
+
+    /** Le dossier d'une tâche, à condition que son type soit déclaré par l'interface ; sinon 404 (même réponse qu'une tâche inconnue). */
+    private Dossier declaredDossierOf(Scope scope, String taskId) {
+        String processInstanceId = engine.findProcessInstanceIdByTaskId(taskId)
+                .orElseThrow(() -> new WorkflowTaskNotFoundException("task"));
+        String dossierId = engine.findDossierIdVariable(processInstanceId).orElseThrow(() -> new WorkflowTaskNotFoundException("task"));
+        Dossier dossier = dossiers.get(UUID.fromString(dossierId), scope.actor());
+        if (!scope.manifest().dossierTypes().contains(dossier.dossierTypeCode())) {
+            throw new WorkflowTaskNotFoundException("task");
+        }
+        return dossier;
+    }
+
+    private boolean writeAllowed(Scope scope) {
+        return writeLimiter.tryConsume(scope.viewer().userId(), WRITE_RATE_PER_MINUTE);
+    }
+
+    private static ResponseEntity<Void> tooMany() {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "10").cacheControl(CacheControl.noStore()).build();
+    }
+
+    /** « M'assigner » : les mêmes droits que {@code /api/workflow-links/…/claim}, bornés aux dossiers des types de l'interface. */
+    @PostMapping("/app/{id}/api/tasks/{taskId}/claim")
+    ResponseEntity<?> claim(@PathVariable("id") String id, @PathVariable("taskId") String taskId, Authentication authentication) {
+        return answer(id, authentication, "task-claim", null, scope -> {
+            if (!writeAllowed(scope)) {
+                return tooMany();
+            }
+            Dossier dossier = declaredDossierOf(scope, taskId);
+            UUID linkId = workflows.latest(dossier.id()).map(be.myrmacta.domain.dossier.model.DossierWorkflowLink::id)
+                    .orElseThrow(() -> new WorkflowTaskNotFoundException("task"));
+            transaction.executeWithoutResult(status -> claimTask.claim(linkId, taskId, scope.actor()));
+            return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+        });
+    }
+
+    /** Terminer une tâche : même cas d'usage que {@code /api/workflow-tasks/{id}/complete} (droits d'édition, schéma de question). */
+    @PostMapping("/app/{id}/api/tasks/{taskId}/complete")
+    ResponseEntity<?> complete(@PathVariable("id") String id, @PathVariable("taskId") String taskId,
+            @RequestBody(required = false) CompleteRequest request, Authentication authentication) {
+        return answer(id, authentication, "task-complete", null, scope -> {
+            if (!writeAllowed(scope)) {
+                return tooMany();
+            }
+            Map<String, Object> variables = request == null || request.variables() == null ? Map.of() : request.variables();
+            if (variables.size() > MAX_VARIABLES) {
+                throw new IllegalArgumentException("variables");
+            }
+            Dossier dossier = declaredDossierOf(scope, taskId);
+            accessGuard.requireEditable(dossier.id(), scope.actor());
+            transaction.executeWithoutResult(status -> completeTask.complete(taskId, dossier.id().toString(), variables, scope.actor()));
+            return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
         });
     }
 

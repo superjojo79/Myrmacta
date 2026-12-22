@@ -453,6 +453,7 @@ class UiAppApiController {
                 return tooMany();
             }
             Dossier dossier = declaredDossierOf(scope, taskId);
+            SecurityAuditLog.uiAppApi(scope.viewer().userId(), id, "task-claim-target", "attempt", dossier.id());
             UUID linkId = workflows.latest(dossier.id()).map(be.myrmacta.domain.dossier.model.DossierWorkflowLink::id)
                     .orElseThrow(() -> new WorkflowTaskNotFoundException("task"));
             transaction.executeWithoutResult(status -> claimTask.claim(linkId, taskId, scope.actor()));
@@ -473,6 +474,7 @@ class UiAppApiController {
                 throw new IllegalArgumentException("variables");
             }
             Dossier dossier = declaredDossierOf(scope, taskId);
+            SecurityAuditLog.uiAppApi(scope.viewer().userId(), id, "task-complete-target", "attempt", dossier.id());
             accessGuard.requireEditable(dossier.id(), scope.actor());
             transaction.executeWithoutResult(status -> completeTask.complete(taskId, dossier.id().toString(), variables, scope.actor()));
             return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();

@@ -1057,6 +1057,61 @@ class EboxInboundConnectorTest {
         assertThat(notices.clears).isEqualTo(1);
     }
 
+    @Test
+    void aMoveThatChecksThePartitionsClearsAPreviousRefusal() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        ebox.partitionsStatus = 403;
+        poll(config);
+        ebox.partitionsStatus = 0;
+        ebox.knownPartitions = List.of("myrmacta", "myrmacta-rh", "myrmacta-traite");
+
+        move(config, "m-1", "myrmacta-traite");
+
+        assertThat(notices.find(instance(config).id())).isEmpty();
+    }
+
+    @Test
+    void anEmptyPartitionListStillMoves_keepsTheNotice_andWarnsOnce() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        ebox.add("myrmacta", message("m-2", "myrmacta", "2026-11-19T09:00:00+01:00"));
+        Map<String, Object> config = config();
+        config.put("partitionApiUrl", "https://services.socialsecurity.be/REST/ebox/enterprise/partition/v1");
+        ebox.knownPartitions = List.of("myrmacta");
+        poll(config);
+        ebox.knownPartitions = List.of();
+
+        assertThat(move(config, "m-1", "myrmacta-traite")).containsEntry("eboxClasse", true);
+        assertThat(move(config, "m-1", "myrmacta-traite")).containsEntry("eboxClasse", true);
+
+        assertThat(ebox.moved).contains("m-1->myrmacta-traite");
+        assertThat(notices.find(instance(config).id()))
+                .contains(new EboxPartitionCheck(EboxPartitionCheck.MISSING, "myrmacta-rh"));
+        assertThat(warns("empty partition list")).isEqualTo(1);
+    }
+
+    @Test
+    void anAttachmentThatCouldNotBeErasedRollsTheDeliveryBack() {
+        ebox.add("myrmacta", message("m-1", "myrmacta", "2026-11-19T08:00:00+01:00"));
+        connector = connector(InboundConnectorProperties.defaults(), rejectingRollback());
+
+        connector.poll(instance(config()), new EventDelivery() {
+            @Override
+            public void deliver(WorkflowTriggerEvent event) {}
+
+            @Override
+            public Outcome deliverAndReport(WorkflowTriggerEvent event) {
+                return new Outcome(1, UUID.randomUUID(), List.of("t1/kept.pdf"), List.of("t1/orphan.pdf"));
+            }
+        });
+
+        assertThat(journal.taken).isEmpty();
+        assertThat(purged).containsExactly("t1:t1/kept.pdf", "t1:t1/orphan.pdf");
+        assertThat(journal.failureRows).singleElement()
+                .satisfies(failure -> assertThat(failure.reason()).isEqualTo("IllegalStateException"));
+    }
+
     private long warns(String fragment) {
         return logs.list.stream()
                 .filter(event -> event.getLevel() == Level.WARN && event.getFormattedMessage().contains(fragment))

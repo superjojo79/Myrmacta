@@ -1,6 +1,7 @@
 package be.myrmacta.domain.connector.usecase;
 
 import be.myrmacta.domain.connector.model.InboundAttachment;
+import be.myrmacta.domain.connector.model.UnerasedAttachmentException;
 import be.myrmacta.domain.connector.port.in.AttachInboundFilesUseCase;
 import be.myrmacta.domain.document.port.out.DocumentStoragePort;
 import be.myrmacta.domain.dossier.AttachmentContentSniffer;
@@ -84,8 +85,9 @@ public final class AttachInboundFilesUseCaseImpl implements AttachInboundFilesUs
                 // La ligne de dossier n'existe pas : le fichier ne doit pas rester (D-EBOX-PURGE).
                 try {
                     storagePort.delete(tenantId, storageRef);
-                } catch (RuntimeException ignored) {
-                    // Le rollback de la transaction, s'il y en a une, efface encore le fichier.
+                } catch (RuntimeException notErased) {
+                    failure.addSuppressed(notErased);
+                    throw new UnerasedAttachmentException(storageRef, failure);
                 }
                 throw failure;
             }

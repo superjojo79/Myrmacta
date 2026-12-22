@@ -1,5 +1,7 @@
 package be.myrmacta.infrastructure.web.workflow;
 
+import java.util.List;
+import com.jayway.jsonpath.JsonPath;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
@@ -453,12 +455,23 @@ class WorkflowApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.observerUserIds[0]").value("observer-sub"));
 
-        mockMvc.perform(get("/api/workflow-type-configs").with(user("reader")))
+        String firstPage = mockMvc.perform(get("/api/workflow-type-configs").with(user("reader")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page").value(0))
-                .andExpect(jsonPath("$.size").value(20));
+                .andExpect(jsonPath("$.size").value(20))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
         // La liste est triée par clé et partagée avec les autres tests du contexte : la configuration peut être
-        // au-delà de la première page.
+        // au-delà de la première page. La page par défaut reste le début de la liste complète.
+        String largePage = mockMvc.perform(get("/api/workflow-type-configs").param("size", "100").with(user("reader")))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        List<String> firstKeys = JsonPath.read(firstPage, "$.content[*].workflowKey");
+        List<String> allKeys = JsonPath.read(largePage, "$.content[*].workflowKey");
+        assertThat(firstKeys).isNotEmpty().containsExactlyElementsOf(allKeys.subList(0, Math.min(20, allKeys.size())));
         boolean listed = false;
         for (int page = 0; page < 10 && !listed; page++) {
             String body = mockMvc.perform(get("/api/workflow-type-configs")

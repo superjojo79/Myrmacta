@@ -38,6 +38,22 @@ interface SpringDataEboxMessageFailureRepository extends JpaRepository<EboxMessa
             @Param("reason") String reason);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            delete from ebox_message_failure
+            where tenant_id = :tenantId and connector_instance_id = cast(:instanceId as uuid)
+              and (last_failure_at < cast(:cutoff as timestamptz)
+                   or id in (select id from ebox_message_failure
+                             where tenant_id = :tenantId and connector_instance_id = cast(:instanceId as uuid)
+                             order by last_failure_at desc, id
+                             offset :keep))
+            """)
+    int prune(
+            @Param("tenantId") String tenantId,
+            @Param("instanceId") UUID instanceId,
+            @Param("cutoff") Instant cutoff,
+            @Param("keep") int keep);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             delete from EboxMessageFailureJpaEntity f
             where f.tenantId = :tenantId and f.connectorInstanceId = :instanceId

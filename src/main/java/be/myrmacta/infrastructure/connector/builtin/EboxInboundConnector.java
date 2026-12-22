@@ -44,6 +44,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -118,6 +119,8 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
     private final TransactionOperations transactions;
     private final DocumentStoragePort storage;
     private final Clock clock;
+    /** Instances dont la liste non vérifiable est déjà signalée : un incident rejoué ne répète pas le warn. */
+    private final Set<UUID> unverifiableWarned = ConcurrentHashMap.newKeySet();
 
     @Autowired
     public EboxInboundConnector(EboxClient client, EboxReadJournal journal, EboxPartitionNotices notices,
@@ -270,26 +273,13 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
         if (view.accessRefused() || view.ids() == null) {
             return run.partitions;
         }
-        List<String> existing = new ArrayList<>();
-        List<String> missing = new ArrayList<>();
-        for (String partition : run.partitions) {
-            if (view.ids().contains(partition)) {
-                existing.add(partition);
-            } else {
-                missing.add(partition);
-            }
-        }
-        if (missing.isEmpty()) {
-            forgetNotice(run);
-        } else {
-            remember(run, EboxPartitionCheck.MISSING, String.join(", ", missing));
-        }
-        return existing;
+        return run.partitions.stream().filter(view.ids()::contains).toList();
     }
 
     /**
      * TODO §166 (D-EBOX-TARGET-EXISTS, D-EBOX-PARTITION-NOTICE) — lecture de l'API Partition. {@code known} nul : pas d'URL, ou
-     * liste non vérifiable. {@code forbidden} : HTTP 403, inscrit sur l'instance.
+     * liste non vérifiable. {@code forbidden} : HTTP 403, inscrit sur l'instance. Une liste vérifiable met le constat de
+     * l'instance à jour, à la lecture comme au classement (TODO §175).
      */
     private PartitionView partitionView(Run run) {
         String api = param(run.config, "partitionApiUrl");
@@ -301,8 +291,18 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
             Set<String> known = new LinkedHashSet<>(run.authorized(() -> client.partitions(api, run.access, run.enterpriseNumber)));
             if (known.isEmpty()) {
                 // Une eBox qui a des partitions dédiées n'en rend pas zéro : la réponse ne permet pas de vérifier.
-                log.warn("{}: instance {} received an empty partition list, all configured partitions are read", TYPE, run.instance.id());
+                if (unverifiableWarned.add(run.instance.id())) {
+                    log.warn("{}: instance {} received an empty partition list, all configured partitions are read", TYPE,
+                            run.instance.id());
+                }
                 return PartitionView.unchecked();
+            }
+            unverifiableWarned.remove(run.instance.id());
+            List<String> missing = run.partitions.stream().filter(partition -> !known.contains(partition)).toList();
+            if (missing.isEmpty()) {
+                forgetNotice(run);
+            } else {
+                remember(run, EboxPartitionCheck.MISSING, String.join(", ", missing));
             }
             return PartitionView.of(known);
         } catch (EboxResourceException refused) {
@@ -319,8 +319,10 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
     }
 
     private void warnUnverifiable(Run run, RuntimeException unavailable) {
-        log.warn("{}: instance {} could not check its partitions ({}), all configured partitions are read", TYPE,
-                run.instance.id(), unavailable.getClass().getSimpleName());
+        if (unverifiableWarned.add(run.instance.id())) {
+            log.warn("{}: instance {} could not check its partitions ({}), all configured partitions are read", TYPE,
+                    run.instance.id(), unavailable.getClass().getSimpleName());
+        }
     }
 
     /** N'écrit et ne journalise que lorsque le constat change : un passage suivant identique ne répète pas le warn. */
@@ -756,6 +758,11 @@ public class EboxInboundConnector implements ConnectorDefinition, PollingTrigger
             transactions.executeWithoutResult(status -> {
                 PollingTriggerConnector.EventDelivery.Outcome outcome = run.delivery.deliverAndReport(event);
                 storedRefs.addAll(outcome.storedRefs());
+                if (!outcome.orphanedRefs().isEmpty()) {
+                    // TODO §175 (D-EBOX-PURGE) : la remise échoue pour que l'effacement soit repris et le message relu.
+                    storedRefs.addAll(outcome.orphanedRefs());
+                    throw new IllegalStateException("an attachment could not be erased");
+                }
                 EboxTakenMessage entry = new EboxTakenMessage(run.instance.tenantId(), run.enterpriseNumber, endpoint.registryId(),
                         messageId, partition, run.instance.id(), clock.instant(), outcome.dossierId());
                 if (!journal.recordTaken(entry)) {

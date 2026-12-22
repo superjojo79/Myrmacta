@@ -1,5 +1,6 @@
 package be.myrmacta.infrastructure.web.connector;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import be.myrmacta.domain.connector.model.ConfigField;
 import be.myrmacta.domain.connector.model.ConnectorCapability;
 import be.myrmacta.domain.connector.model.ConnectorInstanceData;
@@ -107,7 +108,7 @@ record ConnectorResponse(
     }
 
     /** Code {@code MISSING} (detail = identifiants) ou {@code FORBIDDEN} (detail vide). */
-    record PartitionCheckResponse(String code, String detail) {
+    record PartitionCheckResponse(@Schema(allowableValues = {"MISSING", "FORBIDDEN"}) String code, String detail) {
         static PartitionCheckResponse from(EboxPartitionCheck check) {
             return check == null ? null : new PartitionCheckResponse(check.code(), check.detail());
         }

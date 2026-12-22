@@ -1,0 +1,18 @@
+databaseChangeLog:
+  - changeSet:
+      id: 064-ebox-failure-index
+      author: myrmacta
+      comment: TODO §175 (D-EBOX-FAILURE) — index du tri de la liste des échecs de lecture d'une instance.
+      changes:
+        - createIndex:
+            tableName: ebox_message_failure
+            indexName: ix_ebox_message_failure_rank
+            columns:
+              - column: {name: tenant_id}
+              - column: {name: connector_instance_id}
+              - column: {name: failure_count, descending: true}
+              - column: {name: last_failure_at, descending: true}
+      rollback:
+        - dropIndex:
+            tableName: ebox_message_failure
+            indexName: ix_ebox_message_failure_rank

@@ -1,11 +1,13 @@
 package be.myrmacta.infrastructure.persistence.mailroom;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.myrmacta.domain.mailroom.model.EboxDossierBinding;
 import be.myrmacta.domain.mailroom.model.EboxTakenMessage;
 import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
 import be.myrmacta.support.OidcClientTestConfiguration;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -100,6 +102,49 @@ class EboxReadJournalPersistenceIT {
     }
 
     @Test
+    void aDossierAlreadyBoundToAnotherMessageIsNeverRebound() {
+        String bce = "0" + (100_000_000 + (int) (Math.random() * 899_999_999));
+        String first = "m-" + UUID.randomUUID();
+        String second = "m-" + UUID.randomUUID();
+        UUID business = UUID.randomUUID();
+        UUID mail = UUID.randomUUID();
+        journal.recordTaken(bound(bce, first, business));
+        journal.recordTaken(bound(bce, second, mail));
+
+        assertThatThrownBy(() -> journal.copyBinding(TENANT, mail, business)).isInstanceOf(IllegalStateException.class);
+        String third = "m-" + UUID.randomUUID();
+        assertThatThrownBy(() -> journal.recordTaken(bound(bce, third, business))).isInstanceOf(IllegalStateException.class);
+
+        assertThat(journal.bindingOf(TENANT, business)).get().extracting(EboxDossierBinding::messageId).isEqualTo(first);
+        assertThat(journal.taken(TENANT, bce, "socsec_v3", third)).isEmpty();
+    }
+
+    @Test
+    void failuresAreKeptNinetyDaysAndCappedPerInstance() {
+        UUID connector = instance();
+        UUID other = instance();
+        Instant now = Instant.parse("2026-11-20T09:00:00Z");
+        journal.recordFailure(TENANT, other, "0212345678", "socsec_v3", "other", "HTTP_403", now.minus(Duration.ofDays(200)));
+        journal.recordFailure(TENANT, connector, "0212345678", "socsec_v3", "stale", "HTTP_403", now.minus(Duration.ofDays(91)));
+
+        for (int i = 0; i <= JpaEboxReadJournalAdapter.MAX_STORED_FAILURES; i++) {
+            journal.recordFailure(TENANT, connector, "0212345678", "socsec_v3", "m-" + i, "HTTP_403", now.plusSeconds(i));
+        }
+
+        assertThat(jdbc.queryForList("select message_id from ebox_message_failure where connector_instance_id = ?",
+                        String.class, connector))
+                .hasSize(JpaEboxReadJournalAdapter.MAX_STORED_FAILURES)
+                .doesNotContain("stale", "m-0")
+                .contains("m-1", "m-" + JpaEboxReadJournalAdapter.MAX_STORED_FAILURES);
+        assertThat(journal.failures(TENANT, other, 50)).hasSize(1);
+    }
+
+    private static EboxTakenMessage bound(String bce, String id, UUID dossier) {
+        return new EboxTakenMessage(TENANT, bce, "socsec_v3", id, "myrmacta", UUID.randomUUID(),
+                Instant.parse("2026-11-20T09:00:00Z"), dossier);
+    }
+
+    @Test
     void failuresAreCountedPerMessageThenCleared() {
         UUID connector = instance();
         Instant first = Instant.parse("2026-11-20T09:00:00Z");
@@ -108,7 +153,7 @@ class EboxReadJournalPersistenceIT {
 
         assertThat(journal.failures(TENANT, connector, 100)).singleElement().satisfies(failure -> {
             assertThat(failure.failureCount()).isEqualTo(2);
-            assertThat(failure.reason()).isEqualTo("notessecret");
+            assertThat(failure.reason()).isEqualTo("FAILURE");
             assertThat(failure.messageId()).isEqualTo("m-1");
             assertThat(failure.registryId()).isEqualTo("socsec_v3");
         });

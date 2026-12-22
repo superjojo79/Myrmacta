@@ -414,4 +414,22 @@ class ConnectorTriggerRuntimeImplTest {
         verify(outboxRepository).savePending(payload.capture());
         assertThat(payload.getValue().variables()).containsEntry("inboundAttachmentsRejected", 1);
     }
+
+    @Test
+    void anAttachmentThatCouldNotBeErasedIsReportedToTheConnector() {
+        var attach = mock(be.myrmacta.domain.connector.port.in.AttachInboundFilesUseCase.class);
+        var withAttach = new ConnectorTriggerRuntimeImpl(catalog, createDossier, getDossier, outboxRepository, attach);
+        var instance = instance();
+        when(catalog.get("http-rest")).thenReturn(triggerDefinition);
+        var file = new be.myrmacta.domain.connector.model.InboundAttachment("a.pdf", "application/pdf", new byte[] {1});
+        when(createDossier.create(any(), any())).thenReturn(dossier(UUID.randomUUID()));
+        when(attach.attach(any(), any(), any())).thenThrow(new be.myrmacta.domain.connector.model.UnerasedAttachmentException(
+                "t1/orphan.pdf", new IllegalStateException("row refused")));
+
+        var delivery = withAttach.deliver(instance, new WorkflowTriggerEvent(
+                "p", "SINISTRE", Map.of(), Map.of(), null, List.of(file)));
+
+        assertThat(delivery.orphanedRefs()).containsExactly("t1/orphan.pdf");
+        assertThat(delivery.rejectedAttachments()).isEqualTo(1);
+    }
 }

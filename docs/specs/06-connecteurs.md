@@ -122,6 +122,7 @@ aujourd'hui. Ne pas implémenter silencieusement un type « Non ».
 **Algorithmes SSH** (`batch-import`, `sftp-pdf-inbound`) : profil par défaut de SSHJ 0.50, algorithmes modernes seulement.
 Un serveur qui n'offre que `ssh-rsa` (SHA-1), DSA, un échange de clés SHA-1, CBC, 3DES ou HMAC-SHA1/MD5 est refusé
 à la connexion (`SftpConnectionException`) ; aucun réglage ne réactive ces algorithmes, le serveur doit être mis à niveau.
+Clé privée (`sftpPrivateKey`) au format OpenSSH (celui de `ssh-keygen`) ou PEM, sans phrase secrète.
 
 ### Ajout d'un connecteur custom — classpath
 

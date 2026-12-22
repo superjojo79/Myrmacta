@@ -12,6 +12,7 @@ const compta = {
   label: 'Comptabilité',
   idpGroup: '/services/compta',
   members: [{ userId: 'alice', displayName: 'Alice' }],
+  responsibles: [],
 }
 
 async function mountView() {
@@ -43,7 +44,7 @@ describe('UserGroupsAdminView', () => {
   })
 
   it('creates a group with a trimmed code and no identity-provider group when left blank', async () => {
-    vi.mocked(api.createUserGroup).mockResolvedValue({ code: 'RH', label: 'RH', idpGroup: null, members: [] })
+    vi.mocked(api.createUserGroup).mockResolvedValue({ code: 'RH', label: 'RH', idpGroup: null, members: [], responsibles: [] })
     const wrapper = await mountView()
     await wrapper.get('[data-testid="group-code"]').setValue(' RH ')
     await wrapper.get('[data-testid="group-label"]').setValue('Ressources humaines')
@@ -73,6 +74,32 @@ describe('UserGroupsAdminView', () => {
     await wrapper.get('[data-testid="group-save-COMPTABILITE"]').trigger('click')
     await flushPromises()
     expect(api.updateUserGroup).toHaveBeenCalledWith('COMPTABILITE', { label: 'Service comptable', idpGroup: '/services/compta' })
+  })
+
+  it('designates and removes a responsible', async () => {
+    vi.mocked(api.addUserGroupResponsible).mockResolvedValue({ ...compta, responsibles: [{ userId: 'bob', displayName: 'Bob' }] })
+    vi.mocked(api.removeUserGroupResponsible).mockResolvedValue(compta)
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('Aucun responsable.')
+    await wrapper.get('[data-testid="group-responsible-add-COMPTABILITE"]').trigger('click')
+    expect(api.addUserGroupResponsible).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="group-responsible-select-COMPTABILITE"]').setValue('bob')
+    await wrapper.get('[data-testid="group-responsible-add-COMPTABILITE"]').trigger('click')
+    await flushPromises()
+    expect(api.addUserGroupResponsible).toHaveBeenCalledWith('COMPTABILITE', 'bob')
+    await wrapper.get('[data-testid="group-responsible-remove-COMPTABILITE-bob"]').trigger('click')
+    await flushPromises()
+    expect(api.removeUserGroupResponsible).toHaveBeenCalledWith('COMPTABILITE', 'bob')
+    expect(wrapper.text()).toContain('Aucun responsable.')
+  })
+
+  it('shows why a responsible change failed', async () => {
+    vi.mocked(api.addUserGroupResponsible).mockRejectedValue(new Error('boom'))
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="group-responsible-select-COMPTABILITE"]').setValue('bob')
+    await wrapper.get('[data-testid="group-responsible-add-COMPTABILITE"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="group-error"]').text()).not.toBe('')
   })
 
   it('shows the reason of a refusal', async () => {

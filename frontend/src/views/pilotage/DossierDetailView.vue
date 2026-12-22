@@ -266,7 +266,7 @@ async function openReassign(taskId: string) {
   reassignUserId.value = ''
   if (!linkId.value) return
   try {
-    await store.loadAssignableUsers(linkId.value)
+    await store.loadAssignableUsers(linkId.value, canReassign.value ? undefined : taskId)
     assignableUsersLoaded.value = true
   } catch (err) {
     actionError.value = toProblemDetail(err).detail ?? t('dossierDetail.errors.assignableUsers')

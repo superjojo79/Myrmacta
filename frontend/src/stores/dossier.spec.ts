@@ -664,6 +664,8 @@ describe('dossier store', () => {
     await store.loadAssignableUsers('link-1')
 
     expect(workflowsApi.listAssignableUsers).toHaveBeenCalledWith('link-1')
+    await store.loadAssignableUsers('link-1', 'task-1')
+    expect(workflowsApi.listAssignableUsers).toHaveBeenLastCalledWith('link-1', 'task-1')
     expect(store.assignableUsers.map((u) => u.userId)).toEqual(['u1'])
   })
 

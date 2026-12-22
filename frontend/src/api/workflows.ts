@@ -63,8 +63,10 @@ export async function reassignWorkflowTaskToGroup(linkId: string, taskId: string
 }
 
 /** Utilisateurs connus pouvant modifier le dossier du lien (D-ASSIGN-DIR) — TA/WA. */
-export async function listAssignableUsers(linkId: string): Promise<AssignableUser[]> {
-  const { data } = await axios.get<AssignableUser[]>(`/api/workflow-links/${linkId}/assignable-users`)
+export async function listAssignableUsers(linkId: string, taskId?: string): Promise<AssignableUser[]> {
+  const url = `/api/workflow-links/${linkId}/assignable-users`
+  // §177 : un responsable de groupe doit dire pour quelle tâche
+  const { data } = await (taskId ? axios.get<AssignableUser[]>(url, { params: { taskId } }) : axios.get<AssignableUser[]>(url))
   return data
 }
 

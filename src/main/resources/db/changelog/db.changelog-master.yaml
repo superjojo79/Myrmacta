@@ -127,3 +127,5 @@ databaseChangeLog:
       file: db/changelog/changes/063-ui-creation-key.yaml
   - include:
       file: db/changelog/changes/064-ebox-failure-index.yaml
+  - include:
+      file: db/changelog/changes/065-user-group-responsible.yaml

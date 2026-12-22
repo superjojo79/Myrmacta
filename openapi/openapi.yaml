@@ -102,6 +102,51 @@ paths:
       responses:
         "200":
           description: OK
+  /api/user-groups/{code}/responsibles/{userId}:
+    put:
+      tags:
+      - user-group-admin-controller
+      operationId: addUserGroupResponsible
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserGroupResponse"
+    delete:
+      tags:
+      - user-group-admin-controller
+      operationId: removeUserGroupResponsible
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserGroupResponse"
   /api/user-groups/{code}/members/{userId}:
     put:
       tags:
@@ -3329,6 +3374,11 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: taskId
+        in: query
+        required: false
+        schema:
+          type: string
       responses:
         "200":
           description: OK
@@ -4514,6 +4564,10 @@ components:
         idpGroup:
           type: string
         members:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserGroupMemberResponse"
+        responsibles:
           type: array
           items:
             $ref: "#/components/schemas/UserGroupMemberResponse"
@@ -6690,6 +6744,8 @@ components:
           type: array
           items:
             type: string
+        reassignable:
+          type: boolean
     IncidentResponse:
       type: object
       properties:

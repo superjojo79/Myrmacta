@@ -163,6 +163,19 @@ class FlowableWorkflowVisualizationAdapter implements WorkflowVisualizationPort 
     }
 
     @Override
+    public WorkflowTaskView activeTask(String processInstanceId, String taskId, String tenantId) {
+        assertTaskOnInstance(processInstanceId, taskId, tenantId);
+        Task task = taskService.createTaskQuery().taskId(taskId).singleResult();
+        List<String> groups = taskService.getIdentityLinksForTask(taskId).stream()
+                .filter(link -> IdentityLinkType.CANDIDATE.equals(link.getType()) && link.getGroupId() != null)
+                .map(IdentityLink::getGroupId)
+                .sorted()
+                .toList();
+        return new WorkflowTaskView(task.getId(), task.getName(), task.getAssignee(), task.getTaskDefinitionKey(),
+                task.getCreateTime() == null ? null : task.getCreateTime().toInstant(), task.getFormKey(), groups);
+    }
+
+    @Override
     public void reassignTask(String processInstanceId, String taskId, String assigneeId, String tenantId) {
         assertTaskOnInstance(processInstanceId, taskId, tenantId);
         taskService.setAssignee(taskId, assigneeId);

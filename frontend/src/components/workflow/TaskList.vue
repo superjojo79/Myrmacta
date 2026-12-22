@@ -87,7 +87,7 @@ function assigneeLabel(assignee: string | null): string {
             {{ t('workflow.tasks.claim') }}
           </button>
           <button
-            v-if="canReassign"
+            v-if="canReassign || task.reassignable"
             type="button"
             @click="emit('reassign', task.taskId)"
           >

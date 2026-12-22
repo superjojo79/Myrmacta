@@ -372,7 +372,7 @@ Toujours sur la fiche dossier :
     `TENANT_ADMIN`/`WORKFLOW_ADMIN`) peut prendre une tâche **sans assigné** ; elle apparaît alors
     dans son menu **Tâches**. Une tâche déjà prise par quelqu'un d'autre ne se prend pas (message
     d'erreur) : elle se réassigne.
-  - **Réassigner** (`TENANT_ADMIN`/`WORKFLOW_ADMIN`) — choisir le nouvel assigné dans une liste
+  - **Réassigner** (`TENANT_ADMIN`/`WORKFLOW_ADMIN`, ou responsable d'un groupe de la tâche, parmi les membres de ce groupe) — choisir le nouvel assigné dans une liste
     déroulante. La liste ne propose que les utilisateurs **déjà connectés au moins une fois** à
     l'application et qui **peuvent modifier ce dossier** (inutile d'assigner une tâche à quelqu'un
     qui ne pourrait pas la terminer). Un utilisateur qui n'apparaît pas doit d'abord se connecter.
@@ -897,6 +897,9 @@ Un groupe représente un service (RH, comptabilité, juridique…). Ses membres 
   claim lue se configure avec `APP_SECURITY_OIDC_GROUPS_CLAIM`, `groups` par défaut : mapper « Group Membership » chez
   Keycloak, claim `groups` chez Microsoft Entra ID. L'appartenance est celle de la **dernière connexion** de l'utilisateur.
   Chez Entra, la claim porte les identifiants (GUID) des groupes : c'est cette valeur qu'il faut saisir.
+- **Responsables** : un administrateur en désigne (20 au plus) parmi les utilisateurs connus. Un responsable confie une
+  tâche du groupe à l'un de ses membres, à condition que l'un et l'autre puissent modifier le dossier. Il le fait depuis la
+  page du dossier ; une note y reste.
 - **Qui reçoit une tâche de groupe :**
   - le groupe que la table de routage de la mail room a choisi (TODO §113), posé à l'exécution sur le process qu'elle
     démarre ;

@@ -7,7 +7,7 @@
 dossier déclarés, groupes nommés par les rôles de l'interface). Refus d'accès, inconnu ou hors périmètre : le même 404 vide. CSRF requis,
 60 écritures par minute et par utilisateur, audit `ui_app_api` sans valeur saisie (la cible d'une réaffectation est journalisée).
 
-- **Tâches.** `tasks/{id}/claim`, `complete` (100 variables au plus), `reassign` (administrateurs, `assignable-users` sans adresse
+- **Tâches.** `tasks/{id}/claim`, `complete` (100 variables au plus), `reassign` (administrateurs et responsable du groupe, §177 ; `assignable-users` sans adresse
   e-mail), `reassign-group` (vers un groupe d'un rôle de l'interface, proposés par `groups`).
 - **Détail d'une tâche (A3c.4).** `GET tasks/{id}` rend les champs du schéma de question de la tâche, pour que l'interface puisse
   présenter le formulaire. Mêmes conditions que la clôture (type déclaré, droit d'édition, tâche libre ou assignée à soi), sinon 404 ;

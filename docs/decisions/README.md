@@ -194,6 +194,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 174 | [Pièces et historique d'un dossier dans une interface applicative](174-pieces-et-historique-d-une-interface-applicative.md) | ouvert | — |
 | 175 | [eBox : constats bas des revues de #223 et #224](175-ebox-constats-bas-revues-13-et-14.md) | clos | — |
 | 176 | [Connexion OIDC directe, sans Keycloak](176-connexion-oidc-directe-sans-keycloak.md) | ouvert | — |
+| 177 | [Responsable de groupe : confier une tâche à une personne](177-responsable-de-groupe-reassignation-a-une-personne.md) | clos | — |
 
 ## Sections de l'ancien registre
 

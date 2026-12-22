@@ -45,4 +45,17 @@ class JpaUserGroupRepositoryAdapterIT {
 
         assertThat(repository.findAll(tenant)).extracting(UserGroup::code).containsExactly("COMPTABILITE", "RH");
     }
+
+    @Test
+    void responsiblesAreSavedReplacedAndDeletedWithTheGroup() {
+        String tenant = "tenant-" + UUID.randomUUID();
+        repository.save(new UserGroup(tenant, "RH", "RH", null, Set.of(), Set.of("alice", "bob")));
+        repository.save(new UserGroup(tenant, "RH", "RH", null, Set.of("carol"), Set.of("bob", "dan")));
+
+        assertThat(repository.findByCode(tenant, "RH")).hasValueSatisfying(group -> {
+            assertThat(group.memberIds()).containsExactly("carol");
+            assertThat(group.responsibleIds()).containsExactlyInAnyOrder("bob", "dan");
+        });
+        assertThat(repository.delete(tenant, "RH")).isTrue();
+    }
 }

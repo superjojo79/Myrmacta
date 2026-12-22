@@ -154,10 +154,14 @@ class WorkflowLinkVisualizationController {
 
     record ReassignTaskToGroupRequest(String groupCode) {}
 
-    /** Utilisateurs connus pouvant modifier le dossier du lien (D-ASSIGN-DIR) — TA/WA. */
+    /**
+     * Utilisateurs connus pouvant modifier le dossier du lien (D-ASSIGN-DIR) : tous pour un TA/WA ; pour un responsable de
+     * groupe (§177), les membres de son groupe, pour la tâche {@code taskId}.
+     */
     @GetMapping("/assignable-users")
-    List<AssignableUserResponse> assignableUsers(@PathVariable UUID linkId, Authentication authentication) {
-        return assignableUsersUseCase.listAssignableUsers(linkId, accessContextFactory.user(authentication)).stream()
+    List<AssignableUserResponse> assignableUsers(@PathVariable UUID linkId, @RequestParam(required = false) String taskId,
+            Authentication authentication) {
+        return assignableUsersUseCase.listAssignableUsers(linkId, taskId, accessContextFactory.user(authentication)).stream()
                 .map(AssignableUserResponse::from)
                 .toList();
     }

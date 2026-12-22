@@ -378,9 +378,15 @@ class MailRoomExampleIT {
             assertThat(shown.get("partitionCheck").get("detail").asString()).isEqualTo("myrmacta-fantome");
             mockMvc.perform(get("/api/connectors/{id}", instance.id()).with(user(OPERATOR, "DOSSIER_MANAGER")))
                     .andExpect(status().isForbidden());
+            // L'écran Admin → Connecteurs lit la liste : le constat y est aussi.
+            JsonNode listed = JSON.readTree(mockMvc.perform(get("/api/connectors").param("size", "100")
+                            .with(user("admin-courrier", "TENANT_ADMIN")))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            assertThat(listed.get("content").values()).filteredOn(row -> row.get("id").asString().equals(instance.id().toString()))
+                    .singleElement().extracting(row -> row.get("partitionCheck").get("code").asString()).isEqualTo("MISSING");
+            mockMvc.perform(get("/api/connectors").with(user(OPERATOR, "DOSSIER_MANAGER"))).andExpect(status().isForbidden());
 
-            // Préfixe « z » : la liste admin est triée par clé, 20 par page. Une clé avant « smokeProcess »
-            // ferait sortir ce process de la première page des autres tests qui partagent la base.
+            // La base est partagée entre tests : la configuration créée ici est retirée à la fin.
             String key = "zClasserEbox" + UUID.randomUUID().toString().replace("-", "");
             try {
             mockMvc.perform(post("/api/workflow-type-configs").with(user("admin-courrier", "TENANT_ADMIN")).with(csrf())
@@ -413,8 +419,6 @@ class MailRoomExampleIT {
             assertThat(ebox.moved).containsExactly(messageId + "->myrmacta-traite");
             assertThat(ebox.requests).anyMatch(line -> line.startsWith("POST ") && line.contains("/changePartition"));
             } finally {
-                // La liste des configurations est paginée par clé (20) : cette clé, avant « smokeProcess »,
-                // ferait sortir le test de l'API workflow de la première page.
                 jdbc.update("delete from workflow_type_config where tenant_id = ? and workflow_key = ?", TENANT, key);
             }
         }

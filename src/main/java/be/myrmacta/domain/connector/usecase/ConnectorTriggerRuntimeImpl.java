@@ -6,6 +6,7 @@ import be.myrmacta.domain.connector.model.ConnectorValidationException;
 import be.myrmacta.domain.connector.model.PollingTriggerConnector;
 import be.myrmacta.domain.connector.model.TriggerConnector;
 import be.myrmacta.domain.connector.model.TriggerDossierLabel;
+import be.myrmacta.domain.connector.model.UnerasedAttachmentException;
 import be.myrmacta.domain.connector.model.WorkflowTriggerEvent;
 import be.myrmacta.domain.connector.port.in.AttachInboundFilesUseCase;
 import be.myrmacta.domain.connector.port.in.ConnectorTriggerRuntime;
@@ -93,7 +94,8 @@ public final class ConnectorTriggerRuntimeImpl implements ConnectorTriggerRuntim
                 @Override
                 public Outcome deliverAndReport(WorkflowTriggerEvent event) {
                     Delivery delivery = handle(instance, event);
-                    return new Outcome(delivery.rejectedAttachments(), delivery.dossierId(), delivery.storedRefs());
+                    return new Outcome(delivery.rejectedAttachments(), delivery.dossierId(), delivery.storedRefs(),
+                            delivery.orphanedRefs());
                 }
             });
             return;
@@ -122,6 +124,7 @@ public final class ConnectorTriggerRuntimeImpl implements ConnectorTriggerRuntim
         Map<String, Object> variables = event.variables();
         int rejected = 0;
         List<String> storedRefs = new ArrayList<>();
+        List<String> orphanedRefs = new ArrayList<>();
         if (!event.attachments().isEmpty()) {
             try {
                 AttachInboundFilesUseCase.Report report =
@@ -129,6 +132,9 @@ public final class ConnectorTriggerRuntimeImpl implements ConnectorTriggerRuntim
                 rejected = report.rejections().size();
                 storedRefs.addAll(report.storedRefs());
             } catch (RuntimeException storageFailure) {
+                if (storageFailure instanceof UnerasedAttachmentException unerased) {
+                    orphanedRefs.add(unerased.storageRef());
+                }
                 // Panne de stockage : le dossier existe déjà ; on ne le laisse pas sans processus, les pièces sont signalées perdues.
                 rejected = event.attachments().size();
             }
@@ -144,7 +150,7 @@ public final class ConnectorTriggerRuntimeImpl implements ConnectorTriggerRuntim
                 event.processKey(),
                 variables,
                 "connector:" + instance.id()));
-        return new Delivery(dossierId, rejected, storedRefs);
+        return new Delivery(dossierId, rejected, storedRefs, orphanedRefs);
     }
 
     /** Un identifiant illisible ou trop long n'est pas inscrit : il ne rattachera rien, sans empêcher le courrier. */

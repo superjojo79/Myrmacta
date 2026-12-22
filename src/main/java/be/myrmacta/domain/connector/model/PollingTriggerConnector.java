@@ -32,11 +32,16 @@ public interface PollingTriggerConnector extends TriggerConnector {
 
         /**
          * Sort d'une remise : pièces écartées, dossier créé, références stockées à effacer si la transaction est annulée
-         * (TODO §165, D-EBOX-PURGE).
+         * (TODO §165, D-EBOX-PURGE), fichiers sans ligne de dossier qui n'ont pas pu être effacés (TODO §175).
          */
-        record Outcome(int rejectedAttachments, UUID dossierId, List<String> storedRefs) {
+        record Outcome(int rejectedAttachments, UUID dossierId, List<String> storedRefs, List<String> orphanedRefs) {
             public Outcome {
                 storedRefs = storedRefs == null ? List.of() : List.copyOf(storedRefs);
+                orphanedRefs = orphanedRefs == null ? List.of() : List.copyOf(orphanedRefs);
+            }
+
+            public Outcome(int rejectedAttachments, UUID dossierId, List<String> storedRefs) {
+                this(rejectedAttachments, dossierId, storedRefs, List.of());
             }
 
             public Outcome(int rejectedAttachments) {

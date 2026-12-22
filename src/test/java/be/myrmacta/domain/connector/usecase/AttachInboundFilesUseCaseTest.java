@@ -1,13 +1,16 @@
 package be.myrmacta.domain.connector.usecase;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import be.myrmacta.domain.connector.model.InboundAttachment;
+import be.myrmacta.domain.connector.model.UnerasedAttachmentException;
 import be.myrmacta.domain.document.port.out.DocumentStoragePort;
 import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.port.in.AddDossierElementUseCase;
@@ -74,6 +77,21 @@ class AttachInboundFilesUseCaseTest {
         assertThat(report.rejections().get(1)).contains("run.exe").contains("not allowed");
         assertThat(report.rejections().get(2)).contains("too many");
         verify(storage).store(any(), any(), any()); // un seul fichier stocké : jamais un fichier refusé
+    }
+
+    @Test
+    void anElementThatFailsErasesItsFile_andAFailedErasureNamesTheOrphan() {
+        var files = List.of(new InboundAttachment("devis.pdf", "application/pdf", PDF));
+        doThrow(new IllegalStateException("no row")).when(add).add(any(), any());
+
+        assertThatThrownBy(() -> useCase.attach(dossier, "c", files))
+                .isInstanceOf(IllegalStateException.class).isNotInstanceOf(UnerasedAttachmentException.class);
+        verify(storage).delete("t1", "ref-1");
+
+        doThrow(new IllegalStateException("storage down")).when(storage).delete(any(), any());
+        assertThatThrownBy(() -> useCase.attach(dossier, "c", files))
+                .isInstanceOfSatisfying(UnerasedAttachmentException.class,
+                        orphan -> assertThat(orphan.storageRef()).isEqualTo("ref-1"));
     }
 
     @Test

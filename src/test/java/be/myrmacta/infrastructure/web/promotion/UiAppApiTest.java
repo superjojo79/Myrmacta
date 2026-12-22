@@ -13,6 +13,7 @@ import be.myrmacta.domain.user.port.in.UserGroupsUseCase;
 import be.myrmacta.domain.user.port.out.KnownUserRepository;
 import be.myrmacta.support.OidcClientTestConfiguration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -324,19 +325,24 @@ class UiAppApiTest {
 
     @Test
     void theRateLimitIsSixHundredPerMinutePerUserAndAlsoCoversProbes() throws Exception {
-        knownUser("u-api-16", "idp-rh");
-        for (int i = 0; i < UiAppApiController.RATE_PER_MINUTE; i++) {
-            int status = call("/app/nope/api/me", member("u-api-16")).getStatus();
-            if (status != 404) {
-                throw new AssertionError("appel " + i + " : " + status);
+        // La limite se compte par minute d'horloge : une salve qui change de minute repart de zéro, on la rejoue.
+        for (String id : List.of("u-api-16", "u-api-16-bis")) {
+            knownUser(id, "idp-rh");
+            long minute = Instant.now().getEpochSecond() / 60;
+            for (int i = 0; i < UiAppApiController.RATE_PER_MINUTE; i++) {
+                int status = call("/app/nope/api/me", member(id)).getStatus();
+                if (status != 404) {
+                    throw new AssertionError("appel " + i + " : " + status);
+                }
             }
+            MockHttpServletResponse limited = call("/app/demo/api/me", member(id));
+            if (Instant.now().getEpochSecond() / 60 != minute) {
+                continue;
+            }
+            // 600 acceptés (même sondés), le 601e refusé, quelle que soit l'interface
+            assertThat(limited.getStatus()).isEqualTo(429);
+            return;
         }
-        MockHttpServletResponse limited = call("/app/demo/api/me", member("u-api-16"));
-        // 600 acceptés (même sondés), le 601e refusé, quelle que soit l'interface
-        assertThat(limited.getStatus()).isIn(429, 404);
-        if (limited.getStatus() == 404) {
-            MockHttpServletResponse next = call("/app/nope/api/me", member("u-api-16"));
-            assertThat(next.getStatus()).isEqualTo(429);
-        }
+        throw new AssertionError("deux salves de suite ont changé de minute");
     }
 }

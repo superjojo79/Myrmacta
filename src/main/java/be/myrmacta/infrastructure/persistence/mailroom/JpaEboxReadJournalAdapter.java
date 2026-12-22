@@ -4,6 +4,7 @@ import be.myrmacta.domain.mailroom.model.EboxDossierBinding;
 import be.myrmacta.domain.mailroom.model.EboxMessageFailure;
 import be.myrmacta.domain.mailroom.model.EboxTakenMessage;
 import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
@@ -26,6 +27,15 @@ class JpaEboxReadJournalAdapter implements EboxReadJournal {
 
     /** Plafond d'une liste d'échecs rendue à l'administration. */
     private static final int MAX_FAILURES = 50;
+
+    /** TODO §175 (D-EBOX-FAILURE) — lignes d'échec gardées par instance, et âge au-delà duquel une ligne est effacée. */
+    static final int MAX_STORED_FAILURES = 500;
+    static final Duration FAILURE_RETENTION = Duration.ofDays(90);
+
+    /** Motifs affichés tels quels ; tout autre texte devient {@code FAILURE}. */
+    private static final Set<String> REASONS = Set.of("HTTP_403", "ConnectorValidationException",
+            "DossierFieldValidationException", "InactiveDossierTypeException", "DossierNotFoundException",
+            "IllegalArgumentException", "IllegalStateException", "DataIntegrityViolationException", "UnexpectedRollbackException");
 
     private final SpringDataEboxMessageJournalRepository journal;
     private final SpringDataEboxReadCursorRepository cursors;
@@ -68,8 +78,8 @@ class JpaEboxReadJournalAdapter implements EboxReadJournal {
                         message.registryId(), message.messageId(), message.partition(), message.connectorInstanceId(),
                         message.takenAt(), message.dossierId()) > 0;
         if (inserted && message.dossierId() != null) {
-            bindings.insertIfAbsent(message.dossierId(), message.tenantId(), message.enterpriseNumber(), message.registryId(),
-                    message.messageId());
+            bind(message.dossierId(), new EboxDossierBinding(message.tenantId(), message.dossierId(), message.enterpriseNumber(), message.registryId(),
+                    message.messageId()));
         }
         return inserted;
     }
@@ -112,7 +122,12 @@ class JpaEboxReadJournalAdapter implements EboxReadJournal {
             }
             return;
         }
-        EboxDossierBinding binding = source.get();
+        bind(targetDossierId, source.get());
+    }
+
+    /** Lie le dossier au message ; un dossier déjà lié à un autre message fait échouer (la transaction est annulée). */
+    private void bind(UUID targetDossierId, EboxDossierBinding binding) {
+        String tenantId = binding.tenantId();
         bindings.insertIfAbsent(targetDossierId, tenantId, binding.enterpriseNumber(), binding.registryId(), binding.messageId());
         Optional<EboxDossierBinding> written = bindingOf(tenantId, targetDossierId);
         if (written.isEmpty() || !sameMessage(binding, written.get())) {
@@ -125,6 +140,7 @@ class JpaEboxReadJournalAdapter implements EboxReadJournal {
     public void recordFailure(String tenantId, UUID connectorInstanceId, String enterpriseNumber, String registryId, String messageId,
             String reason, Instant at) {
         failures.upsert(UUID.randomUUID(), tenantId, connectorInstanceId, enterpriseNumber, registryId, messageId, at, reason(reason));
+        failures.prune(tenantId, connectorInstanceId, at.minus(FAILURE_RETENTION), MAX_STORED_FAILURES);
     }
 
     @Override
@@ -150,12 +166,8 @@ class JpaEboxReadJournalAdapter implements EboxReadJournal {
                 && left.messageId().equals(right.messageId());
     }
 
-    /** Un code court, jamais un texte libre : la colonne fait 40 caractères et l'administration l'affiche tel quel. */
+    /** Une liste fermée de codes, jamais un texte libre : l'administration l'affiche tel quel. */
     static String reason(String raw) {
-        String cleaned = raw == null ? "" : raw.replaceAll("[^A-Za-z0-9_]", "");
-        if (cleaned.isEmpty()) {
-            return "FAILURE";
-        }
-        return cleaned.length() > 40 ? cleaned.substring(0, 40) : cleaned;
+        return raw != null && REASONS.contains(raw) ? raw : "FAILURE";
     }
 }

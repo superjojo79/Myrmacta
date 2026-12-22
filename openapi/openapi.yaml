@@ -6178,6 +6178,9 @@ components:
       properties:
         code:
           type: string
+          enum:
+          - MISSING
+          - FORBIDDEN
         detail:
           type: string
     ImportResponse:

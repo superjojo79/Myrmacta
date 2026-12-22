@@ -125,3 +125,5 @@ databaseChangeLog:
       file: db/changelog/changes/062-overlay-revocation.yaml
   - include:
       file: db/changelog/changes/063-ui-creation-key.yaml
+  - include:
+      file: db/changelog/changes/064-ebox-failure-index.yaml

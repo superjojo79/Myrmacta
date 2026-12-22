@@ -12,7 +12,7 @@ import {
   type ConnectorDefinition,
   type EboxFailure,
 } from '@/api/admin'
-import type { Connector } from '@/api/types'
+import type { Connector, PartitionCheck } from '@/api/types'
 import { apiContextPath, toProblemDetail } from '@/api/http'
 import AdminPager from '@/components/admin/AdminPager.vue'
 import ConnectorConfigForm from '@/components/connectors/ConnectorConfigForm.vue'
@@ -25,12 +25,6 @@ import {
   type FormValues,
 } from '@/components/connectors/connectorConfig'
 import { useAdminListQuery } from '@/composables/useAdminListQuery'
-
-/** Constat renvoyé par l'API quand l'eBox signale une partition absente ou un refus 403. */
-interface PartitionCheck {
-  code: string
-  detail: string
-}
 
 const { t } = useI18n()
 const { locale } = useLocale()
@@ -144,11 +138,6 @@ function ingressOf(connector: Connector) {
   return ingressUrlFor(connector, globalThis.location.origin, apiContextPath())
 }
 
-function partitionCheckOf(connector: Connector): PartitionCheck | null {
-  const check = (connector as Connector & { partitionCheck?: PartitionCheck | null }).partitionCheck
-  return check ?? null
-}
-
 function partitionNotice(check: PartitionCheck | null): string | null {
   if (!check) {
     return null
@@ -166,7 +155,7 @@ const listedConnectors = computed(() =>
   connectors.value.map((connector) => ({
     connector,
     ingress: ingressOf(connector),
-    partitionNotice: partitionNotice(partitionCheckOf(connector)),
+    partitionNotice: partitionNotice(connector.partitionCheck ?? null),
   })),
 )
 

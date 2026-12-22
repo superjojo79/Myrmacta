@@ -418,6 +418,12 @@ export interface DocumentTemplate {
   updatedBy: string | null
 }
 
+/** Constat renvoyé par l'API quand l'eBox signale une partition absente ou un refus 403. */
+export interface PartitionCheck {
+  code: 'MISSING' | 'FORBIDDEN'
+  detail: string
+}
+
 export interface Connector {
   id: string
   tenantId: string
@@ -426,6 +432,7 @@ export interface Connector {
   enabled: boolean
   config: Record<string, unknown>
   secretConfigured: Record<string, boolean>
+  partitionCheck?: PartitionCheck | null
 }
 
 export type DossierPermission = 'VIEW' | 'EDIT'

@@ -542,7 +542,8 @@ de langue dans le sélecteur recharge le catalogue. Les codes techniques des cha
 
 **Messages eBox en échec (TODO §165).** Sur une instance `ebox-inbound`, le bouton **Échecs de lecture** liste les
 messages que la lecture n'arrive pas à prendre en charge : identifiant, registre, nombre d'échecs et un code (`HTTP_403`,
-nom de l'erreur). Le contenu du message n'est pas affiché. Le compteur repart à zéro quand le message est enfin pris en
+nom d'une erreur connue, sinon `FAILURE`). Une ligne sans nouvel échec depuis 90 jours est effacée, et une instance en
+garde au plus 500, les plus récentes. Le contenu du message n'est pas affiché. Le compteur repart à zéro quand le message est enfin pris en
 charge. Une course entre deux instances qui lisent la même eBox n'est pas un échec : la remise en trop est annulée et
 ses pièces sont effacées.
 
@@ -557,7 +558,8 @@ Une partition configurée que l'eBox ne connaît pas n'est pas lue, et son nom s
 écran. Un refus 403 de l'API Partition (scope manquant) s'affiche de la même façon : le contrôle ne peut pas confirmer la
 liste, et la lecture continue sur les partitions configurées. Le message n'est pas répété dans le journal du serveur à
 chaque passage. La brique « Classer le message eBox » vérifie alors que la partition cible existe avant de déplacer le
-message.
+message : une cible absente d'une liste vérifiable, ou un 403, fait échouer l'étape sans déplacement (sauf rejeu d'un
+message déjà dans la cible) ; une liste vide, illisible ou incomplète laisse l'eBox répondre.
 
 **Appeler une application depuis un processus : instance « service seul » et URL de base (TODO §112, issue #260).** Pour un
 connecteur `http-rest` qui ne sert qu'à appeler une API (SIRH, IAM, ITSM, ERP…) :

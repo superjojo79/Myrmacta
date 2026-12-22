@@ -7,13 +7,15 @@ set -euo pipefail
 #
 # Voir docs/guides/DEPLOIEMENT.md §4 pour le runbook de provisioning complet. Avec --instance-dir, le
 # script génère aussi la configuration de l'instance (docker/tenant/compose.tenant.yml), son bloc
-# reverse-proxy Apache et le script Keycloak de son client machine-to-machine (TODO §95).
+# reverse-proxy Apache et le script Keycloak de son client machine-to-machine (TODO §95). Avec --entra, l'instance se
+# connecte en direct à Microsoft Entra ID, sans Keycloak (issue #185, docs/guides/ENTRA-ID.md).
 
 usage() {
   cat <<'USAGE'
 Usage: scripts/provision-tenant.sh <tenant_id> [-o <fichier.sql>] [--apply]
                                    [--instance-dir <dossier> --port <port>
-                                    [--realm-per-tenant [--idp fas|itsme]... [--password-login both|idp-only]]]
+                                    [--realm-per-tenant [--idp fas|itsme]... [--password-login both|idp-only]
+                                     | --entra <id_annuaire>]]
 
   <tenant_id>       Identifiant de tenant (schéma + rôle PostgreSQL). Doit matcher
                      ^[a-z][a-z0-9_]{2,52}$ (3 à 53 caractères) — le rôle généré
@@ -44,6 +46,12 @@ Usage: scripts/provision-tenant.sh <tenant_id> [-o <fichier.sql>] [--apply]
 
   --port <port>     Port local (127.0.0.1) de l'instance. Requis avec --instance-dir.
 
+  --entra <id_annuaire>
+                    Avec --instance-dir : connexion directe à Microsoft Entra ID, sans Keycloak (issue #185,
+                     docs/guides/ENTRA-ID.md). <id_annuaire> est l'« ID de l'annuaire (locataire) » (GUID). Le .env lit
+                     l'annuaire et les app roles d'Entra ; l'API machine-to-machine et le MCP restent coupés et aucun
+                     .keycloak.sh n'est écrit. Incompatible avec --realm-per-tenant.
+
   --realm-per-tenant
                     Avec --instance-dir : realm Keycloak propre au tenant (myrmacta-<tenant_id>,
                      TODO §104, recommandé en production ; sans l'option, realm partagé). Écrit aussi
@@ -65,6 +73,8 @@ Variables d'environnement :
   Avec --instance-dir, valeurs reprises si elles sont définies (sinon à compléter) :
   TENANT_DB_URL, OIDC_ISSUER_URI, OIDC_CLIENT_ID, MYRMACTA_IMAGE (défaut myrmacta:latest),
   KEYCLOAK_REALM (défaut myrmacta).
+  Avec --entra, facultatif : OIDC_CLIENT_ID (« ID d'application (client) ») et PUBLIC_BASE_URL (pour afficher les
+  URI de redirection exactes à déclarer). OIDC_ISSUER_URI est déduit de l'annuaire.
   Avec --realm-per-tenant (requis) : KEYCLOAK_URL (ex. https://auth.example.be) et PUBLIC_BASE_URL
   (URL publique des instances, sans le préfixe du tenant). Facultatif : FAS_CLAIM_GIVEN_NAME,
   FAS_CLAIM_FAMILY_NAME, FAS_CLAIM_EMAIL, ITSME_CLAIM_GIVEN_NAME, ITSME_CLAIM_FAMILY_NAME,
@@ -96,6 +106,8 @@ port=""
 realm_per_tenant=0
 idps=()
 password_login="both"
+entra=0
+entra_directory=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -130,6 +142,12 @@ while [[ $# -gt 0 ]]; do
     --password-login)
       [[ $# -ge 2 ]] || { echo "--password-login requiert un argument" >&2; exit 1; }
       password_login="$2"
+      shift 2
+      ;;
+    --entra)
+      [[ $# -ge 2 ]] || { echo "--entra requiert un argument" >&2; exit 1; }
+      entra=1
+      entra_directory="$2"
       shift 2
       ;;
     -h|--help)
@@ -176,6 +194,24 @@ if [[ -n "$instance_dir" ]]; then
     echo "--port requis avec --instance-dir (entier entre 1024 et 65535)." >&2
     exit 1
   fi
+fi
+
+# --- Connexion directe à Entra ID (issue #185) : options validées avant toute écriture -------------------------
+if (( entra == 1 )); then
+  [[ -n "$instance_dir" ]] || { echo "--entra requiert --instance-dir." >&2; exit 1; }
+  (( realm_per_tenant == 0 )) || { echo "--entra et --realm-per-tenant s'excluent : Entra remplace Keycloak." >&2; exit 1; }
+  # La claim « tid » est en minuscules et l'application la compare à l'identique.
+  entra_directory="$(printf '%s' "$entra_directory" | tr '[:upper:]' '[:lower:]')"
+  if ! [[ "$entra_directory" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+    echo "--entra attend l'identifiant de l'annuaire (GUID), pas un domaine ni common : '$entra_directory'." >&2
+    exit 1
+  fi
+  entra_issuer="https://login.microsoftonline.com/${entra_directory}/v2.0"
+  if [[ -n "${OIDC_ISSUER_URI:-}" && "$OIDC_ISSUER_URI" != "$entra_issuer" ]]; then
+    echo "OIDC_ISSUER_URI est défini sur un autre émetteur : le retirer, --entra le déduit de l'annuaire." >&2
+    exit 1
+  fi
+  OIDC_ISSUER_URI="$entra_issuer"
 fi
 
 # --- Realm par tenant (TODO §104) : options validées avant toute écriture ---------------------------------------
@@ -345,6 +381,79 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA ${tenant_id}
 SQL
 }
 
+# Client machine-to-machine du tenant (et son realm avec --realm-per-tenant), écrit dans <tenant_id>.keycloak.sh.
+write_keycloak_script() {
+  local m2m_client="myrmacta-m2m-${tenant_id}"
+  cat > "$1" <<KEYCLOAK
+#!/usr/bin/env bash
+# Client machine-to-machine du tenant '${tenant_id}' (docs/guides/DEPLOIEMENT.md §7) — généré par
+# scripts/provision-tenant.sh (TODO §95). Idempotent : relançable sans doublon.
+# Prérequis : kcadm.sh authentifié sur le Keycloak de production, par exemple
+#   kcadm.sh config credentials --server https://keycloak.example --realm master --user <admin>
+set -euo pipefail
+KCADM="\${KCADM:-kcadm.sh}"
+REALM="\${KEYCLOAK_REALM:-${KEYCLOAK_REALM:-myrmacta}}"
+CLIENT="${m2m_client}"
+TENANT="${tenant_id}"
+KEYCLOAK
+  if (( realm_per_tenant == 1 )); then
+    generate_realm_section >> "$1"
+  fi
+  cat >> "$1" <<KEYCLOAK
+
+client_id() {
+  "\$KCADM" get clients -r "\$REALM" -q clientId="\$CLIENT" --fields id --format csv --noquotes
+}
+
+id="\$(client_id)"
+if [[ -z "\$id" ]]; then
+  "\$KCADM" create clients -r "\$REALM" -s clientId="\$CLIENT" -s enabled=true -s publicClient=false \\
+    -s serviceAccountsEnabled=true -s standardFlowEnabled=false -s directAccessGrantsEnabled=false \\
+    -s clientAuthenticatorType=client-secret
+  id="\$(client_id)"
+fi
+
+has_mapper() {
+  "\$KCADM" get "clients/\$id/protocol-mappers/models" -r "\$REALM" --fields name --format csv --noquotes \\
+    | grep -qx "\$1"
+}
+
+# Claim tenant_id figé : ce client ne peut appeler que l'instance de ce tenant (M2mTenantValidationFilter).
+if ! has_mapper tenant_id; then
+  "\$KCADM" create "clients/\$id/protocol-mappers/models" -r "\$REALM" -s name=tenant_id \\
+    -s protocol=openid-connect -s protocolMapper=oidc-hardcoded-claim-mapper \\
+    -s 'config."claim.name"=tenant_id' -s "config.\"claim.value\"=\$TENANT" \\
+    -s 'config."jsonType.label"=String' -s 'config."access.token.claim"=true'
+fi
+# Rôles réalm projetés dans un claim plat « roles » (lu par M2mJwtAuthoritiesConverter).
+if ! has_mapper roles; then
+  "\$KCADM" create "clients/\$id/protocol-mappers/models" -r "\$REALM" -s name=roles \\
+    -s protocol=openid-connect -s protocolMapper=oidc-usermodel-realm-role-mapper \\
+    -s 'config."claim.name"=roles' -s 'config.multivalued=true' \\
+    -s 'config."jsonType.label"=String' -s 'config."access.token.claim"=true'
+fi
+
+"\$KCADM" get roles/API_SERVICE -r "\$REALM" >/dev/null 2>&1 \\
+  || "\$KCADM" create roles -r "\$REALM" -s name=API_SERVICE
+"\$KCADM" add-roles -r "\$REALM" --uusername "service-account-\$CLIENT" --rolename API_SERVICE
+
+echo "Client \$CLIENT prêt (realm \$REALM). Secret : \$KCADM get clients/\$id/client-secret -r \$REALM"
+KEYCLOAK
+  chmod 700 "$1"
+}
+
+print_entra_next_steps() {
+  local base="${PUBLIC_BASE_URL:-<URL publique des instances>}"
+  base="${base%/}"
+  cat >&2 <<STEPS
+Configuration de l'instance écrite dans $1 (${tenant_id}.env, .compose.env, .apache.conf).
+Reste à faire dans Entra ID (docs/guides/ENTRA-ID.md), avec ces deux URI de redirection de type Web, à l'identique :
+  ${base}/${tenant_id}/login/oauth2/code/oidc
+  ${base}/${tenant_id}/
+Puis renseigner OIDC_CLIENT_ID et OIDC_CLIENT_SECRET dans ${tenant_id}.env.
+STEPS
+}
+
 # --- Configuration de l'instance (--instance-dir), TODO §95 -------------------------------------------
 generate_instance_files() {
   local dir="$1" env_file compose_env apache keycloak headers
@@ -364,6 +473,28 @@ generate_instance_files() {
     fi
   done
   local m2m_client="myrmacta-m2m-${tenant_id}"
+  local oidc_settings m2m_settings
+  if (( entra == 1 )); then
+    oidc_settings="# Connexion directe à Microsoft Entra ID (docs/guides/ENTRA-ID.md). OIDC_CLIENT_SECRET : la « valeur » du secret
+# client. Les rôles viennent des app roles TENANT_ADMIN, WORKFLOW_ADMIN, DOSSIER_MANAGER et DOSSIER_VIEWER ; d'autres
+# noms se déclarent par APP_SECURITY_OIDC_ROLES_<RÔLE>.
+OIDC_ISSUER_URI=${OIDC_ISSUER_URI}
+OIDC_CLIENT_ID=${OIDC_CLIENT_ID:-}
+OIDC_CLIENT_SECRET=
+APP_SECURITY_OIDC_TENANT_CLAIM=tid
+APP_SECURITY_OIDC_TENANT_CLAIM_VALUE=${entra_directory}
+APP_SECURITY_OIDC_ROLES_CLAIM=roles"
+    m2m_settings="# Machine-to-machine et MCP : pas encore pris en charge avec Entra ID, laisser vide (issue #185).
+OAUTH2_ISSUER_URI=
+M2M_TRUSTED_CLIENT_IDS="
+  else
+    oidc_settings="OIDC_ISSUER_URI=${OIDC_ISSUER_URI:-}
+OIDC_CLIENT_ID=${OIDC_CLIENT_ID:-}
+OIDC_CLIENT_SECRET="
+    m2m_settings="# Machine-to-machine : client ${m2m_client} (script ${tenant_id}.keycloak.sh).
+OAUTH2_ISSUER_URI=${OIDC_ISSUER_URI:-}
+M2M_TRUSTED_CLIENT_IDS=${m2m_client}"
+  fi
 
   (umask 077 && cat > "$env_file" <<ENV
 # Instance Myrmacta du tenant '${tenant_id}' — généré par scripts/provision-tenant.sh (TODO §95).
@@ -379,13 +510,9 @@ DB_PASSWORD=${TENANT_DB_PASSWORD}
 
 APP_CONNECTOR_MASTER_KEY=
 
-OIDC_ISSUER_URI=${OIDC_ISSUER_URI:-}
-OIDC_CLIENT_ID=${OIDC_CLIENT_ID:-}
-OIDC_CLIENT_SECRET=
+${oidc_settings}
 
-# Machine-to-machine : client ${m2m_client} (script ${tenant_id}.keycloak.sh).
-OAUTH2_ISSUER_URI=${OIDC_ISSUER_URI:-}
-M2M_TRUSTED_CLIENT_IDS=${m2m_client}
+${m2m_settings}
 
 APP_DOSSIER_ATTACHMENT_SCAN_TYPE=clamav
 APP_DOSSIER_ATTACHMENT_SCAN_CLAMAV_HOST=
@@ -439,62 +566,11 @@ APACHE
     generate_realm_json > "$realm_file"
   fi
 
-  cat > "$keycloak" <<KEYCLOAK
-#!/usr/bin/env bash
-# Client machine-to-machine du tenant '${tenant_id}' (docs/guides/DEPLOIEMENT.md §7) — généré par
-# scripts/provision-tenant.sh (TODO §95). Idempotent : relançable sans doublon.
-# Prérequis : kcadm.sh authentifié sur le Keycloak de production, par exemple
-#   kcadm.sh config credentials --server https://keycloak.example --realm master --user <admin>
-set -euo pipefail
-KCADM="\${KCADM:-kcadm.sh}"
-REALM="\${KEYCLOAK_REALM:-${KEYCLOAK_REALM:-myrmacta}}"
-CLIENT="${m2m_client}"
-TENANT="${tenant_id}"
-KEYCLOAK
-  if (( realm_per_tenant == 1 )); then
-    generate_realm_section >> "$keycloak"
+  if (( entra == 1 )); then
+    print_entra_next_steps "$dir"
+    return
   fi
-  cat >> "$keycloak" <<KEYCLOAK
-
-client_id() {
-  "\$KCADM" get clients -r "\$REALM" -q clientId="\$CLIENT" --fields id --format csv --noquotes
-}
-
-id="\$(client_id)"
-if [[ -z "\$id" ]]; then
-  "\$KCADM" create clients -r "\$REALM" -s clientId="\$CLIENT" -s enabled=true -s publicClient=false \\
-    -s serviceAccountsEnabled=true -s standardFlowEnabled=false -s directAccessGrantsEnabled=false \\
-    -s clientAuthenticatorType=client-secret
-  id="\$(client_id)"
-fi
-
-has_mapper() {
-  "\$KCADM" get "clients/\$id/protocol-mappers/models" -r "\$REALM" --fields name --format csv --noquotes \\
-    | grep -qx "\$1"
-}
-
-# Claim tenant_id figé : ce client ne peut appeler que l'instance de ce tenant (M2mTenantValidationFilter).
-if ! has_mapper tenant_id; then
-  "\$KCADM" create "clients/\$id/protocol-mappers/models" -r "\$REALM" -s name=tenant_id \\
-    -s protocol=openid-connect -s protocolMapper=oidc-hardcoded-claim-mapper \\
-    -s 'config."claim.name"=tenant_id' -s "config.\"claim.value\"=\$TENANT" \\
-    -s 'config."jsonType.label"=String' -s 'config."access.token.claim"=true'
-fi
-# Rôles réalm projetés dans un claim plat « roles » (lu par M2mJwtAuthoritiesConverter).
-if ! has_mapper roles; then
-  "\$KCADM" create "clients/\$id/protocol-mappers/models" -r "\$REALM" -s name=roles \\
-    -s protocol=openid-connect -s protocolMapper=oidc-usermodel-realm-role-mapper \\
-    -s 'config."claim.name"=roles' -s 'config.multivalued=true' \\
-    -s 'config."jsonType.label"=String' -s 'config."access.token.claim"=true'
-fi
-
-"\$KCADM" get roles/API_SERVICE -r "\$REALM" >/dev/null 2>&1 \\
-  || "\$KCADM" create roles -r "\$REALM" -s name=API_SERVICE
-"\$KCADM" add-roles -r "\$REALM" --uusername "service-account-\$CLIENT" --rolename API_SERVICE
-
-echo "Client \$CLIENT prêt (realm \$REALM). Secret : \$KCADM get clients/\$id/client-secret -r \$REALM"
-KEYCLOAK
-  chmod 700 "$keycloak"
+  write_keycloak_script "$keycloak"
   if (( realm_per_tenant == 1 )); then
     chmod 644 "$realm_file"
   fi

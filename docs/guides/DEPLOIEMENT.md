@@ -212,7 +212,8 @@ OAuth2), les webhooks entrants et l'API machine-to-machine (§7) — pas de rout
    | `tenant_b.keycloak.sh` | Client `client_credentials` du tenant (§7), par `kcadm.sh`, idempotent. |
    | `tenant_b.realm.json` | Avec `--realm-per-tenant` seulement : realm Keycloak du tenant, sans secret (§19). |
 
-   Le script refuse d'écraser les fichiers d'un tenant déjà généré.
+   Le script refuse d'écraser les fichiers d'un tenant déjà généré. Avec `--entra <id_annuaire>`
+   ([ENTRA-ID.md](ENTRA-ID.md)), le `.env` vise Entra ID et aucun `.keycloak.sh` n'est écrit.
 3. **Démarrer une nouvelle instance** (image buildée en §1) avec sa propre configuration :
    `APP_TENANT_ID=tenant_b`, `DB_USERNAME=myrmacta_tenant_b` / `DB_PASSWORD` correspondant, un port
    dédié — `context-path` (`/tenant_b`) est déjà actif par défaut (§3). Avec les fichiers générés :
@@ -233,6 +234,9 @@ jeton machine d'un autre tenant refusé) est vérifiée par `TenantInstancesIsol
 ------
 
 ## 5. Keycloak en production
+
+> **Sans Keycloak.** Une instance peut se connecter en direct à Microsoft Entra ID : suivre [ENTRA-ID.md](ENTRA-ID.md) à la
+> place de ce paragraphe et du §6 (`provision-tenant.sh --entra`). L'API machine-to-machine (§7) reste alors coupée.
 
 Le realm importé par `docker-compose.yml` ([`docker/keycloak/import/myrmacta-realm.json`](../../docker/keycloak/import/myrmacta-realm.json))
 est explicitement un realm de **dev local** : `sslRequired: none`, secret client en clair

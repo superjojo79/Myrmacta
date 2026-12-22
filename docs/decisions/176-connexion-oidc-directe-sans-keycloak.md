@@ -21,9 +21,13 @@ réservée au bon annuaire et à au moins un rôle reconnu ; identifiant des uti
 - Refus au retour de connexion : 403 avec une page (sans donnée ni motif), session fermée, rien dans l'annuaire ; motif
   dans `SECURITY_AUDIT` (`oidc_access_refused`).
 
+**Lot 2 livré.** `provision-tenant.sh --entra <id_annuaire>` (configuration Entra, machine-to-machine laissé vide, aucun
+fichier Keycloak) et guide [ENTRA-ID.md](../guides/ENTRA-ID.md) : application, secret, rôles, affectation, déconnexion,
+dépannage.
+
 **Limites.** Un enregistrement d'application par instance (l'application ne peut pas détecter un enregistrement partagé).
 `sub` d'Entra dépend de cet enregistrement : le recréer change tous les identifiants, donc droits et assignations à
 refaire. Un rôle retiré chez le fournisseur n'a d'effet qu'à la connexion suivante.
 
-**Reste.** Provisionnement sans Keycloak et guide Entra, recette sur un vrai annuaire, machine-to-machine et MCP (en
+**Reste.** Recette sur un vrai annuaire, machine-to-machine et MCP (en
 attendant, laisser `OAUTH2_ISSUER_URI` vide en connexion directe).

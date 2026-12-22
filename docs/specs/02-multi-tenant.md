@@ -181,6 +181,10 @@ Deux modèles, choisis au provisionnement de chaque instance :
 Aucune instance ne bascule seule d'un modèle à l'autre : la migration d'un tenant vers son realm est manuelle
 ([DEPLOIEMENT.md §19](../guides/DEPLOIEMENT.md#19-fournisseurs-didentité-belges-fas-itsme--todo-104)).
 
+**Sans Keycloak (issue #185, §176).** `scripts/provision-tenant.sh --entra <id_annuaire>` connecte l'instance en direct à
+Microsoft Entra ID : une application Entra par instance, appartenance par l'annuaire et au moins un rôle
+([ENTRA-ID.md](../guides/ENTRA-ID.md), [03-authentification.md](03-authentification.md)).
+
 **Realm par tenant (TODO §104, D-BEAUTH-REALM).** `scripts/provision-tenant.sh --realm-per-tenant` génère le realm
 `myrmacta-<tenant>` (client BFF, rôles, profil, fournisseurs FAS et itsme), et l'instance pointe son `OIDC_ISSUER_URI`
 dessus. Chaque tenant a ses propres clés (`private_key_jwt` signé avec la clé du realm), sa page de connexion et ses

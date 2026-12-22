@@ -30,7 +30,7 @@ Issue : [#185](https://github.com/superjojo79/Myrmacta/issues/185) · Spec du do
 | Question | Options | Recommandation | Statut |
 |---|---|---|---|
 | Q1. Fournisseur visé d'abord | Entra seul ; Entra et Google ; tout OIDC | Entra seul, sur un mécanisme générique. Google n'émet ni rôle ni groupe : il faudrait gérer les rôles dans Myrmacta, une autre fonctionnalité | tranchée le 2026-12-22 : Entra seul |
-| Q2. Ce qui remplace le contrôle `tenant_id` | annuaire attendu (`tid`) et au moins un rôle ; `tenant_id` émis par Entra ; contrôle désactivable | annuaire attendu et rôle obligatoire | ouverte |
+| Q2. Ce qui remplace le contrôle `tenant_id` | annuaire attendu (`tid`) et au moins un rôle ; `tenant_id` émis par Entra ; contrôle désactivable | annuaire attendu et rôle obligatoire | tranchée le 2026-12-22 : annuaire attendu et au moins un rôle |
 | Q3. Identifiant de l'utilisateur chez Entra | `oid` ; `sub` | `oid` | ouverte |
 | Rôles : app roles ou groupes | — | le réglage accepte les deux ; le guide recommande les app roles | hypothèse |
 | Machine-to-machine et MCP sans Keycloak | — | lot 4, après la recette ; coupé d'ici là en mode direct | hypothèse |

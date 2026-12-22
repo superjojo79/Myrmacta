@@ -38,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 
 /**
  * TODO §163 (D-OVERLAY-RUNTIME) — exécute les overlays WebAssembly dans la JVM avec Chicory, compilés en bytecode (AOT)
@@ -138,6 +139,11 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
     }
 
     ChicoryOverlayRuntime(int maxConcurrent, int maxPerOverlay, ExecutorService workers) {
+        this(maxConcurrent, maxPerOverlay, workers, Semaphore::new);
+    }
+
+    /** Variante des tests : le sémaphore d'instance est fourni (pour observer l'instant où un créneau est rendu). */
+    ChicoryOverlayRuntime(int maxConcurrent, int maxPerOverlay, ExecutorService workers, IntFunction<Semaphore> instanceSlots) {
         if (maxConcurrent < 1 || maxConcurrent > 64) {
             throw new IllegalArgumentException("maxConcurrent must be between 1 and 64");
         }
@@ -145,7 +151,7 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
             throw new IllegalArgumentException("maxPerOverlay must be between 1 and 64");
         }
         this.maxPerOverlay = maxPerOverlay;
-        this.slots = new Semaphore(maxConcurrent);
+        this.slots = instanceSlots.apply(maxConcurrent);
         this.workers = workers;
     }
 
@@ -357,9 +363,13 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
         }
     }
 
+    /**
+     * Ordre significatif : l'overlay d'abord, l'instance ensuite. Un créneau d'instance visible comme libre garantit ainsi
+     * que l'overlay qui l'occupait accepte déjà un nouvel appel (l'ordre inverse laissait une fenêtre de {@code BUSY}).
+     */
     private void release(Loaded overlay) {
-        slots.release();
         overlay.own().release();
+        slots.release();
     }
 
     private static OverlayFailure map(Throwable cause) {

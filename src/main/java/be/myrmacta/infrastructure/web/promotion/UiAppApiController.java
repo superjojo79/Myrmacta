@@ -13,7 +13,10 @@ import be.myrmacta.domain.dossier.model.SearchDossiersQuery;
 import be.myrmacta.domain.dossier.port.in.GetDossierTypeUseCase;
 import be.myrmacta.domain.dossier.port.in.GetDossierUseCase;
 import be.myrmacta.domain.dossier.port.in.ListDossierRelationsUseCase;
+import be.myrmacta.domain.workflow.TaskAssignmentGuard;
+import be.myrmacta.domain.workflow.TaskQuestionFormKeys;
 import be.myrmacta.domain.workflow.model.MyWorkflowTask;
+import be.myrmacta.domain.workflow.model.UnknownTaskQuestionSchemaException;
 import be.myrmacta.domain.workflow.model.WorkflowTaskNotFoundException;
 import be.myrmacta.application.workflow.ManualStartOrchestrator;
 import be.myrmacta.domain.dossier.model.DossierStatus;
@@ -24,6 +27,7 @@ import be.myrmacta.domain.dossier.model.DossierConflictException;
 import jakarta.servlet.http.HttpServletRequest;
 import be.myrmacta.domain.workflow.port.in.ClaimWorkflowTaskUseCase;
 import be.myrmacta.domain.workflow.port.in.CompleteTaskUseCase;
+import be.myrmacta.domain.workflow.port.in.GetTaskQuestionSchemaForTaskUseCase;
 import be.myrmacta.domain.workflow.port.in.GetWorkflowTypeConfigUseCase;
 import be.myrmacta.domain.workflow.port.in.ListAssignableUsersUseCase;
 import be.myrmacta.domain.workflow.port.in.ListMyTasksUseCase;
@@ -114,6 +118,7 @@ class UiAppApiController {
     private final ClaimWorkflowTaskUseCase claimTask;
     private final CompleteTaskUseCase completeTask;
     private final WorkflowEnginePort engine;
+    private final GetTaskQuestionSchemaForTaskUseCase questionSchemas;
     private final DossierAccessGuard accessGuard;
     private final TransactionTemplate transaction;
     private final SlidingWindowRateLimiter writeLimiter = new SlidingWindowRateLimiter(Clock.systemUTC());
@@ -143,6 +148,7 @@ class UiAppApiController {
             ClaimWorkflowTaskUseCase claimTask,
             CompleteTaskUseCase completeTask,
             WorkflowEnginePort engine,
+            GetTaskQuestionSchemaForTaskUseCase questionSchemas,
             DossierAccessGuard accessGuard,
             PlatformTransactionManager transactionManager,
             AccessContextFactory accessContextFactory,
@@ -159,6 +165,7 @@ class UiAppApiController {
         this.claimTask = claimTask;
         this.completeTask = completeTask;
         this.engine = engine;
+        this.questionSchemas = questionSchemas;
         this.accessGuard = accessGuard;
         this.transaction = new TransactionTemplate(transactionManager);
         this.apps = apps;
@@ -194,6 +201,8 @@ class UiAppApiController {
             Map<String, Object> dossierFields) {}
 
     record TaskPageResponse(List<TaskItem> content, int page, int size, boolean hasMore) {}
+
+    record TaskDetailResponse(String id, UUID dossierId, boolean claimed, boolean mine, List<FieldResponse> form) {}
 
     // ---- accès ----
 
@@ -456,6 +465,35 @@ class UiAppApiController {
                 }
             }
             return ok(new TaskPageResponse(items, result.page(), result.size(), result.page() + 1 < result.totalPages()));
+        });
+    }
+
+    /**
+     * Ce qu'il faut pour terminer une tâche : son dossier et les champs de son schéma de question. Mêmes conditions que la clôture
+     * (type déclaré, droit d'édition du dossier, tâche libre ou assignée à l'utilisateur, administrateurs exceptés) ; sinon le même
+     * 404. {@code form} est vide pour une tâche sans formulaire et {@code null} pour un formulaire que cette façade ne sait pas
+     * décrire ; aucune valeur saisie n'est renvoyée.
+     */
+    @GetMapping("/app/{id}/api/tasks/{taskId}")
+    ResponseEntity<?> task(@PathVariable("id") String id, @PathVariable("taskId") String taskId, Authentication authentication) {
+        return answer(id, authentication, "task", null, scope -> {
+            Dossier dossier = declaredDossierOf(scope, taskId);
+            accessGuard.requireEditable(dossier.id(), scope.actor());
+            String assignee = engine.findAssigneeByTaskId(taskId).orElse(null);
+            TaskAssignmentGuard.assertActorMayAct(assignee, scope.actor());
+            String formKey = engine.findFormKeyByTaskId(taskId).orElse(null);
+            List<FieldResponse> form = formKey == null || formKey.isBlank() ? List.of() : null;
+            Optional<String> schemaKey = TaskQuestionFormKeys.schemaKeyOf(formKey);
+            if (schemaKey.isPresent()) {
+                try {
+                    form = questionSchemas.getForTask(taskId, schemaKey.get(), scope.actor()).fields().stream()
+                            .map(UiAppApiController::field).toList();
+                } catch (UnknownTaskQuestionSchemaException e) {
+                    return unprocessable();
+                }
+            }
+            return ok(new TaskDetailResponse(taskId, dossier.id(), assignee != null && !assignee.isBlank(),
+                    scope.actor().userId().equals(assignee), form));
         });
     }
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ensureDiagramLayout } from './bpmnLayout'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { loadBlockCatalog } from './bpmn-blocks/catalogClient'
 import { setBlockCatalog, setOpenProcessKey } from './bpmn-blocks/blockCatalogHolder'
@@ -117,7 +118,10 @@ async function render() {
     })
   }
 
-  await modeler.importXML(xml)
+  const drawn = await ensureDiagramLayout(xml)
+  // La mise en page est asynchrone : un XML plus récent ou un démontage l'emporte.
+  if (!modeler || xml !== (props.bpmnXml || EMPTY_BPMN_XML)) return
+  await modeler.importXML(drawn)
   const canvas = modeler.get('canvas') as { zoom: (level: string) => void }
   canvas.zoom('fit-viewport')
 }

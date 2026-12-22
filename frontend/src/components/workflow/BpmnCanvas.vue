@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ensureDiagramLayout } from './bpmnLayout'
 
 const props = defineProps<{
   bpmnXml: string
@@ -13,12 +14,16 @@ let viewer: { importXML: (xml: string) => Promise<unknown>; destroy: () => void;
   null
 
 async function render() {
-  if (!host.value || !props.bpmnXml) return
+  const source = props.bpmnXml
+  if (!host.value || !source) return
   if (!viewer) {
     const { default: BpmnViewer } = await import('bpmn-js/lib/NavigatedViewer')
     viewer = new BpmnViewer({ container: host.value })
   }
-  await viewer.importXML(props.bpmnXml)
+  const xml = await ensureDiagramLayout(source)
+  // La mise en page est asynchrone : un XML plus récent ou un démontage l'emporte.
+  if (!viewer || source !== props.bpmnXml) return
+  await viewer.importXML(xml)
   const canvas = viewer.get('canvas') as { zoom: (level: string) => void; addMarker: (id: string, cls: string) => void }
   canvas.zoom('fit-viewport')
   for (const id of props.completedIds ?? []) canvas.addMarker(id, 'highlight-completed')

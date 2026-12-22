@@ -116,6 +116,23 @@ class UiAppDossierCreateApiTest {
         assertThat(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/app/creation/api/tasks")
                         .with(user(alice))).andReturn().getResponse().getContentAsString()).contains(id);
 
+        // sans clé ou clé malformée : 400 ; même clé : le même dossier, rien de plus ; même clé pour un autre type : 422
+        assertThat(create(user(alice), body, true, null).getStatus()).isEqualTo(400);
+        assertThat(create(user(alice), body, true, "court").getStatus()).isEqualTo(400);
+        String key = "clef-" + suffix;
+        MockHttpServletResponse first = create(user(alice), body, true, key);
+        assertThat(first.getStatus()).isEqualTo(201);
+        int count = dossiersOf(declared, alice).size();
+        MockHttpServletResponse again = create(user(alice), body, true, key);
+        assertThat(again.getStatus()).isEqualTo(200);
+        assertThat(JSON.readTree(again.getContentAsString()).get("id")).isEqualTo(JSON.readTree(first.getContentAsString()).get("id"));
+        assertThat(dossiersOf(declared, alice).size()).isEqualTo(count);
+        assertThat(create(user(alice), "{\"type\":\"" + broken + "\"}", true, key).getStatus()).isEqualTo(422);
+        // un refus de validation rend la clé : le renvoi corrigé avec la même clé crée
+        String retried = "essai-" + suffix;
+        assertThat(create(user(alice), "{\"type\":\"" + declared + "\"}", true, retried).getStatus()).isEqualTo(400);
+        assertThat(create(user(alice), body, true, retried).getStatus()).isEqualTo(201);
+
         String path = "/app/creation/api/dossiers/" + id;
         long version = JSON.readTree(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path)
                 .with(user(alice))).andReturn().getResponse().getContentAsString()).get("version").asLong();
@@ -171,8 +188,15 @@ class UiAppDossierCreateApiTest {
     }
 
     private MockHttpServletResponse create(RequestPostProcessor who, String body, boolean withCsrf) throws Exception {
+        return create(who, body, withCsrf, UUID.randomUUID().toString());
+    }
+
+    private MockHttpServletResponse create(RequestPostProcessor who, String body, boolean withCsrf, String key) throws Exception {
         var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/app/creation/api/dossiers").with(who)
                 .contentType(MediaType.APPLICATION_JSON).content(body);
+        if (key != null) {
+            request.header("Idempotency-Key", key);
+        }
         return mockMvc.perform(withCsrf ? request.with(csrf()) : request).andReturn().getResponse();
     }
 

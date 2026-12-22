@@ -123,3 +123,5 @@ databaseChangeLog:
       file: db/changelog/changes/061-ui-app-access.yaml
   - include:
       file: db/changelog/changes/062-overlay-revocation.yaml
+  - include:
+      file: db/changelog/changes/063-ui-creation-key.yaml

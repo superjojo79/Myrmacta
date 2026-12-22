@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: 063-ui-creation-key
+      author: myrmacta
+      comment: >-
+        Clés d'idempotence des créations de dossier depuis une interface applicative (§170, A3c.2) : une ligne par
+        (interface, utilisateur, clé). Pas de clé étrangère vers le dossier : une purge de dossier n'est pas bloquée.
+      changes:
+        - createTable:
+            tableName: ui_creation_key
+            columns:
+              - column: {name: tenant_id, type: varchar(64), constraints: {nullable: false}}
+              - column: {name: app_id, type: varchar(64), constraints: {nullable: false}}
+              - column: {name: user_id, type: varchar(255), constraints: {nullable: false}}
+              - column: {name: idempotency_key, type: varchar(128), constraints: {nullable: false}}
+              - column: {name: dossier_type_code, type: varchar(64), constraints: {nullable: false}}
+              - column: {name: dossier_id, type: uuid}
+              - column: {name: created_at, type: timestamp with time zone, constraints: {nullable: false}}
+        - addPrimaryKey:
+            tableName: ui_creation_key
+            columnNames: tenant_id, app_id, user_id, idempotency_key
+            constraintName: pk_ui_creation_key

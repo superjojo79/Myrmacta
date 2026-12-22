@@ -36,6 +36,8 @@ import be.myrmacta.domain.dossier.port.in.SearchDossiersUseCase;
 import be.myrmacta.domain.promotion.model.UiAppFile;
 import be.myrmacta.domain.promotion.model.UiAppViewer;
 import be.myrmacta.domain.promotion.port.in.UiAppQueryUseCase;
+import be.myrmacta.domain.promotion.port.out.UiCreationKeyStore;
+import java.util.regex.Pattern;
 import be.myrmacta.domain.user.port.in.UserGroupsUseCase;
 import be.myrmacta.infrastructure.config.TenantProperties;
 import be.myrmacta.infrastructure.security.SecurityAuditLog;
@@ -65,6 +67,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -97,6 +100,7 @@ class UiAppApiController {
     private final ListMyTasksUseCase tasks;
     private final be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows;
     private final GetWorkflowTypeConfigUseCase workflowConfigs;
+    private final UiCreationKeyStore creationKeys;
     private final CreateDossierUseCase createDossier;
     private final UpdateDossierFieldsUseCase updateFields;
     private final UpdateDossierStatusUseCase updateStatus;
@@ -122,6 +126,7 @@ class UiAppApiController {
             ListMyTasksUseCase tasks,
             be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows,
             GetWorkflowTypeConfigUseCase workflowConfigs,
+            UiCreationKeyStore creationKeys,
             CreateDossierUseCase createDossier,
             UpdateDossierFieldsUseCase updateFields,
             UpdateDossierStatusUseCase updateStatus,
@@ -134,6 +139,7 @@ class UiAppApiController {
             AccessContextFactory accessContextFactory,
             TenantProperties tenantProperties) {
         this.workflowConfigs = workflowConfigs;
+        this.creationKeys = creationKeys;
         this.createDossier = createDossier;
         this.updateFields = updateFields;
         this.updateStatus = updateStatus;
@@ -472,6 +478,7 @@ class UiAppApiController {
     }
 
     static final int MAX_LABEL = 200;
+    private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("[A-Za-z0-9._:-]{8,128}");
 
     record CreateDossierRequest(String type, String label, Map<String, Object> fields) {}
 
@@ -486,10 +493,14 @@ class UiAppApiController {
      * n'est pas transactionnel avec le reste (réservation puis confirmation, par conception) : si une étape échoue après la création,
      * le dossier est clos (jamais laissé ouvert sans processus) et l'appel échoue. Les droits sont ceux de {@code /api/dossiers}
      * (ACL du type) ; le type doit être déclaré par l'interface ; le libellé, s'il manque, est celui du type.
+     *
+     * <p>En-tête {@code Idempotency-Key} obligatoire (8 à 128 caractères) : un renvoi avec la même clé rend le dossier déjà créé (200)
+     * sans rien créer ; envoi encore en cours : 409 ; même clé pour un autre type : 422. Un échec qui ne laisse rien rend la clé.
      */
     @PostMapping("/app/{id}/api/dossiers")
     ResponseEntity<?> create(@PathVariable("id") String id,
-            @RequestBody(required = false) CreateDossierRequest request, Authentication authentication) {
+            @RequestBody(required = false) CreateDossierRequest request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey, Authentication authentication) {
         return answer(id, authentication, "dossier-create", null, scope -> {
             if (!writeAllowed(scope)) {
                 return tooMany();
@@ -500,6 +511,9 @@ class UiAppApiController {
             Map<String, Object> fields = request.fields() == null ? Map.of() : request.fields();
             if (fields.size() > MAX_VARIABLES) {
                 throw new IllegalArgumentException("fields");
+            }
+            if (idempotencyKey == null || !IDEMPOTENCY_KEY.matcher(idempotencyKey).matches()) {
+                throw new IllegalArgumentException("Idempotency-Key");
             }
             DossierType type = types.getByCode(tenantProperties.id(), request.type(), scope.actor());
             String label = request.label() == null || request.label().isBlank() ? type.label() : request.label().strip();
@@ -514,13 +528,36 @@ class UiAppApiController {
             if (config == null || !config.allowsDossierStatus(openFirst ? DossierStatus.OUVERT : DossierStatus.DRAFT)) {
                 return unprocessable();
             }
+            var key = new UiCreationKeyStore.Key(tenantProperties.id(), id, scope.viewer().userId(), idempotencyKey);
+            var reservation = creationKeys.reserve(key, type.code());
+            switch (reservation.state()) {
+                case DONE -> {
+                    return replay(scope, reservation.dossierId());
+                }
+                case IN_PROGRESS -> {
+                    return ResponseEntity.status(HttpStatus.CONFLICT).header("Retry-After", "2").cacheControl(CacheControl.noStore())
+                            .build();
+                }
+                case MISMATCH -> {
+                    return unprocessable();
+                }
+                case RESERVED -> {
+                    // cette requête crée
+                }
+            }
             Dossier dossier;
             try {
                 dossier = createDossier.create(new CreateDossierUseCase.CreateDossierCommand(tenantProperties.id(), type.code(), label,
                         fields, scope.actor().userId()), scope.actor());
             } catch (DossierFieldValidationException e) {
+                creationKeys.release(key);
                 return invalid(e);
+            } catch (RuntimeException e) {
+                creationKeys.release(key);
+                throw e;
             }
+            // attaché tout de suite : une interruption après ce point ne fait pas créer un second dossier au renvoi
+            creationKeys.bind(key, dossier.id());
             SecurityAuditLog.uiAppApi(scope.viewer().userId(), id, "dossier-create-target", "attempt", dossier.id());
             try {
                 if (openFirst) {
@@ -534,10 +571,19 @@ class UiAppApiController {
                 return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
                         .body(new CreatedResponse(dossier.id(), dossier.reference(), status, started.link().status()));
             } catch (RuntimeException failure) {
-                closeUnlessRunning(scope, id, dossier.id(), failure);
+                if (closeUnlessRunning(scope, id, dossier.id(), failure)) {
+                    creationKeys.release(key);
+                }
                 return unprocessable();
             }
         });
+    }
+
+    /** Renvoi d'une création déjà faite : le dossier existant, relu avec les droits de l'utilisateur. */
+    private ResponseEntity<?> replay(Scope scope, UUID dossierId) {
+        Dossier dossier = dossiers.get(dossierId, scope.actor());
+        return ok(new CreatedResponse(dossier.id(), dossier.reference(), dossier.status().name(),
+                workflows.latest(dossier.id()).map(be.myrmacta.domain.dossier.model.DossierWorkflowLink::status).orElse(null)));
     }
 
     private static ResponseEntity<Void> unprocessable() {
@@ -547,9 +593,9 @@ class UiAppApiController {
     /**
      * Compensation d'un démarrage raté. Un lien de processus encore vivant (moteur démarré, confirmation échouée) interdit la clôture :
      * le dossier reste en l'état pour l'administrateur. Un brouillon ne se clôt pas (transition refusée) : il reste, et le journal le dit.
-     * Aucun détail n'est renvoyé au client.
+     * Aucun détail n'est renvoyé au client. Vrai si le dossier a été clos : la clé d'idempotence peut être rendue.
      */
-    private void closeUnlessRunning(Scope scope, String appId, UUID dossierId, RuntimeException failure) {
+    private boolean closeUnlessRunning(Scope scope, String appId, UUID dossierId, RuntimeException failure) {
         String outcome = "left-running";
         if (workflows.latest(dossierId).filter(link -> link.endedAt() == null).isEmpty()) {
             try {
@@ -563,6 +609,7 @@ class UiAppApiController {
         }
         SecurityAuditLog.uiAppApi(scope.viewer().userId(), appId, "dossier-create-target", outcome, dossierId);
         LoggerFactory.getLogger(UiAppApiController.class).warn("portal dossier start failed ({}): {}", outcome, dossierId, failure);
+        return "closed".equals(outcome);
     }
 
     record UpdateFieldsRequest(Map<String, Object> fields, Long expectedVersion) {}

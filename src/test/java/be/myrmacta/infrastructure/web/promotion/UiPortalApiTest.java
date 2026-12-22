@@ -242,6 +242,21 @@ class UiPortalApiTest {
     }
 
     @Test
+    void theIndexListsTheServedFilesOnlyAndFollowsTheSameAccessRules() throws Exception {
+        installFiles("demo", Map.of("app.yaml", "id: demo\n", "screens/a.yaml", "x: 1\n", "assets/logo.svg", "<svg/>", "evil.html", "x", "x.png", "x"));
+        MockHttpServletResponse response = mockMvc.perform(get("/app/demo/_ui").with(user())).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getContentType()).startsWith("application/json");
+        assertThat(response.getContentAsString()).isEqualTo("{\"files\":[\"app.yaml\",\"assets/logo.svg\",\"screens/a.yaml\"]}");
+        assertThat(response.getHeader("Cache-Control")).contains("no-store");
+        assertThat(mockMvc.perform(get("/app/demo/_ui/").with(user())).andReturn().getResponse().getStatus()).isEqualTo(200);
+        MockHttpServletResponse unknown = mockMvc.perform(get("/app/nope/_ui").with(user())).andReturn().getResponse();
+        assertThat(unknown.getStatus()).isEqualTo(404);
+        assertThat(unknown.getContentAsString()).isEmpty();
+        assertThat(mockMvc.perform(get("/app/demo/_ui")).andReturn().getResponse().getStatus()).isEqualTo(302);
+    }
+
+    @Test
     void onlyAllowedTypesAndExactPathsAreServedAndEverythingElseIsTheSame404() throws Exception {
         installFiles("demo", Map.of("app.yaml", "id: demo\n", "evil.html", "<script>alert(1)</script>", "run.js", "alert(1)", "x.png", "png",
                 "noext", "x"));
@@ -274,16 +289,6 @@ class UiPortalApiTest {
         assertThat(UiPortalController.contentType("a.svg")).isEqualTo("image/svg+xml");
         for (String other : new String[] {"a.html", "a.js", "a.png", "a.svgz", "a", ".yaml.bak", "yaml", "a.yaml.html"}) {
             assertThat(UiPortalController.contentType(other)).as(other).isNull();
-        }
-    }
-
-    @Test
-    void aBareUiPathIsTheSame404() throws Exception {
-        install("demo");
-        for (String path : new String[] {"/app/demo/_ui", "/app/demo/_ui/"}) {
-            MockHttpServletResponse response = mockMvc.perform(get(path).with(user())).andReturn().getResponse();
-            assertThat(response.getStatus()).as(path).isEqualTo(404);
-            assertThat(response.getContentAsString()).as(path).isEmpty();
         }
     }
 

@@ -15,4 +15,7 @@ public interface UiAppQueryUseCase {
      * interprété (pas de {@code ..}, pas de normalisation) : il doit être exactement celui d'un fichier de l'interface.
      */
     java.util.Optional<be.myrmacta.domain.promotion.model.UiAppFile> file(String appId, String path, be.myrmacta.domain.promotion.model.UiAppViewer viewer);
+
+    /** Les chemins des fichiers de l'interface en place, triés, ou vide (mêmes cas que {@link #file}) : le renderer ne peut pas deviner ses écrans. */
+    java.util.Optional<java.util.List<String>> paths(String appId, be.myrmacta.domain.promotion.model.UiAppViewer viewer);
 }

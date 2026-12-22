@@ -71,3 +71,8 @@ n'est servie. Le contrat entre le renderer et l'API du portail reste à fixer (l
 retirer : `workflowStatus` sur `GET /app/<id>/api/dossiers/{id}` (statut du parcours en cours, à défaut du dernier ; `null` si aucun parcours
 n'a démarré ; absent des listes) ; sur chaque tâche de `GET /app/<id>/api/tasks`, `key` (identifiant de l'élément BPMN), `workflowStatus` et
 `dossierFields` (champs déclarés du dossier, sensibles masqués par le cas d'usage comme dans le détail).
+
+**Index des fichiers (2026-12-22).** `GET /app/<id>/_ui` (avec ou sans `/` final) rend `{"files":[…]}` : les chemins des fichiers de l'interface, triés,
+limités aux types servis (`yaml`, `yml`, `json`, `svg`). Le renderer en a besoin : il ne peut pas deviner les écrans qu'aucune navigation ne cite.
+Même contrôle d'accès et même 404 vide que pour un fichier (`no-store`, `Cross-Origin-Resource-Policy: same-origin`). Remplace le 404 que ce
+chemin nu rendait jusque-là.

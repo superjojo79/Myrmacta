@@ -62,6 +62,16 @@ class UiAppQueryUseCaseImplTest {
     }
 
     @Test
+    void thePathsOfAnInterfaceAreSortedAndOnlyForAnAllowedViewerOfAKnownInterface() {
+        installed("demo", "s1", Map.of("screens/b.yaml", "x: 1\n", "app.yaml", "id: demo\n", "screens/a.yaml", "x: 1\n"));
+        assertThat(useCase.paths("demo", ADMIN)).contains(java.util.List.of("app.yaml", "screens/a.yaml", "screens/b.yaml"));
+        assertThat(useCase.paths("Demo", ADMIN)).isEmpty();
+        assertThat(useCase.paths("other", ADMIN)).isEmpty();
+        when(repository.fingerprint("t1", "gone")).thenReturn(Optional.empty());
+        assertThat(useCase.paths("gone", ADMIN)).isEmpty();
+    }
+
+    @Test
     void aPathIsNeverInterpretedAndOnlyAnExactFileMatches() {
         installed("demo", "s1", Map.of("app.yaml", "id: demo\n", "screens/a.yaml", "x: 1\n"));
         for (String bad : new String[] {null, "", "../app.yaml", "screens/../app.yaml", "/app.yaml", "screens//a.yaml", "screens/", ".hidden",

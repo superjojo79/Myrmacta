@@ -65,6 +65,9 @@ class UiPortalController {
     ResponseEntity<byte[]> file(
             @PathVariable("id") String id, @PathVariable("path") String path, WebRequest request, Authentication authentication) {
         String relative = path.startsWith("/") ? path.substring(1) : path;
+        if (relative.isEmpty()) {
+            return index(id, authentication);
+        }
         String type = contentType(relative);
         java.util.Optional<UiAppFile> file = type == null ? java.util.Optional.empty() : apps.file(id, relative, UiAppViewers.of(authentication));
         if (file.isEmpty()) {
@@ -82,6 +85,22 @@ class UiPortalController {
             return response.build();
         }
         return response.contentType(MediaType.parseMediaType(type)).body(file.get().text().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * {@code GET /app/<id>/_ui} : les chemins des fichiers servis de l'interface (même liste blanche de types que les fichiers), en JSON
+     * {@code {"files":[…]}}, pour que le renderer retrouve ses écrans et ses langues. Même contrôle d'accès, même 404 que les fichiers.
+     */
+    private ResponseEntity<byte[]> index(String id, Authentication authentication) {
+        java.util.Optional<java.util.List<String>> paths = apps.paths(id, UiAppViewers.of(authentication));
+        if (paths.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore()).build();
+        }
+        String json = paths.get().stream().filter(p -> contentType(p) != null)
+                .map(p -> "\"" + p.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
+                .collect(java.util.stream.Collectors.joining(",", "{\"files\":[", "]}"));
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).cacheControl(CacheControl.noStore())
+                .header("Cross-Origin-Resource-Policy", "same-origin").body(json.getBytes(StandardCharsets.UTF_8));
     }
 
     @org.springframework.web.bind.annotation.ExceptionHandler(be.myrmacta.domain.promotion.model.UiAppBusyException.class)

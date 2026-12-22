@@ -119,6 +119,10 @@ aujourd'hui. Ne pas implémenter silencieusement un type « Non ».
 | `mail-deposit` | TRIGGER (écran) | **Oui** (`MailDepositConnector` — TODO §113, D-MAILROOM-DEPOSIT, lot 5b de #217) | Point de dépôt de l'écran « Déposer » : ne se déclenche jamais seul (`onEvent` vide). `DepositMailUseCase` construit l'événement (type, process, `senderField`, `subjectField`, `defaultFields`, PDF en pièce) et le remet par `ConnectorTriggerRuntime.deliver`, une transaction par fichier. Visible des agents qui ont l'ACL EDIT du type. API `/api/mail-deposit-points`. |
 | `kafka` | TRIGGER | **Oui** (`KafkaConnector` — connecteurs-cible, lot B1) | Consommation d'un topic Kafka (`bootstrapServers`/`topic`/`groupId`, `securityProtocol` PLAINTEXT ou SASL_SSL). Un message = exactement un événement (pas d'`itemsPath`, contrairement à `http-rest`), même style de mapping `"$.champ"`. Offset `latest` à la première souscription (n'importe pas l'historique du topic). Cycle de vie des consumers géré par `KafkaConsumerReconciler` (poll, démarre/arrête/redémarre un conteneur par instance selon son état activé/config), un message malformé ou en échec n'interrompt pas la consommation des suivants. Rôle SERVICE (publication) hors scope — TRIGGER seul. Nombre d'instances **activées** par tenant plafonné (`app.connector.kafka.max-instances-per-tenant`, défaut 10 — chaque instance active tient un thread/connexion réel pour toute la durée de vie de la JVM, contrairement à un connecteur cron, revue adversariale connecteurs-cible). |
 
+**Algorithmes SSH** (`batch-import`, `sftp-pdf-inbound`) : profil par défaut de SSHJ 0.50, algorithmes modernes seulement.
+Un serveur qui n'offre que `ssh-rsa` (SHA-1), DSA, un échange de clés SHA-1, CBC, 3DES ou HMAC-SHA1/MD5 est refusé
+à la connexion (`SftpConnectionException`) ; aucun réglage ne réactive ces algorithmes, le serveur doit être mis à niveau.
+
 ### Ajout d'un connecteur custom — classpath
 
 Un connecteur custom est un `@Component` Spring qui implémente `ConnectorDefinition` et l'une ou les deux interfaces de capacité. Il est découvert automatiquement au démarrage.

@@ -2,6 +2,7 @@ package be.myrmacta.infrastructure.web.promotion;
 
 import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.Dossier;
+import be.myrmacta.domain.dossier.model.DossierFieldValidationException;
 import be.myrmacta.domain.dossier.model.DossierListItem;
 import be.myrmacta.domain.dossier.model.DossierNotFoundException;
 import be.myrmacta.domain.dossier.model.DossierPage;
@@ -14,6 +15,10 @@ import be.myrmacta.domain.dossier.port.in.GetDossierUseCase;
 import be.myrmacta.domain.dossier.port.in.ListDossierRelationsUseCase;
 import be.myrmacta.domain.workflow.model.MyWorkflowTask;
 import be.myrmacta.domain.workflow.model.WorkflowTaskNotFoundException;
+import be.myrmacta.application.workflow.ManualStartOrchestrator;
+import be.myrmacta.domain.dossier.model.DossierStatus;
+import be.myrmacta.domain.dossier.port.in.CreateDossierUseCase;
+import be.myrmacta.domain.dossier.port.in.UpdateDossierStatusUseCase;
 import be.myrmacta.domain.workflow.port.in.ClaimWorkflowTaskUseCase;
 import be.myrmacta.domain.workflow.port.in.CompleteTaskUseCase;
 import be.myrmacta.domain.workflow.port.in.ListMyTasksUseCase;
@@ -45,6 +50,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -85,6 +91,9 @@ class UiAppApiController {
     private final ListDossierRelationsUseCase relations;
     private final ListMyTasksUseCase tasks;
     private final be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows;
+    private final CreateDossierUseCase createDossier;
+    private final UpdateDossierStatusUseCase updateStatus;
+    private final ManualStartOrchestrator starter;
     private final ClaimWorkflowTaskUseCase claimTask;
     private final CompleteTaskUseCase completeTask;
     private final WorkflowEnginePort engine;
@@ -105,6 +114,9 @@ class UiAppApiController {
             ListDossierRelationsUseCase relations,
             ListMyTasksUseCase tasks,
             be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows,
+            CreateDossierUseCase createDossier,
+            UpdateDossierStatusUseCase updateStatus,
+            ManualStartOrchestrator starter,
             ClaimWorkflowTaskUseCase claimTask,
             CompleteTaskUseCase completeTask,
             WorkflowEnginePort engine,
@@ -112,6 +124,9 @@ class UiAppApiController {
             PlatformTransactionManager transactionManager,
             AccessContextFactory accessContextFactory,
             TenantProperties tenantProperties) {
+        this.createDossier = createDossier;
+        this.updateStatus = updateStatus;
+        this.starter = starter;
         this.claimTask = claimTask;
         this.completeTask = completeTask;
         this.engine = engine;
@@ -443,6 +458,73 @@ class UiAppApiController {
 
     private static ResponseEntity<Void> tooMany() {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "10").cacheControl(CacheControl.noStore()).build();
+    }
+
+    static final int MAX_LABEL = 200;
+
+    record CreateDossierRequest(String type, String label, Map<String, Object> fields) {}
+
+    record FieldErrorResponse(String field, String code) {}
+
+    record ValidationResponse(List<FieldErrorResponse> errors) {}
+
+    record CreatedResponse(UUID id, String reference, String status, String workflowStatus) {}
+
+    /**
+     * Création atomique d'un dossier (A3c.2) : créer, ouvrir, démarrer le processus du type, en un seul appel. Le démarrage du moteur
+     * n'est pas transactionnel avec le reste (réservation puis confirmation, par conception) : si une étape échoue après la création,
+     * le dossier est clos (jamais laissé ouvert sans processus) et l'appel échoue. Les droits sont ceux de {@code /api/dossiers}
+     * (ACL du type) ; le type doit être déclaré par l'interface ; le libellé, s'il manque, est celui du type.
+     */
+    @PostMapping("/app/{id}/api/dossiers")
+    ResponseEntity<?> create(@PathVariable("id") String id,
+            @RequestBody(required = false) CreateDossierRequest request, Authentication authentication) {
+        return answer(id, authentication, "dossier-create", null, scope -> {
+            if (!writeAllowed(scope)) {
+                return tooMany();
+            }
+            if (request == null || request.type() == null || !scope.manifest().dossierTypes().contains(request.type())) {
+                return notFound();
+            }
+            Map<String, Object> fields = request.fields() == null ? Map.of() : request.fields();
+            if (fields.size() > MAX_VARIABLES) {
+                throw new IllegalArgumentException("fields");
+            }
+            DossierType type = types.getByCode(tenantProperties.id(), request.type(), scope.actor());
+            String label = request.label() == null || request.label().isBlank() ? type.label() : request.label().strip();
+            if (label.length() > MAX_LABEL) {
+                throw new IllegalArgumentException("label");
+            }
+            Dossier dossier;
+            try {
+                dossier = createDossier.create(new CreateDossierUseCase.CreateDossierCommand(tenantProperties.id(), type.code(), label,
+                        fields, scope.actor().userId()), scope.actor());
+            } catch (DossierFieldValidationException e) {
+                // le champ et le code seulement (comme pour les connecteurs) : jamais la valeur saisie
+                return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(new ValidationResponse(
+                        e.errors().stream().map(error -> new FieldErrorResponse(error.field(), error.code())).toList()));
+            }
+            SecurityAuditLog.uiAppApi(scope.viewer().userId(), id, "dossier-create-target", "attempt", dossier.id());
+            try {
+                updateStatus.update(new UpdateDossierStatusUseCase.UpdateDossierStatusCommand(dossier.id(), DossierStatus.OUVERT,
+                        scope.actor().userId(), null), scope.actor());
+                var started = starter.start(dossier.id(), type.workflowKey(), Map.of(), "portal-" + UUID.randomUUID(),
+                        scope.actor().userId());
+                return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
+                        .body(new CreatedResponse(dossier.id(), dossier.reference(), DossierStatus.OUVERT.name(), started.link().status()));
+            } catch (RuntimeException failure) {
+                try {
+                    updateStatus.update(new UpdateDossierStatusUseCase.UpdateDossierStatusCommand(dossier.id(), DossierStatus.CLOTURE,
+                            scope.actor().userId(), null), scope.actor());
+                } catch (RuntimeException closing) {
+                    failure.addSuppressed(closing);
+                }
+                SecurityAuditLog.uiAppApi(scope.viewer().userId(), id, "dossier-create-target", "rolled-back", dossier.id());
+                // aucun détail renvoyé : la cause (processus absent ou refusé) est pour l'administrateur, dans les journaux
+                LoggerFactory.getLogger(UiAppApiController.class).warn("portal dossier start failed, dossier closed: {}", dossier.id(), failure);
+                return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).cacheControl(CacheControl.noStore()).build();
+            }
+        });
     }
 
     /** « M'assigner » : les mêmes droits que {@code /api/workflow-links/…/claim}, bornés aux dossiers des types de l'interface. */

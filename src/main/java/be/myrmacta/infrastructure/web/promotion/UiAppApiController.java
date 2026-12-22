@@ -206,7 +206,7 @@ class UiAppApiController {
 
     // ---- accès ----
 
-    private record Scope(UiAppManifest manifest, UiAppViewer viewer, AccessContext.User actor, String appId) {}
+    record Scope(UiAppManifest manifest, UiAppViewer viewer, AccessContext.User actor, String appId) {}
 
     /** Le périmètre de l'interface pour cet utilisateur ; vide : refusé, inconnu, débit dépassé (même 404 pour les deux premiers). */
     private Optional<Scope> scope(String id, Authentication authentication) {
@@ -227,11 +227,11 @@ class UiAppApiController {
         return Optional.of(new Scope(manifest, viewer, accessContextFactory.user(authentication), id));
     }
 
-    private static ResponseEntity<Void> notFound() {
+    static ResponseEntity<Void> notFound() {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore()).build();
     }
 
-    private ResponseEntity<?> answer(String id, Authentication authentication, String operation, UUID dossierId,
+    ResponseEntity<?> answer(String id, Authentication authentication, String operation, UUID dossierId,
             java.util.function.Function<Scope, ResponseEntity<?>> handler) {
         UiAppViewer who = UiAppViewers.of(authentication);
         // le débit d'abord, sur le sujet connecté : un sondage (interface inconnue, hors groupe) est limité comme le reste
@@ -256,7 +256,7 @@ class UiAppApiController {
         return response;
     }
 
-    private static <T> ResponseEntity<T> ok(T body) {
+    static <T> ResponseEntity<T> ok(T body) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);
     }
 
@@ -521,11 +521,11 @@ class UiAppApiController {
         return dossier;
     }
 
-    private boolean writeAllowed(Scope scope) {
+    boolean writeAllowed(Scope scope) {
         return writeLimiter.tryConsume(scope.viewer().userId(), WRITE_RATE_PER_MINUTE);
     }
 
-    private static ResponseEntity<Void> tooMany() {
+    static ResponseEntity<Void> tooMany() {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "10").cacheControl(CacheControl.noStore()).build();
     }
 

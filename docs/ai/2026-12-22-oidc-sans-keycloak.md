@@ -8,8 +8,8 @@ Issue : [#185](https://github.com/superjojo79/Myrmacta/issues/185) · Spec du do
 - **Problème et utilisateurs :** une organisation qui a déjà Microsoft Entra ID doit aujourd'hui installer Keycloak pour
   utiliser Myrmacta. Branchée en direct, l'instance authentifie l'utilisateur puis le refuse (403), parce que le jeton ne
   porte ni `tenant_id` ni `realm_access.roles`.
-- **Principe :** aucun code propre à un fournisseur. Trois lectures du jeton deviennent réglables (appartenance, rôles,
-  identifiant), et les valeurs par défaut reproduisent le comportement actuel. Entra est un jeu de réglages documenté.
+- **Principe :** aucun code propre à un fournisseur. Deux lectures du jeton deviennent réglables (appartenance et
+  rôles), et les valeurs par défaut reproduisent le comportement actuel. Entra est un jeu de réglages documenté.
 - **Périmètre :** connexion des agents au BFF, refus lisible, contrôles au démarrage, provisionnement sans Keycloak,
   guide Entra, recette sur un vrai annuaire Entra.
 - **Hors périmètre :** plusieurs fournisseurs sur une instance avec page de choix ; SCIM ; lecture de Microsoft Graph ;
@@ -19,11 +19,11 @@ Issue : [#185](https://github.com/superjojo79/Myrmacta/issues/185) · Spec du do
   1. sans nouveau réglage, le comportement Keycloak est identique : les tests existants passent sans être modifiés ;
   2. avec un fournisseur simulé dont le jeton a la forme d'Entra, un utilisateur avec rôle entre avec ce rôle ;
   3. sont refusés, sans session ni inscription à l'annuaire : mauvais annuaire, claim d'appartenance absente, aucun rôle
-     reconnu, identifiant absent ;
+     reconnu ;
   4. une configuration dangereuse empêche le démarrage ;
   5. la recette est jouée sur un vrai annuaire Entra.
 - **Contraintes :** aucune migration de base, aucune nouvelle dépendance d'exécution, aucun secret dans les journaux.
-- **Validé par l'utilisateur le :** en attente
+- **Choix Q1 à Q3 tranchés par l'utilisateur le :** 2026-12-22
 
 ## Questions ouvertes
 
@@ -31,7 +31,7 @@ Issue : [#185](https://github.com/superjojo79/Myrmacta/issues/185) · Spec du do
 |---|---|---|---|
 | Q1. Fournisseur visé d'abord | Entra seul ; Entra et Google ; tout OIDC | Entra seul, sur un mécanisme générique. Google n'émet ni rôle ni groupe : il faudrait gérer les rôles dans Myrmacta, une autre fonctionnalité | tranchée le 2026-12-22 : Entra seul |
 | Q2. Ce qui remplace le contrôle `tenant_id` | annuaire attendu (`tid`) et au moins un rôle ; `tenant_id` émis par Entra ; contrôle désactivable | annuaire attendu et rôle obligatoire | tranchée le 2026-12-22 : annuaire attendu et au moins un rôle |
-| Q3. Identifiant de l'utilisateur chez Entra | `oid` ; `sub` | `oid` | ouverte |
+| Q3. Identifiant de l'utilisateur chez Entra | `oid` ; `sub` | `oid` | tranchée le 2026-12-22 : `sub`, contre la recommandation |
 | Rôles : app roles ou groupes | — | le réglage accepte les deux ; le guide recommande les app roles | hypothèse |
 | Machine-to-machine et MCP sans Keycloak | — | lot 4, après la recette ; coupé d'ici là en mode direct | hypothèse |
 
@@ -78,7 +78,6 @@ Noms indicatifs, défauts inchangés pour Keycloak :
 | `tenant-claim-value` | `app.tenant.id` | GUID de l'annuaire |
 | `roles-claim` | `realm_access.roles` | `roles` (ou `groups`) |
 | `roles.<rôle>` : valeurs acceptées pour chacun des 4 rôles humains | le nom du rôle | le nom de l'app role, ou des GUID de groupes |
-| `user-id-claim` | `sub` | `oid` |
 
 La table va du rôle vers les valeurs, pas l'inverse : un GUID ne passe pas proprement comme clé dans une variable
 d'environnement. Une claim dont le nom contient des points est d'abord cherchée telle quelle, puis comme chemin.
@@ -91,9 +90,8 @@ d'environnement. Une claim dont le nom contient des points est d'abord cherchée
 2. **Un enregistrement d'application par instance.** L'audience de l'ID token, déjà vérifiée par Spring Security, sépare
    alors deux instances du même annuaire. L'application ne peut pas détecter un enregistrement partagé : le guide le dit.
 3. **Démarrage refusé** si : l'émetteur accepte plusieurs annuaires (`common`, `organizations`, `consumers`) ;
-   `tenant-claim` est changée sans `tenant-claim-value` ; aucune valeur ne mène à `TENANT_ADMIN` ; `user-id-claim`
-   désigne une claim modifiable (`email`, `preferred_username`, `upn`).
-4. **Source.** Appartenance, rôles et identifiant se lisent dans l'ID token signé, jamais dans la réponse UserInfo.
+   `tenant-claim` est changée sans `tenant-claim-value` ; aucune valeur ne mène à `TENANT_ADMIN`.
+4. **Source.** Appartenance et rôles se lisent dans l'ID token signé, jamais dans la réponse UserInfo.
 5. `API_SERVICE` reste inaccessible à une session de navigateur, même par la table de correspondance.
 6. Un refus est tracé dans `SecurityAuditLog` avec son motif, sans e-mail ni nom.
 
@@ -102,13 +100,17 @@ d'environnement. Une claim dont le nom contient des points est d'abord cherchée
 - Un rôle retiré chez le fournisseur n'a d'effet qu'à la connexion suivante, comme avec Keycloak aujourd'hui.
 - Entra indisponible : plus de connexion, et pas de compte de secours local. Prévoir des comptes d'urgence côté Entra.
 - Le secret client Entra expire : date à suivre par l'exploitant.
+- L'identifiant reste `sub` (Q3) : recréer l'enregistrement d'application Entra change celui de tous les utilisateurs, donc
+  droits et assignations à refaire. Le guide l'écrit en avertissement, avec la restauration d'une application supprimée
+  (délai à vérifier au lot 2). `sub` n'est pas l'identifiant affiché par Entra : un droit se donne après la première
+  connexion, depuis l'annuaire de Myrmacta.
 - Passer une instance existante de Keycloak à Entra change les identifiants : droits et assignations à refaire (déjà vrai
   au §104 pour un changement de realm).
 
 ### Composants touchés
 
 `SecurityConfig`, `RealmAccessAuthoritiesMapper` (généralisé), `TenantMembership`, `KnownUserRecordingSuccessHandler`,
-`OidcGroupsProperties` (élargi), un service utilisateur OIDC qui pose l'identifiant, un contrôle de démarrage, une page de
+`OidcGroupsProperties` (élargi), un contrôle de démarrage, une page de
 refus ; `scripts/provision-tenant.sh` ; `docker/tenant`, `.env*.example`. Domaine et ports : inchangés.
 
 ### Scénarios de test
@@ -124,14 +126,14 @@ refus ; `scripts/provision-tenant.sh` ; `docker/tenant`, `.env*.example`. Domain
 
 | Lot | Contenu | Statut | PR |
 |---|---|---|---|
-| 1 | Socle : réglages, appartenance, rôles, identifiant, contrôles de démarrage, page de refus, fournisseur simulé, point du registre ; revue de sécurité indépendante | à faire | |
+| 1 | Socle : réglages, appartenance, rôles, contrôles de démarrage, page de refus, fournisseur simulé, point du registre ; revue de sécurité indépendante | à faire | |
 | 2 | Exploitation : `provision-tenant.sh` sans Keycloak (M2M laissé vide), guide Entra pas à pas, déconnexion, specs 02 et 03 | à faire | |
 | 3 | Recette sur un vrai annuaire Entra de test, corrections, clôture de #185 | à faire | |
 | 4 | Machine-to-machine et MCP avec Entra : contrôle d'audience obligatoire, appartenance ; issue à ouvrir | à faire | |
 
 Lot 3 : il faut un annuaire Entra de test et le droit d'y créer une application.
 
-Prochaine action : réponses aux questions Q1 à Q3, puis lot 1.
+Prochaine action : lot 1, dans un fil neuf, en repartant de ce document et de cette branche.
 
 ## Preuves
 

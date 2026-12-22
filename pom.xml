@@ -34,6 +34,9 @@
              4.33.0 est la dernière version dont le texte de licence et le POM sont Apache-2.0.
              Dependabot ignore org.liquibase:* >= 5.0.0 (.github/dependabot.yml). -->
         <liquibase.version>4.33.0</liquibase.version>
+        <!-- Spring Boot 4.2.0 gère Tomcat 11.0.27, visé par GHSA-hjgg-fgrg-v37h (critique), corrigé en 11.0.29.
+             À retirer quand le BOM Spring Boot gère 11.0.29 ou plus. -->
+        <tomcat.version>11.0.29</tomcat.version>
         <!-- Décision n° 27 — versions de stack -->
         <flowable.version>8.0.0</flowable.version>
         <flying-saucer.version>10.8.0</flying-saucer.version>

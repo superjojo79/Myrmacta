@@ -1,6 +1,8 @@
 package be.myrmacta.domain.dossier.port.out;
 
+import be.myrmacta.domain.dossier.model.DossierFigures;
 import be.myrmacta.domain.dossier.model.DossierPage;
+import be.myrmacta.domain.dossier.model.DossierScope;
 import be.myrmacta.domain.dossier.model.FieldCondition;
 import be.myrmacta.domain.dossier.model.DossierStatus;
 import java.util.List;
@@ -11,6 +13,12 @@ import java.util.UUID;
 public interface DossierSearchPort {
 
     DossierPage search(String tenantId, Filter filter, int page, int size);
+
+    /**
+     * §177 — compte (ou somme de {@code sumField}) sur les dossiers retenus par le filtre, groupé par {@code groupBy} si donné.
+     * Les noms de champ viennent de la définition validée du type. Au plus {@code limit} groupes.
+     */
+    List<DossierFigures.Group> aggregate(String tenantId, Filter filter, String groupBy, String sumField, int limit);
 
     /**
      * TODO §102 (issue #184, lot B, D-SEARCH-BLOCK-SCOPE) — dossiers du type {@code dossierTypeCode} ni {@code CLOTURE} ni
@@ -41,7 +49,12 @@ public interface DossierSearchPort {
             DossierStatus status,
             Set<String> dossierTypeCodes,
             String referencePrefix,
-            List<FieldPredicate> fieldPredicates) {
+            List<FieldPredicate> fieldPredicates,
+            DossierScope scope) {
+
+        public Filter(DossierStatus status, Set<String> dossierTypeCodes, String referencePrefix, List<FieldPredicate> fieldPredicates) {
+            this(status, dossierTypeCodes, referencePrefix, fieldPredicates, DossierScope.NONE);
+        }
 
         /** Sans critère sur champ dynamique (le cas historique). */
         public Filter(DossierStatus status, Set<String> dossierTypeCodes, String referencePrefix) {
@@ -50,6 +63,7 @@ public interface DossierSearchPort {
 
         public Filter {
             fieldPredicates = fieldPredicates == null ? List.of() : List.copyOf(fieldPredicates);
+            scope = scope == null ? DossierScope.NONE : scope;
             if (dossierTypeCodes != null) {
                 dossierTypeCodes = Set.copyOf(dossierTypeCodes);
             }
@@ -59,7 +73,11 @@ public interface DossierSearchPort {
         }
 
         public Filter withFieldPredicates(List<FieldPredicate> predicates) {
-            return new Filter(status, dossierTypeCodes, referencePrefix, predicates);
+            return new Filter(status, dossierTypeCodes, referencePrefix, predicates, scope);
+        }
+
+        public Filter withScope(DossierScope restriction) {
+            return new Filter(status, dossierTypeCodes, referencePrefix, fieldPredicates, restriction);
         }
 
         public static Filter unrestricted(DossierStatus status, String referencePrefix) {

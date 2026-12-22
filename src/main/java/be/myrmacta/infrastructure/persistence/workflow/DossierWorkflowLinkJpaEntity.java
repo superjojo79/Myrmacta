@@ -10,7 +10,7 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "dossier_workflow_link")
-class DossierWorkflowLinkJpaEntity {
+public class DossierWorkflowLinkJpaEntity {
 
     @Id
     @Column(nullable = false)

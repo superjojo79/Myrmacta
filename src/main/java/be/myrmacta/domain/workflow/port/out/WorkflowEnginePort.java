@@ -1,6 +1,7 @@
 package be.myrmacta.domain.workflow.port.out;
 
 import java.util.Map;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,6 +24,12 @@ public interface WorkflowEnginePort {
      * client (D-USERQ-FORMKEY-PARSING; see {@code TaskQuestionFormKeys}).
      */
     Optional<String> findFormKeyByTaskId(String taskId);
+
+    /**
+     * §177 — les identifiants de dossier (variable {@code dossierId}) des tâches actives assignées à cet utilisateur ; au plus
+     * {@code max} tâches sont lues.
+     */
+    List<String> findDossierIdsByAssignee(String userId, int max);
 
     /**
      * Assignee of an active task, empty if the task is missing or unassigned.

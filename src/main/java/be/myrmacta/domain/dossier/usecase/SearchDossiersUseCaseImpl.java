@@ -4,7 +4,9 @@ import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.AccessDeniedException;
 import be.myrmacta.domain.dossier.model.DossierListItem;
 import be.myrmacta.domain.dossier.model.FieldCondition;
+import be.myrmacta.domain.dossier.model.DossierFigures;
 import be.myrmacta.domain.dossier.model.FieldDefinition;
+import be.myrmacta.domain.dossier.model.FieldType;
 import be.myrmacta.domain.dossier.model.InvalidDossierSearchException;
 import be.myrmacta.domain.dossier.model.DossierPage;
 import be.myrmacta.domain.dossier.model.DossierPermission;
@@ -15,6 +17,7 @@ import be.myrmacta.domain.dossier.port.in.SearchDossiersUseCase;
 import be.myrmacta.domain.dossier.port.out.DossierSearchPort;
 import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
+import java.math.BigDecimal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -54,14 +57,11 @@ public final class SearchDossiersUseCaseImpl implements SearchDossiersUseCase {
     }
 
     private DossierPage searchForUser(String tenantId, SearchDossiersQuery query, AccessContext.User user) {
-        if (user.hasRole("TENANT_ADMIN") || user.hasRole("WORKFLOW_ADMIN") || user.hasRole("API_SERVICE")) {
+        if (isUnrestricted(user)) {
             return searchUnrestricted(tenantId, query);
         }
 
-        Set<String> visibleCodes = aclRepository.findBySubject(tenantId, user.userId()).stream()
-                .filter(entry -> entry.permission().implies(DossierPermission.VIEW))
-                .map(DossierTypeAclEntry::dossierTypeCode)
-                .collect(Collectors.toSet());
+        Set<String> visibleCodes = visibleCodes(tenantId, user);
         if (visibleCodes.isEmpty()) {
             return DossierPage.empty(query.page(), query.size());
         }
@@ -77,7 +77,8 @@ public final class SearchDossiersUseCaseImpl implements SearchDossiersUseCase {
         DossierPage page = searchPort.search(
                 tenantId,
                 DossierSearchPort.Filter.restricted(query.status(), restricted, query.referencePrefix())
-                        .withFieldPredicates(fieldPredicates(tenantId, query)),
+                        .withFieldPredicates(fieldPredicates(tenantId, query))
+                        .withScope(query.scope()),
                 query.page(),
                 query.size());
         return withLabels(tenantId, page);
@@ -90,7 +91,70 @@ public final class SearchDossiersUseCaseImpl implements SearchDossiersUseCase {
                 : DossierSearchPort.Filter.restricted(
                         query.status(), typeCodes, query.referencePrefix());
         return withLabels(tenantId, searchPort.search(
-                tenantId, filter.withFieldPredicates(fieldPredicates(tenantId, query)), query.page(), query.size()));
+                tenantId, filter.withFieldPredicates(fieldPredicates(tenantId, query)).withScope(query.scope()), query.page(), query.size()));
+    }
+
+    /** §177 — au-delà, le chiffre est refusé plutôt que tronqué en silence. */
+    static final int MAX_GROUPS = 1000;
+
+    @Override
+    public DossierFigures aggregate(String tenantId, SearchDossiersQuery query, String groupBy, String sumField, AccessContext ctx) {
+        Objects.requireNonNull(tenantId, "tenantId");
+        Objects.requireNonNull(query, "query");
+        Objects.requireNonNull(ctx, "ctx");
+        String typeCode = query.dossierTypeCode();
+        if (typeCode == null) {
+            throw new InvalidDossierSearchException("an aggregate needs a dossierTypeCode");
+        }
+        // les droits d'abord : un appelant sans droit sur le type n'apprend rien de ses champs
+        switch (ctx) {
+            case AccessContext.System ignored -> { }
+            case AccessContext.User user -> {
+                if (!isUnrestricted(user) && !visibleCodes(tenantId, user).contains(typeCode)) {
+                    return DossierFigures.empty();
+                }
+            }
+            case AccessContext.Service ignored -> throw new AccessDeniedException("Service context cannot access dossiers");
+            case AccessContext.External ignored -> throw new AccessDeniedException("External portal context cannot access dossiers");
+        }
+        DossierType type = typeRepository.findByCode(tenantId, typeCode)
+                .orElseThrow(() -> new InvalidDossierSearchException("unknown dossier type: " + typeCode));
+        if (groupBy != null) {
+            requireFigureField(type, groupBy, EnumSet.of(FieldType.SELECT, FieldType.BOOLEAN, FieldType.DATE));
+        }
+        if (sumField != null) {
+            requireFigureField(type, sumField, EnumSet.of(FieldType.NUMBER));
+        }
+        DossierSearchPort.Filter filter = DossierSearchPort.Filter
+                .restricted(query.status(), Set.of(typeCode), query.referencePrefix())
+                .withFieldPredicates(fieldPredicates(tenantId, query))
+                .withScope(query.scope());
+        List<DossierFigures.Group> groups = searchPort.aggregate(tenantId, filter, groupBy, sumField, MAX_GROUPS + 1);
+        if (groups.size() > MAX_GROUPS) {
+            throw new InvalidDossierSearchException("too many groups");
+        }
+        BigDecimal total = groups.stream().map(DossierFigures.Group::value).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new DossierFigures(total, groupBy == null ? List.of() : groups);
+    }
+
+    /** Un chiffre ne doit rien dire d'un champ sensible : ni regroupement ni somme dessus. */
+    private static void requireFigureField(DossierType type, String name, Set<FieldType> allowed) {
+        boolean usable = type.fieldDefinitions().stream()
+                .anyMatch(d -> d.name().equals(name) && !d.isSensitive() && allowed.contains(d.type()));
+        if (!usable) {
+            throw new InvalidDossierSearchException("field '" + name + "' cannot be used in this aggregate");
+        }
+    }
+
+    private static boolean isUnrestricted(AccessContext.User user) {
+        return user.hasRole("TENANT_ADMIN") || user.hasRole("WORKFLOW_ADMIN") || user.hasRole("API_SERVICE");
+    }
+
+    private Set<String> visibleCodes(String tenantId, AccessContext.User user) {
+        return aclRepository.findBySubject(tenantId, user.userId()).stream()
+                .filter(entry -> entry.permission().implies(DossierPermission.VIEW))
+                .map(DossierTypeAclEntry::dossierTypeCode)
+                .collect(Collectors.toSet());
     }
 
     private DossierPage withLabels(String tenantId, DossierPage page) {

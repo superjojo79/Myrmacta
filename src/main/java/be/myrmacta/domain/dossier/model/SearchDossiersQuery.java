@@ -10,7 +10,8 @@ public record SearchDossiersQuery(
         String referencePrefix,
         int page,
         int size,
-        List<FieldCondition> fieldConditions) {
+        List<FieldCondition> fieldConditions,
+        DossierScope scope) {
 
     /** Largest size accepted — also the divisor used to derive {@link #MAX_PAGE}. */
     public static final int MAX_SIZE = PageQuery.MAX_SIZE;
@@ -33,6 +34,7 @@ public record SearchDossiersQuery(
             throw new IllegalArgumentException(
                     "a search takes at most " + FieldCondition.MAX_CONDITIONS + " field filters");
         }
+        scope = scope == null ? DossierScope.NONE : scope;
         if (dossierTypeCode != null && dossierTypeCode.isBlank()) {
             dossierTypeCode = null;
         }
@@ -47,7 +49,7 @@ public record SearchDossiersQuery(
             String referencePrefix,
             int page,
             int size) {
-        return new SearchDossiersQuery(status, dossierTypeCode, referencePrefix, page, size, List.of());
+        return new SearchDossiersQuery(status, dossierTypeCode, referencePrefix, page, size, List.of(), DossierScope.NONE);
     }
 
     /** TODO §81 (D2) : avec critères sur champs dynamiques cherchables. */
@@ -58,6 +60,10 @@ public record SearchDossiersQuery(
             int page,
             int size,
             List<FieldCondition> fieldConditions) {
-        return new SearchDossiersQuery(status, dossierTypeCode, referencePrefix, page, size, fieldConditions);
+        return new SearchDossiersQuery(status, dossierTypeCode, referencePrefix, page, size, fieldConditions, DossierScope.NONE);
+    }
+
+    public SearchDossiersQuery within(DossierScope restriction) {
+        return new SearchDossiersQuery(status, dossierTypeCode, referencePrefix, page, size, fieldConditions, restriction);
     }
 }

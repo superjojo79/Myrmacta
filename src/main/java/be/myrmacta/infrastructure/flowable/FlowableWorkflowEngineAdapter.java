@@ -76,6 +76,13 @@ class FlowableWorkflowEngineAdapter implements WorkflowEnginePort {
     }
 
     @Override
+    public List<String> findDossierIdsByAssignee(String userId, int max) {
+        return taskService.createTaskQuery().taskAssignee(userId).includeProcessVariables().orderByTaskId().asc().listPage(0, max)
+                .stream().map(task -> task.getProcessVariables().get("dossierId"))
+                .filter(java.util.Objects::nonNull).map(Object::toString).toList();
+    }
+
+    @Override
     public Optional<String> findFormKeyByTaskId(String taskId) {
         return Optional.ofNullable(taskService.createTaskQuery().taskId(taskId).singleResult())
                 .map(org.flowable.task.api.Task::getFormKey);

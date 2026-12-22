@@ -2,6 +2,9 @@ package be.myrmacta.infrastructure.web.promotion;
 
 import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.Dossier;
+import be.myrmacta.domain.dossier.model.DossierFigures;
+import be.myrmacta.domain.dossier.model.DossierScope;
+import java.math.BigDecimal;
 import be.myrmacta.domain.dossier.model.DossierFieldValidationException;
 import be.myrmacta.domain.dossier.model.DossierListItem;
 import be.myrmacta.domain.dossier.model.DossierNotFoundException;
@@ -94,6 +97,8 @@ class UiAppApiController {
 
     static final int MAX_PAGE_SIZE = 50;
     static final int MAX_COLUMNS = 10;
+    static final int MAX_ASSIGNED_TASKS = 500;
+    private static final Pattern STATUS_CODE = Pattern.compile("[^,\\p{Cntrl}]{1,64}");
     static final int MAX_TASKS_PAGE_SIZE = 25;
     static final int RATE_PER_MINUTE = 600;
     private static final int MAX_MANIFESTS = 64;
@@ -202,6 +207,10 @@ class UiAppApiController {
 
     record TaskPageResponse(List<TaskItem> content, int page, int size, boolean hasMore) {}
 
+    record GroupResponse(String key, BigDecimal value) {}
+
+    record AggregateResponse(BigDecimal total, List<GroupResponse> groups) {}
+
     record TaskDetailResponse(String id, UUID dossierId, boolean claimed, boolean mine, List<FieldResponse> form) {}
 
     // ---- accès ----
@@ -301,6 +310,8 @@ class UiAppApiController {
             @RequestParam(name = "page", required = false) Integer page,
             @RequestParam(name = "size", required = false) Integer size,
             @RequestParam(name = "columns", required = false) String columns,
+            @RequestParam(name = "anyStatus", required = false) String anyStatus,
+            @RequestParam(name = "mine", required = false) Boolean mine,
             @io.swagger.v3.oas.annotations.Parameter(hidden = true) @RequestParam Map<String, String> allParams,
             Authentication authentication) {
         return answer(id, authentication, "dossiers", null, scope -> {
@@ -313,7 +324,8 @@ class UiAppApiController {
             }
             SearchDossiersQuery base = DossierListQueryParser.parse(page, pageSize, null, status, type, reference);
             SearchDossiersQuery query = SearchDossiersQuery.of(base.status(), base.dossierTypeCode(), base.referencePrefix(), base.page(),
-                    base.size(), DossierListQueryParser.parseFieldConditions(allParams));
+                    base.size(), DossierListQueryParser.parseFieldConditions(allParams))
+                    .within(restriction(anyStatus, mine, scope.actor()));
             List<String> wanted = columns(columns);
             DossierType dossierType;
             try {
@@ -339,6 +351,69 @@ class UiAppApiController {
             }
             return ok(new DossierPageResponse(items, result.page(), result.size(), result.totalElements(), result.totalPages()));
         });
+    }
+
+    /**
+     * §177 — un indicateur ou les groupes d'un graphique, sur les dossiers d'un type déclaré : mêmes droits, mêmes filtres que la liste.
+     * {@code aggregate} vaut {@code count} ou {@code sum} (avec {@code field}, un nombre) ; {@code groupBy} : un champ SELECT, booléen
+     * ou date. Jamais un champ sensible.
+     */
+    @GetMapping("/app/{id}/api/aggregates")
+    ResponseEntity<?> aggregates(
+            @PathVariable("id") String id,
+            @RequestParam(name = "type", required = false) String type,
+            @RequestParam(name = "aggregate", required = false) String aggregate,
+            @RequestParam(name = "field", required = false) String field,
+            @RequestParam(name = "groupBy", required = false) String groupBy,
+            @RequestParam(name = "anyStatus", required = false) String anyStatus,
+            @RequestParam(name = "mine", required = false) Boolean mine,
+            @io.swagger.v3.oas.annotations.Parameter(hidden = true) @RequestParam Map<String, String> allParams,
+            Authentication authentication) {
+        return answer(id, authentication, "aggregates", null, scope -> {
+            if (type == null || !scope.manifest().dossierTypes().contains(type)) {
+                return notFound();
+            }
+            boolean sum = "sum".equals(aggregate);
+            if (!sum && !"count".equals(aggregate) || sum && (field == null || field.isBlank())) {
+                throw new IllegalArgumentException("aggregate");
+            }
+            SearchDossiersQuery query = SearchDossiersQuery.of(null, type, null, 0, 1, DossierListQueryParser.parseFieldConditions(allParams))
+                    .within(restriction(anyStatus, mine, scope.actor()));
+            DossierFigures figures = search.aggregate(tenantProperties.id(), query,
+                    groupBy == null || groupBy.isBlank() ? null : groupBy, sum ? field : null, scope.actor());
+            return ok(new AggregateResponse(figures.total(),
+                    figures.groups().stream().map(g -> new GroupResponse(g.key(), g.value())).toList()));
+        });
+    }
+
+    /** « L'un de ces statuts » et « mes dossiers » (créés par moi, ou dont une tâche m'est assignée). */
+    private DossierScope restriction(String anyStatus, Boolean mine, AccessContext.User actor) {
+        Set<String> statuses = new java.util.LinkedHashSet<>();
+        if (anyStatus != null) {
+            for (String status : anyStatus.split(",", -1)) {
+                if (!STATUS_CODE.matcher(status).matches()) {
+                    throw new IllegalArgumentException("anyStatus");
+                }
+                statuses.add(status);
+            }
+        }
+        DossierScope.Mine own = null;
+        if (Boolean.TRUE.equals(mine)) {
+            List<String> assigned = engine.findDossierIdsByAssignee(actor.userId(), MAX_ASSIGNED_TASKS + 1);
+            if (assigned.size() > MAX_ASSIGNED_TASKS) {
+                throw new IllegalArgumentException("mine");
+            }
+            Set<UUID> ids = new java.util.HashSet<>();
+            for (String dossierId : assigned) {
+                try {
+                    ids.add(UUID.fromString(dossierId));
+                } catch (IllegalArgumentException e) {
+                    // variable de processus qui ne désigne pas un dossier
+                }
+            }
+            own = new DossierScope.Mine(actor.userId(), ids);
+        }
+        return new DossierScope(statuses, own);
     }
 
     /** Les colonnes demandées : 10 au plus, des noms de champ ; vide si rien n'est demandé. */

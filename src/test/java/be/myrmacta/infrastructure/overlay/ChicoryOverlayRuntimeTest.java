@@ -14,6 +14,8 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
@@ -361,6 +363,32 @@ class ChicoryOverlayRuntimeTest {
         ChicoryOverlayRuntime rt = new ChicoryOverlayRuntime(2, 5); // plafond d'overlay > budget : le budget d'instance reste maître
         rt.load(overlay("probe", ROOMY));
         assertThat(rt.availableSlots()).isEqualTo(2);
+    }
+
+    @Test
+    void theOverlayIsFreeAgainByTheTimeItsInstanceSlotIsGivenBack() {
+        // L'appel suivant est lancé à l'instant exact où le créneau d'instance est rendu : l'overlay ne doit plus être occupé.
+        AtomicReference<ChicoryOverlayRuntime> rt = new AtomicReference<>();
+        AtomicBoolean probed = new AtomicBoolean();
+        AtomicReference<Object> next = new AtomicReference<>();
+        ExecutorService workers = Executors.newCachedThreadPool();
+        rt.set(new ChicoryOverlayRuntime(1, 1, workers, permits -> new Semaphore(permits) {
+            @Override
+            public void release() {
+                super.release();
+                if (probed.compareAndSet(false, true)) {
+                    try {
+                        next.set(text(rt.get().invoke("probe", in("Ex")).result()));
+                    } catch (OverlayFailure f) {
+                        next.set(f.code());
+                    }
+                }
+            }
+        }));
+        rt.get().load(overlay("probe", ROOMY));
+        rt.get().invoke("probe", in("Ex"));
+        workers.close(); // attend la fin du fil qui rend le créneau
+        assertThat(next.get()).isEqualTo("{\"ok\":true}");
     }
 
     private static void awaitFreeSlots(ChicoryOverlayRuntime rt, int expected) {

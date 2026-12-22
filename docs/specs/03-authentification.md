@@ -381,12 +381,19 @@ travail ([requirements](https://github.com/superjojo79/FlowForge/blob/e91aa7b0f1
 - **Refus** : 403, page « Accès refusé », session fermée, rien dans l'annuaire, motif dans `SECURITY_AUDIT`.
 - **Un enregistrement d'application par instance.** Deux instances qui le partagent accepteraient les mêmes comptes.
 - **Identifiant** : `sub`. Chez Entra il dépend de l'enregistrement d'application : le recréer change tous les
-  identifiants. Le machine-to-machine sans Keycloak n'est pas pris en charge.
+  identifiants.
+- **Machines et MCP** (`M2mAccessRules`, réglages `app.security.m2m.audience`, `tenant-claim`, `tenant-claim-value`).
+  Claim `tenant_id` : comportement inchangé, audience contrôlée seulement si elle est réglée. Autre claim : jeton
+  d'application seulement (`idtyp=app`, ni `scp` ni `scope`), destiné à l'audience (`aud`), d'un client listé (`azp`, sur
+  toutes les routes `/api/m2m/**`), sinon 401 ; puis bon annuaire et rôle `API_SERVICE`, sinon 403. Démarrage refusé sans
+  émetteur, audience, valeur d'annuaire ou liste de clients, avec un émetteur ouvert à plusieurs annuaires, et quand la
+  claim machine est oubliée alors que les agents se connectent en direct au même émetteur.
 - **Installation** : `scripts/provision-tenant.sh --entra <id_annuaire>` et le guide
   [ENTRA-ID.md](../guides/ENTRA-ID.md). L'URI de redirection est `…/<tenant>/login/oauth2/code/oidc` ; celle de retour
   après déconnexion, `…/<tenant>/`, doit aussi être déclarée dans l'application.
 - **Tests** : `OidcKeycloakShapeLoginTest`, `OidcEntraShapeLoginTest` (fournisseur simulé, connexion complète),
-  `OidcRolesTest`, `OidcStartupGuardTest`, `ProvisionTenantEntraScriptTest`.
+  `OidcRolesTest`, `OidcStartupGuardTest`, `ProvisionTenantEntraScriptTest`, `M2mEntraShapeTokenTest`,
+  `M2mAccessRulesTest`.
 
 ## Implémentation — fournisseurs d'identité belges (TODO §104, issue #210)
 

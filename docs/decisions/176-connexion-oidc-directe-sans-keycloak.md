@@ -29,5 +29,14 @@ dépannage.
 `sub` d'Entra dépend de cet enregistrement : le recréer change tous les identifiants, donc droits et assignations à
 refaire. Un rôle retiré chez le fournisseur n'a d'effet qu'à la connexion suivante.
 
-**Reste.** Recette sur un vrai annuaire, machine-to-machine et MCP (en
-attendant, laisser `OAUTH2_ISSUER_URI` vide en connexion directe).
+**Lot 4 livré : machines et MCP** (`M2mAccessRules`, [ENTRA-ID.md §9](../guides/ENTRA-ID.md)).
+
+- Jetons d'application seulement : `aud` obligatoire, `idtyp=app`, ni `scp` ni `scope`, `azp` dans la liste des clients de
+  confiance (obligatoire quel que soit l'environnement), bon annuaire, rôle `API_SERVICE`.
+- La liste s'applique dès la validation du jeton, à toutes les routes `/api/m2m/**`. Avec Keycloak, elle reste contrôlée par
+  les outils MCP seulement, comme avant.
+- Une application Entra pour l'API, distincte de celle de la connexion (recommandé, non détecté par l'instance).
+- Inchangé avec Keycloak ; `APP_SECURITY_M2M_AUDIENCE` y devient possible, facultatif.
+- Tout client de confiance reste administrateur complet (A3-M2).
+
+**Reste.** Recette sur un vrai annuaire.

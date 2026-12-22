@@ -93,6 +93,17 @@ class McpAccessContextFactoryTest {
         assertThat(actor.userId()).isEqualTo("user-42");
     }
 
+    /** Connexion directe (issue #185) : l'application cliente est {@code azp}, jamais {@code sub} ni {@code client_id}. */
+    @Test
+    void directMode_readsTheClientApplicationFromAzpOnly() {
+        McpAccessContextFactory direct = new McpAccessContextFactory(
+                new M2mSecurityProperties("https://idp", "", List.of("agent-1"), "api", "tid", "dir"));
+
+        assertThat(direct.from(jwt(Map.of("azp", "agent-1", "sub", "principal"))).userId()).isEqualTo("principal");
+        assertThatThrownBy(() -> direct.from(jwt(Map.of("sub", "agent-1", "client_id", "agent-1"))))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
     private static Jwt jwt(Map<String, Object> claims) {
         var builder = Jwt.withTokenValue("token")
                 .header("alg", "none")

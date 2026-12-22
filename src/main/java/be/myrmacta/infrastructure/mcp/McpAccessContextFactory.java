@@ -39,6 +39,7 @@ public class McpAccessContextFactory {
     private static final Set<String> ROLES = Set.of("API_SERVICE");
 
     private final List<String> trustedClientIds;
+    private final boolean directAccess;
 
     public McpAccessContextFactory() {
         this(new M2mSecurityProperties(null, null, List.of()));
@@ -46,8 +47,9 @@ public class McpAccessContextFactory {
 
     @Autowired
     public McpAccessContextFactory(M2mSecurityProperties m2mSecurityProperties) {
-        this.trustedClientIds =
-                Objects.requireNonNull(m2mSecurityProperties, "m2mSecurityProperties").trustedClientIds();
+        Objects.requireNonNull(m2mSecurityProperties, "m2mSecurityProperties");
+        this.trustedClientIds = m2mSecurityProperties.trustedClientIds();
+        this.directAccess = m2mSecurityProperties.directAccess();
     }
 
     public AccessContext.User from(Jwt jwt) {
@@ -60,8 +62,9 @@ public class McpAccessContextFactory {
         if (trustedClientIds.isEmpty()) {
             return;
         }
-        String clientId = jwt.getClaimAsString("client_id");
-        String candidate = clientId != null && !clientId.isBlank() ? clientId : jwt.getSubject();
+        // Connexion directe (issue #185) : l'application cliente est « azp », sans repli sur une autre claim.
+        String clientId = jwt.getClaimAsString(directAccess ? "azp" : "client_id");
+        String candidate = directAccess || (clientId != null && !clientId.isBlank()) ? clientId : jwt.getSubject();
         if (candidate == null || !trustedClientIds.contains(candidate)) {
             throw new AccessDeniedException("M2M client not authorized for API_SERVICE role: " + candidate);
         }

@@ -9,8 +9,8 @@ Il remplace les §5 et §6 de [DEPLOIEMENT.md](DEPLOIEMENT.md) ; le reste du dé
 
 ## 1. Avant de commencer
 
-**Ce qui n'est pas disponible sans Keycloak :** l'API machine-to-machine (`/api/m2m/**`) et le serveur MCP. Les connecteurs
-appelés par les workflows fonctionnent. Les connexions FAS et itsme des agents passent par Keycloak
+**Sans Keycloak,** les appels entrants des machines (`/api/m2m/**` et le serveur MCP) sont coupés par défaut ; le §9 les
+ouvre. Les connexions FAS et itsme des agents passent par Keycloak
 ([DEPLOIEMENT.md §19](DEPLOIEMENT.md#19-fournisseurs-didentité-belges-fas-itsme--todo-104)).
 
 > ⚠️ **Ne supprimez jamais l'enregistrement d'application d'une instance en service.** Myrmacta identifie chaque
@@ -67,8 +67,8 @@ et ces **valeurs** exactes :
 | `DOSSIER_MANAGER` | gestion des dossiers |
 | `DOSSIER_VIEWER` | consultation des dossiers |
 
-Le détail est dans le [guide utilisateur](GUIDE-UTILISATEUR.md#0-rôles-et-navigation). Ne créez pas de rôle `API_SERVICE` :
-aucune connexion de navigateur ne peut le recevoir.
+Le détail est dans le [guide utilisateur](GUIDE-UTILISATEUR.md#0-rôles-et-navigation). Ne créez pas de rôle `API_SERVICE`
+sur cette application : aucune connexion de navigateur ne peut le recevoir (les machines ont leur propre application, §9).
 
 ## 5. Affecter les utilisateurs
 
@@ -112,8 +112,8 @@ OIDC_CLIENT_SECRET=<valeur-du-secret>
 APP_SECURITY_OIDC_TENANT_CLAIM=tid
 APP_SECURITY_OIDC_TENANT_CLAIM_VALUE=<id-annuaire>   # en minuscules
 APP_SECURITY_OIDC_ROLES_CLAIM=roles
-OAUTH2_ISSUER_URI=                                   # laisser vide
-M2M_TRUSTED_CLIENT_IDS=                              # laisser vide
+OAUTH2_ISSUER_URI=                                   # vide : appels machine coupés (§9)
+M2M_TRUSTED_CLIENT_IDS=
 ```
 
 Si vos rôles d'application portent d'autres valeurs, les déclarer par rôle, séparées par des virgules :
@@ -141,7 +141,74 @@ l'annuaire de Myrmacta après sa première connexion, et c'est là qu'on le choi
 - Si Entra est indisponible, personne ne peut se connecter : il n'y a pas de compte local de secours. Prévoyez des comptes
   d'urgence côté Entra.
 
-## 9. Dépannage
+## 9. Appels machine et MCP (facultatif)
+
+Un script ou un agent appelle l'instance avec un **jeton d'application** (`client_credentials`), sans utilisateur.
+
+> ⚠️ Tout client de confiance a **tous les droits d'administration** sur l'instance (configuration et écritures métier).
+> N'en listez que ce qu'il faut, et protégez leurs secrets comme un mot de passe d'administrateur.
+
+### 9.1 L'application qui représente l'API
+
+Une inscription distincte de celle de la connexion, et une par instance.
+
+1. **Nouvelle inscription** : `Myrmacta API <tenant_id>`, locataire unique, sans URI de redirection. Noter son
+   **ID d'application (client)**.
+2. **Exposer une API** : définir l'**URI d'ID d'application** proposée (`api://<id-api>`).
+3. **Manifeste** : `api.requestedAccessTokenVersion` à **`2`**. Sans cela Entra émet des jetons v1.0, d'un autre émetteur,
+   que l'instance refuse (401).
+4. **Rôles d'application** : valeur **`API_SERVICE`**, **Types de membres autorisés : Applications** seulement.
+5. **Configuration des jetons → Ajouter une revendication facultative** : type **Accès**, revendication **`idtyp`**.
+6. Dans **Applications d'entreprise** → cette application → **Propriétés** : **Affectation requise : Oui**.
+
+### 9.2 Une application par appelant
+
+1. **Nouvelle inscription** (par exemple `Myrmacta agent <usage>`), locataire unique, puis **Certificats et secrets**.
+2. **API autorisées → Ajouter → API utilisées par mon organisation** → l'API du §9.1 → **Autorisations d'application** →
+   `API_SERVICE`, puis **Accorder le consentement administrateur**.
+3. Noter son **ID d'application (client)**.
+
+### 9.3 Configurer l'instance
+
+Ajouter au provisionnement du §6 :
+
+```bash
+  --entra <id-annuaire> --entra-api <id-api> --entra-client <id-appelant>   # --entra-client est répétable
+```
+
+Ou à la main, dans `<tenant_id>.env`, puis redémarrer :
+
+```bash
+OAUTH2_ISSUER_URI=https://login.microsoftonline.com/<id-annuaire>/v2.0
+APP_SECURITY_M2M_AUDIENCE=<id-api>                   # le GUID, pas api://…
+APP_SECURITY_M2M_TENANT_CLAIM=tid
+APP_SECURITY_M2M_TENANT_CLAIM_VALUE=<id-annuaire>    # en minuscules
+M2M_TRUSTED_CLIENT_IDS=<id-appelant>[,<autre>]       # en minuscules
+```
+
+Avec `OAUTH2_ISSUER_URI` renseigné, l'instance refuse de démarrer si l'un des autres réglages manque.
+
+### 9.4 Obtenir un jeton
+
+```bash
+curl -s -X POST "https://login.microsoftonline.com/<id-annuaire>/oauth2/v2.0/token" \
+  --data-urlencode grant_type=client_credentials \
+  --data-urlencode client_id=<id-appelant> \
+  --data-urlencode client_secret=<secret> \
+  --data-urlencode scope=api://<id-api>/.default
+```
+
+L'`access_token` s'envoie en `Authorization: Bearer` vers `https://<hôte>/<tenant_id>/api/m2m/mcp`. Il dure environ une
+heure : le client MCP doit savoir le renouveler. Retirer un accès : enlever l'ID de `M2M_TRUSTED_CLIENT_IDS` et
+redémarrer ; l'instance refuse alors aussi les jetons déjà émis à ce client. Pour retirer le dernier, vider également
+`OAUTH2_ISSUER_URI`, sinon l'instance refuse de démarrer.
+
+| Réponse | À vérifier |
+|---|---|
+| 401 | `WWW-Authenticate` dit ce qui manque : audience (§9.3), `idtyp` (§9.1), client non listé, jeton v1.0 (émetteur). |
+| 403 | `tenant_mismatch` dans `SECURITY_AUDIT` : autre annuaire. Sinon le rôle `API_SERVICE` n'est pas accordé (§9.2). |
+
+## 10. Dépannage
 
 | Symptôme | Cause probable |
 |---|---|

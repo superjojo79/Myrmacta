@@ -15,7 +15,7 @@ usage() {
 Usage: scripts/provision-tenant.sh <tenant_id> [-o <fichier.sql>] [--apply]
                                    [--instance-dir <dossier> --port <port>
                                     [--realm-per-tenant [--idp fas|itsme]... [--password-login both|idp-only]
-                                     | --entra <id_annuaire>]]
+                                     | --entra <id_annuaire> [--entra-api <id> --entra-client <id>...]]]
 
   <tenant_id>       Identifiant de tenant (schéma + rôle PostgreSQL). Doit matcher
                      ^[a-z][a-z0-9_]{2,52}$ (3 à 53 caractères) — le rôle généré
@@ -46,10 +46,14 @@ Usage: scripts/provision-tenant.sh <tenant_id> [-o <fichier.sql>] [--apply]
 
   --port <port>     Port local (127.0.0.1) de l'instance. Requis avec --instance-dir.
 
+  --entra-api <id_application>, --entra-client <id_application> (répétable)
+                    Avec --entra : ouvre l'API machine-to-machine et le MCP aux applications clientes listées, avec des
+                     jetons destinés à l'API donnée (docs/guides/ENTRA-ID.md). Vont ensemble.
+
   --entra <id_annuaire>
                     Avec --instance-dir : connexion directe à Microsoft Entra ID, sans Keycloak (issue #185,
                      docs/guides/ENTRA-ID.md). <id_annuaire> est l'« ID de l'annuaire (locataire) » (GUID). Le .env lit
-                     l'annuaire et les app roles d'Entra ; l'API machine-to-machine et le MCP restent coupés et aucun
+                     l'annuaire et les app roles d'Entra ; sans --entra-api, l'API machine-to-machine et le MCP restent coupés. Aucun
                      .keycloak.sh n'est écrit. Incompatible avec --realm-per-tenant.
 
   --realm-per-tenant
@@ -108,6 +112,8 @@ idps=()
 password_login="both"
 entra=0
 entra_directory=""
+entra_api=""
+entra_clients=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -142,6 +148,16 @@ while [[ $# -gt 0 ]]; do
     --password-login)
       [[ $# -ge 2 ]] || { echo "--password-login requiert un argument" >&2; exit 1; }
       password_login="$2"
+      shift 2
+      ;;
+    --entra-api)
+      [[ $# -ge 2 ]] || { echo "--entra-api requiert un argument" >&2; exit 1; }
+      entra_api="$2"
+      shift 2
+      ;;
+    --entra-client)
+      [[ $# -ge 2 ]] || { echo "--entra-client requiert un argument" >&2; exit 1; }
+      entra_clients+=("$2")
       shift 2
       ;;
     --entra)
@@ -197,6 +213,11 @@ if [[ -n "$instance_dir" ]]; then
 fi
 
 # --- Connexion directe à Entra ID (issue #185) : options validées avant toute écriture -------------------------
+if (( entra == 0 )) && { [[ -n "$entra_api" ]] || (( ${#entra_clients[@]} > 0 )); }; then
+  echo "--entra-api et --entra-client requièrent --entra." >&2
+  exit 1
+fi
+
 if (( entra == 1 )); then
   [[ -n "$instance_dir" ]] || { echo "--entra requiert --instance-dir." >&2; exit 1; }
   (( realm_per_tenant == 0 )) || { echo "--entra et --realm-per-tenant s'excluent : Entra remplace Keycloak." >&2; exit 1; }
@@ -212,6 +233,23 @@ if (( entra == 1 )); then
     exit 1
   fi
   OIDC_ISSUER_URI="$entra_issuer"
+
+  # Appels machine et MCP : l'API et au moins un client, ou rien. Entra écrit les GUID en minuscules dans le jeton.
+  if [[ -n "$entra_api" ]] || (( ${#entra_clients[@]} > 0 )); then
+    if [[ -z "$entra_api" ]] || (( ${#entra_clients[@]} == 0 )); then
+      echo "--entra-api et --entra-client vont ensemble (appels machine et MCP)." >&2
+      exit 1
+    fi
+    guid='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    entra_api="$(printf '%s' "$entra_api" | tr '[:upper:]' '[:lower:]')"
+    [[ "$entra_api" =~ $guid ]] \
+      || { echo "--entra-api attend l'ID d'application (client) de l'API (GUID) : '$entra_api'." >&2; exit 1; }
+    for i in "${!entra_clients[@]}"; do
+      entra_clients[i]="$(printf '%s' "${entra_clients[i]}" | tr '[:upper:]' '[:lower:]')"
+      [[ "${entra_clients[i]}" =~ $guid ]] \
+        || { echo "--entra-client attend l'ID d'application (client) d'un appelant (GUID) : '${entra_clients[i]}'." >&2; exit 1; }
+    done
+  fi
 fi
 
 # --- Realm par tenant (TODO §104) : options validées avant toute écriture ---------------------------------------
@@ -484,9 +522,19 @@ OIDC_CLIENT_SECRET=
 APP_SECURITY_OIDC_TENANT_CLAIM=tid
 APP_SECURITY_OIDC_TENANT_CLAIM_VALUE=${entra_directory}
 APP_SECURITY_OIDC_ROLES_CLAIM=roles"
-    m2m_settings="# Machine-to-machine et MCP : pas encore pris en charge avec Entra ID, laisser vide (issue #185).
+    if [[ -n "$entra_api" ]]; then
+      m2m_settings="# Machine-to-machine et MCP (docs/guides/ENTRA-ID.md) : jetons d'application destinés à l'API, émis aux seuls
+# clients listés. Ces clients ont tous les droits d'administration sur l'instance.
+OAUTH2_ISSUER_URI=${OIDC_ISSUER_URI}
+APP_SECURITY_M2M_AUDIENCE=${entra_api}
+APP_SECURITY_M2M_TENANT_CLAIM=tid
+APP_SECURITY_M2M_TENANT_CLAIM_VALUE=${entra_directory}
+M2M_TRUSTED_CLIENT_IDS=$(IFS=,; printf '%s' "${entra_clients[*]}")"
+    else
+      m2m_settings="# Machine-to-machine et MCP : coupés (les activer : docs/guides/ENTRA-ID.md).
 OAUTH2_ISSUER_URI=
 M2M_TRUSTED_CLIENT_IDS="
+    fi
   else
     oidc_settings="OIDC_ISSUER_URI=${OIDC_ISSUER_URI:-}
 OIDC_CLIENT_ID=${OIDC_CLIENT_ID:-}

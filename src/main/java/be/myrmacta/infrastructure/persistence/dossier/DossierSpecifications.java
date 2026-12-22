@@ -100,7 +100,8 @@ final class DossierSpecifications {
     /**
      * Égalité et appartenance par <b>containment</b> ({@code fields @> {...}}) : seul usage que l'index GIN
      * {@code jsonb_path_ops} sait servir. Intervalles et préfixes : extraction typée, bornée au cadrage (type de dossier).
-     * Toutes les valeurs sont des paramètres liés ; le nom du champ vient de la définition validée du type.
+     * Le nom du champ vient de la définition validée du type ; Hibernate écrit les littéraux
+     * (nom de champ, JSON du filtre) dans le SQL en les échappant.
      */
     private static Predicate fieldPredicate(
             jakarta.persistence.criteria.Expression<?> fields,

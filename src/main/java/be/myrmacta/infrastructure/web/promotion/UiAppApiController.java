@@ -399,10 +399,8 @@ class UiAppApiController {
         }
         DossierScope.Mine own = null;
         if (Boolean.TRUE.equals(mine)) {
-            List<String> assigned = engine.findDossierIdsByAssignee(actor.userId(), MAX_ASSIGNED_TASKS + 1);
-            if (assigned.size() > MAX_ASSIGNED_TASKS) {
-                throw new IllegalArgumentException("mine");
-            }
+            List<String> assigned = engine.findDossierIdsByAssignee(actor.userId(), MAX_ASSIGNED_TASKS)
+                    .orElseThrow(() -> new IllegalArgumentException("mine"));
             Set<UUID> ids = new java.util.HashSet<>();
             for (String dossierId : assigned) {
                 try {

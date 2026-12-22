@@ -58,6 +58,7 @@ class UiAppAggregatesApiTest {
     @Autowired private UserGroupsUseCase userGroups;
     @Autowired private KnownUserRepository knownUsers;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private org.flowable.engine.TaskService taskService;
 
     private String declared;
     private String undeclared;
@@ -229,6 +230,30 @@ class UiAppAggregatesApiTest {
         assertThat(total(body("&aggregate=count&mine=false", user))).isEqualTo("3");
         JsonNode page = JSON.readTree(call("/app/demo/api/dossiers?type=" + declared + "&mine=true", user).getContentAsString());
         assertThat(page.get("totalElements").asLong()).isEqualTo(1);
+    }
+
+    @Test
+    void mineIsRefusedRatherThanTruncatedBeyondFiveHundredAssignedTasks() throws Exception {
+        RequestPostProcessor user = viewer("u-agg-7", declared);
+        String query = "/app/demo/api/aggregates?type=" + declared + "&aggregate=count&mine=true";
+        List<String> tasks = new ArrayList<>();
+        try {
+            for (int i = 0; i < 500; i++) {
+                tasks.add(assignedTask("u-agg-7"));
+            }
+            assertThat(call(query, user).getStatus()).isEqualTo(200);
+            tasks.add(assignedTask("u-agg-7"));
+            assertThat(call(query, user).getStatus()).isEqualTo(400);
+        } finally {
+            tasks.forEach(id -> taskService.deleteTask(id, true));
+        }
+    }
+
+    private String assignedTask(String assignee) {
+        var task = taskService.newTask();
+        task.setAssignee(assignee);
+        taskService.saveTask(task);
+        return task.getId();
     }
 
     private void link(String dossierId, int sequence, String status) {

@@ -14,7 +14,7 @@ import java.util.List;
 import net.schmizz.sshj.SSHClient;
 import net.schmizz.sshj.sftp.RemoteResourceInfo;
 import net.schmizz.sshj.sftp.SFTPClient;
-import net.schmizz.sshj.userauth.keyprovider.OpenSSHKeyFile;
+import net.schmizz.sshj.userauth.keyprovider.KeyProvider;
 import org.springframework.stereotype.Component;
 
 /**
@@ -92,6 +92,11 @@ public class SshjSftpClientAdapter implements SftpClientPort {
         }
     }
 
+    /** Format deduced from the content (OpenSSH, PEM, PKCS#8, PuTTY) ; passphrases are not supported. */
+    static KeyProvider loadPrivateKey(SSHClient client, String privateKey) throws IOException {
+        return client.loadKeys(privateKey, null, null);
+    }
+
     /**
      * Never accepts a host key blindly (found while writing this adapter, D-SFTP-HOSTKEY,
      * requirements) — {@code SSHClient.addHostKeyVerifier(String)} matches the configured
@@ -105,9 +110,7 @@ public class SshjSftpClientAdapter implements SftpClientPort {
         try {
             client.connect(config.host(), config.port());
             if ("PRIVATE_KEY".equals(config.authType())) {
-                OpenSSHKeyFile keyFile = new OpenSSHKeyFile();
-                keyFile.init(config.privateKeyPem(), null, null);
-                client.authPublickey(config.username(), keyFile);
+                client.authPublickey(config.username(), loadPrivateKey(client, config.privateKeyPem()));
             } else {
                 client.authPassword(config.username(), config.password());
             }

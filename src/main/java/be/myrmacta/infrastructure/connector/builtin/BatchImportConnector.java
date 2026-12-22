@@ -98,7 +98,7 @@ public class BatchImportConnector implements ConnectorDefinition, TriggerConnect
                         false,
                         null,
                         List.of(),
-                        "PEM-encoded SSH private key, required when sftpAuthType=PRIVATE_KEY"),
+                        "SSH private key (OpenSSH or PEM, without passphrase), required when sftpAuthType=PRIVATE_KEY"),
                 new ConfigField(
                         "sftpHostKeyFingerprint",
                         "SFTP host key fingerprint",

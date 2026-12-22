@@ -112,7 +112,7 @@ public class SftpPdfInboundConnector implements ConnectorDefinition, PollingTrig
                         null),
                 new ConfigField("sftpPassword", "SFTP password", ConfigFieldType.PASSWORD, false, null, List.of(), null),
                 new ConfigField("sftpPrivateKey", "SFTP private key", ConfigFieldType.SECRET_TEXTAREA, false, null, List.of(),
-                        "PEM-encoded SSH private key, required when sftpAuthType=PRIVATE_KEY"),
+                        "SSH private key (OpenSSH or PEM, without passphrase), required when sftpAuthType=PRIVATE_KEY"),
                 new ConfigField("sftpHostKeyFingerprint", "SFTP host key fingerprint", ConfigFieldType.STRING, true, null, List.of(),
                         "Expected SSH host key fingerprint (OpenSSH format, e.g. SHA256:...), verified on every connection"),
                 new ConfigField("remoteDirectory", "Dossier lu", ConfigFieldType.STRING, true, null, List.of(), null),

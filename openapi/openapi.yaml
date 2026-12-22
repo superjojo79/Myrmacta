@@ -102,51 +102,6 @@ paths:
       responses:
         "200":
           description: OK
-  /api/user-groups/{code}/members/{userId}:
-    put:
-      tags:
-      - user-group-admin-controller
-      operationId: addUserGroupMember
-      parameters:
-      - name: code
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: userId
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          description: OK
-          content:
-            '*/*':
-              schema:
-                $ref: "#/components/schemas/UserGroupResponse"
-    delete:
-      tags:
-      - user-group-admin-controller
-      operationId: removeUserGroupMember
-      parameters:
-      - name: code
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: userId
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          description: OK
-          content:
-            '*/*':
-              schema:
-                $ref: "#/components/schemas/UserGroupResponse"
   /api/user-groups/{code}/responsibles/{userId}:
     put:
       tags:
@@ -174,6 +129,51 @@ paths:
       tags:
       - user-group-admin-controller
       operationId: removeUserGroupResponsible
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserGroupResponse"
+  /api/user-groups/{code}/members/{userId}:
+    put:
+      tags:
+      - user-group-admin-controller
+      operationId: addUserGroupMember
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserGroupResponse"
+    delete:
+      tags:
+      - user-group-admin-controller
+      operationId: removeUserGroupMember
       parameters:
       - name: code
         in: path

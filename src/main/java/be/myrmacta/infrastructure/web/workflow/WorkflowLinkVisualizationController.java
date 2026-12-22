@@ -156,7 +156,7 @@ class WorkflowLinkVisualizationController {
 
     /**
      * Utilisateurs connus pouvant modifier le dossier du lien (D-ASSIGN-DIR) : tous pour un TA/WA ; pour un responsable de
-     * groupe (§175), les membres de son groupe, pour la tâche {@code taskId}.
+     * groupe (§177), les membres de son groupe, pour la tâche {@code taskId}.
      */
     @GetMapping("/assignable-users")
     List<AssignableUserResponse> assignableUsers(@PathVariable UUID linkId, @RequestParam(required = false) String taskId,

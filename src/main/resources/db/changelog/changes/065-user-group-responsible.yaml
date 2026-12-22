@@ -3,7 +3,7 @@ databaseChangeLog:
       id: 065-user-group-responsible
       author: myrmacta
       comment: >-
-        Registre §175 — responsables d'un groupe d'utilisateurs : ils peuvent confier une tâche du groupe à l'un de ses membres.
+        Registre §177 — responsables d'un groupe d'utilisateurs : ils peuvent confier une tâche du groupe à l'un de ses membres.
         Sujets OIDC de l'annuaire (known_user).
       changes:
         - createTable:

@@ -154,6 +154,9 @@ class UiAppReassignApiTest {
         assertThat(get(api + "/assignable-users?taskId=" + task, user(chef)).getStatus()).isEqualTo(403);
         // seul l'administrateur désigne
         mockMvc.perform(put(responsibles + chef).with(user(chef)).with(csrf())).andExpect(status().isForbidden());
+        mockMvc.perform(put(responsibles + chef)
+                        .with(oidcLogin().authorities(new SimpleGrantedAuthority("ROLE_WORKFLOW_ADMIN"))).with(csrf()))
+                .andExpect(status().isForbidden());
         mockMvc.perform(put(responsibles + "inconnu").with(admin()).with(csrf())).andExpect(status().isBadRequest());
         mockMvc.perform(put(responsibles + chef).with(admin()).with(csrf())).andExpect(status().isOk());
         assertThat(get("/api/user-groups/" + group, admin()).getContentAsString()).contains("\"responsibles\":[{\"userId\":\"" + chef);
@@ -168,6 +171,9 @@ class UiAppReassignApiTest {
 
         // le portail suit les mêmes droits pour une tâche qu'il montre
         mockMvc.perform(put("/api/user-groups/" + group + "/members/" + chef).with(admin()).with(csrf())).andExpect(status().isOk());
+        assertThat(get("/app/chef/api/tasks/" + task + "/assignable-users", user(chef)).getContentAsString())
+                .contains(alice, bob).doesNotContain(outsider, "@");
+        assertThat(send("/app/chef/api/tasks/" + task + "/reassign", user(chef), "{\"assigneeId\":\"" + outsider + "\"}")).isEqualTo(400);
         assertThat(send("/app/chef/api/tasks/" + task + "/reassign", user(chef), "{\"assigneeId\":\"" + alice + "\"}")).isEqualTo(204);
 
         // retiré : le droit disparaît

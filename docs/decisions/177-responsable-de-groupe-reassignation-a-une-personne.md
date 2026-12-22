@@ -20,5 +20,7 @@ groupe. Écartés : un nouveau rôle de l'IdP par type de dossier (droit trop la
 qui est éditeur, peut donc amener dans son groupe une tâche d'un dossier qu'il peut modifier, puis la confier. Les deux gestes sont
 tracés au dossier.
 
-**Limite connue.** Le portail ne liste que ses propres tâches et les tâches libres : reprendre depuis le portail la tâche déjà prise
+**Limites connues.** Le contrôle et l'écriture ne sont pas verrouillés : une réaffectation à un autre groupe faite entre les deux
+laisse passer la désignation (les deux restent tracées). Comme pour les membres, deux administrateurs qui modifient le même groupe en
+même temps peuvent s'écraser. Le portail ne liste que ses propres tâches et les tâches libres : reprendre depuis le portail la tâche déjà prise
 par un collègue demande un écran « tâches de mon équipe », non livré.

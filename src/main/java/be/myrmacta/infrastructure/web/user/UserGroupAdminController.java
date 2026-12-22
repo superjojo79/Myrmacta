@@ -80,7 +80,7 @@ public class UserGroupAdminController {
         return UserGroupResponse.from(groups.removeMember(code, userId), displayNames());
     }
 
-    /** §175 — responsables du groupe. */
+    /** §177 — responsables du groupe. */
     @PutMapping("/{code}/responsibles/{userId}")
     public UserGroupResponse addUserGroupResponsible(@PathVariable String code, @PathVariable String userId) {
         return UserGroupResponse.from(groups.addResponsible(code, userId), displayNames());

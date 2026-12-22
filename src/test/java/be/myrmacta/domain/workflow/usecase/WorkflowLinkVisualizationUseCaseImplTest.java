@@ -411,7 +411,7 @@ class WorkflowLinkVisualizationUseCaseImplTest {
         verify(visualizationPort, never()).reassignTask("proc-1", "task-1", "viewer-sub", TENANT);
     }
 
-    // ---- §175 : réassignation par un responsable de groupe ----
+    // ---- §177 : réassignation par un responsable de groupe ----
 
     /** chef est responsable de COMPTA (membres : bob, lea, vue) ; la tâche « task-1 » est candidate pour {@code taskGroups}. */
     private DossierWorkflowLink responsibleFixture(List<String> taskGroups) {
@@ -453,6 +453,19 @@ class WorkflowLinkVisualizationUseCaseImplTest {
         assertThat(note.getValue().metadata()).containsEntry("event", "TASK_PERSON_REASSIGNED")
                 .containsEntry("fromAssignee", "lea").containsEntry("toAssignee", "bob");
         assertThat(note.getValue().addedBy()).isEqualTo("chef");
+    }
+
+    @Test
+    void reassign_byResponsibleWorksForATaskWithoutName() {
+        DossierWorkflowLink link = responsibleFixture(List.of("COMPTA"));
+        when(visualizationPort.activeTask("proc-1", "task-1", TENANT))
+                .thenReturn(new WorkflowTaskView("task-1", null, null, "traiter", NOW, null, List.of("COMPTA")));
+
+        useCase.reassign(link.id(), "task-1", "bob", user("chef", "DOSSIER_MANAGER"));
+
+        ArgumentCaptor<DossierElement> note = ArgumentCaptor.forClass(DossierElement.class);
+        verify(elementRepository).save(note.capture());
+        assertThat(note.getValue().label()).isEqualTo("Tâche « traiter » confiée à bob");
     }
 
     @Test

@@ -24,7 +24,7 @@ public interface UserGroupsUseCase {
     /** Sans effet s'il n'était pas membre. */
     UserGroup removeMember(String code, String userId);
 
-    /** §175 — désigne un responsable ; mêmes règles que {@link #addMember}. */
+    /** §177 — désigne un responsable ; mêmes règles que {@link #addMember}. */
     UserGroup addResponsible(String code, String userId);
 
     /** Sans effet s'il n'était pas responsable. */

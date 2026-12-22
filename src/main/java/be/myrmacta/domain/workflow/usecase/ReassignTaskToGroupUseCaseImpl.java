@@ -97,13 +97,13 @@ public final class ReassignTaskToGroupUseCaseImpl implements ReassignTaskToGroup
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("event", "TASK_GROUP_REASSIGNED");
         metadata.put("taskId", taskId);
-        metadata.put("taskName", before.taskName());
+        metadata.put("taskName", taskName(before, taskId));
         metadata.put("fromGroups", before.previousGroups());
         if (before.previousAssignee() != null) {
             metadata.put("fromAssignee", before.previousAssignee());
         }
         metadata.put("toGroup", group);
-        elements.save(new DossierElement(UUID.randomUUID(), dossier.id(), tenantId, ElementType.NOTE, label(before, group), null, metadata,
+        elements.save(new DossierElement(UUID.randomUUID(), dossier.id(), tenantId, ElementType.NOTE, label(before, taskName(before, taskId), group), null, metadata,
                 actor.userId(), clock.instant(), null));
     }
 
@@ -118,11 +118,16 @@ public final class ReassignTaskToGroupUseCaseImpl implements ReassignTaskToGroup
         }
     }
 
-    private static String label(TaskGroupReassignment before, String group) {
+    /** Une tâche BPMN peut ne pas avoir de nom : les métadonnées n'acceptent pas de valeur nulle. */
+    private static String taskName(TaskGroupReassignment before, String taskId) {
+        return before.taskName() == null || before.taskName().isBlank() ? taskId : before.taskName();
+    }
+
+    private static String label(TaskGroupReassignment before, String taskName, String group) {
         String from = before.previousGroups().isEmpty() ? "(aucun groupe)" : String.join(", ", before.previousGroups());
         if (before.previousAssignee() != null) {
             from = from + " (" + before.previousAssignee() + ")";
         }
-        return "Tâche « " + before.taskName() + " » réaffectée de " + from + " à " + group;
+        return "Tâche « " + taskName + " » réaffectée de " + from + " à " + group;
     }
 }

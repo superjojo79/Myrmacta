@@ -13,7 +13,7 @@ public record WorkflowTaskView(
         String formKey,
         /** Groupes candidats de la tâche (TODO §114), triés ; vide si aucun. */
         List<String> candidateGroups,
-        /** §175 — l'utilisateur qui lit peut confier cette tâche à une personne. */
+        /** §177 — l'utilisateur qui lit peut confier cette tâche à une personne. */
         boolean reassignable
 ) {
     public WorkflowTaskView {

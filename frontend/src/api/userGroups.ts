@@ -11,7 +11,7 @@ export interface UserGroup {
   label: string
   idpGroup: string | null
   members: UserGroupMember[]
-  /** §175 — peuvent confier une tâche du groupe à l'un de ses membres. */
+  /** §177 — peuvent confier une tâche du groupe à l'un de ses membres. */
   responsibles: UserGroupMember[]
 }
 

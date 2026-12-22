@@ -225,19 +225,21 @@ public final class WorkflowLinkVisualizationUseCaseImpl implements
         }
     }
 
-    /** §175 — un non-administrateur confie la tâche : la trace reste dans le dossier. */
+    /** §177 — un non-administrateur confie la tâche : la trace reste dans le dossier. */
     private void traceDelegation(DossierWorkflowLink link, WorkflowTaskView task, String assigneeId, AccessContext.User actor) {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("event", "TASK_PERSON_REASSIGNED");
         metadata.put("taskId", task.taskId());
-        metadata.put("taskName", task.name());
+        // une tâche BPMN peut ne pas avoir de nom : les métadonnées n'acceptent pas de valeur nulle
+        String taskName = task.name() == null || task.name().isBlank() ? task.taskDefinitionKey() : task.name();
+        metadata.put("taskName", taskName);
         if (task.assignee() != null) {
             metadata.put("fromAssignee", task.assignee());
         }
         metadata.put("toAssignee", assigneeId);
         String name = knownUserRepository.findById(tenantId, assigneeId).map(user -> safeName(user)).orElse(assigneeId);
         elementRepository.save(new DossierElement(UUID.randomUUID(), link.dossierId(), tenantId, ElementType.NOTE,
-                "Tâche « " + task.name() + " » confiée à " + name, null, metadata, actor.userId(), clock.instant(), null));
+                "Tâche « " + taskName + " » confiée à " + name, null, metadata, actor.userId(), clock.instant(), null));
     }
 
     /** Faute de nom connu, le nom affiché vaut l'adresse e-mail : on rend alors l'identifiant. */

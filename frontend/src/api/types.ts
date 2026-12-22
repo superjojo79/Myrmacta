@@ -326,7 +326,7 @@ export interface WorkflowTaskView {
   formKey?: string | null
   /** TODO §114 — groupes candidats de la tâche, triés. */
   candidateGroups?: string[]
-  /** §175 — l'utilisateur connecté peut confier cette tâche à une personne. */
+  /** §177 — l'utilisateur connecté peut confier cette tâche à une personne. */
   reassignable?: boolean
 }
 

@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  * la valeur posée comme groupe candidat d'une tâche (D-GROUP-ASSIGN).
  */
 public record UserGroup(String tenantId, String code, String label, String idpGroup, Set<String> memberIds,
-        /** §175 — responsables : ils peuvent confier une tâche du groupe à l'un de ses membres. Pas forcément membres. */
+        /** §177 — responsables : ils peuvent confier une tâche du groupe à l'un de ses membres. Pas forcément membres. */
         Set<String> responsibleIds) {
 
     public static final int MAX_CODE_CHARS = 64;

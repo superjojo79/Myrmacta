@@ -126,11 +126,32 @@ class UiAppDossierCreateApiTest {
         assertThat(update(path, user(alice), version, "Facture 2").getStatus()).isEqualTo(200);
         assertThat(read(id, alice).get("fields").get("objet").asString()).isEqualTo("Facture 2");
 
+        // processus non configuré : refusé avant toute création
         int before = dossiersOf(broken, alice).size();
+        assertThat(create(user(alice), "{\"type\":\"" + broken + "\"}", true).getStatus()).isEqualTo(422);
+        assertThat(dossiersOf(broken, alice).size()).isEqualTo(before);
+
+        // configuré mais non déployé : le démarrage échoue après la création, le dossier est clos
+        workflowConfig("absent" + suffix, "EN_COURS", "\"OUVERT\",\"EN_COURS\"");
         assertThat(create(user(alice), "{\"type\":\"" + broken + "\"}", true).getStatus()).isEqualTo(422);
         JsonNode after = dossiersOf(broken, alice);
         assertThat(after.size()).isEqualTo(before + 1);
         assertThat(after.get(0).get("status").asString()).isEqualTo("CLOTURE");
+
+        // le démarrage passe lui-même à OUVERT : on part du brouillon, pas de transition OUVERT vers OUVERT
+        jdbc.update("update workflow_type_config set on_start_dossier_status = 'OUVERT', allowed_dossier_statuses = "
+                + "'[\"DRAFT\",\"OUVERT\"]' where workflow_key = ?", "traiterA" + suffix);
+        MockHttpServletResponse opened = create(user(alice), body, true);
+        assertThat(opened.getStatus()).isEqualTo(201);
+        assertThat(JSON.readTree(opened.getContentAsString()).get("status").asString()).isEqualTo("OUVERT");
+    }
+
+    private void workflowConfig(String key, String onStart, String allowed) throws Exception {
+        mockMvc.perform(post("/api/workflow-type-configs").with(admin()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"workflowKey\":\"" + key + "\",\"label\":\"Test\",\"onStartDossierStatus\":\"" + onStart
+                                + "\",\"allowedDossierStatuses\":[" + allowed + "],\"statusDefinitions\":[{\"code\":\"OUVERTE\","
+                                + "\"label\":\"Ouverte\",\"initial\":true,\"outcome\":\"NONE\"}]}"))
+                .andExpect(status().isCreated());
     }
 
     private MockHttpServletResponse update(String path, RequestPostProcessor who, Long version, String objet) throws Exception {

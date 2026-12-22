@@ -24,6 +24,7 @@ import be.myrmacta.domain.dossier.model.DossierConflictException;
 import jakarta.servlet.http.HttpServletRequest;
 import be.myrmacta.domain.workflow.port.in.ClaimWorkflowTaskUseCase;
 import be.myrmacta.domain.workflow.port.in.CompleteTaskUseCase;
+import be.myrmacta.domain.workflow.port.in.GetWorkflowTypeConfigUseCase;
 import be.myrmacta.domain.workflow.port.in.ListMyTasksUseCase;
 import be.myrmacta.domain.workflow.port.out.WorkflowEnginePort;
 import be.myrmacta.infrastructure.web.dossier.DossierAccessGuard;
@@ -95,6 +96,7 @@ class UiAppApiController {
     private final ListDossierRelationsUseCase relations;
     private final ListMyTasksUseCase tasks;
     private final be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows;
+    private final GetWorkflowTypeConfigUseCase workflowConfigs;
     private final CreateDossierUseCase createDossier;
     private final UpdateDossierFieldsUseCase updateFields;
     private final UpdateDossierStatusUseCase updateStatus;
@@ -119,6 +121,7 @@ class UiAppApiController {
             ListDossierRelationsUseCase relations,
             ListMyTasksUseCase tasks,
             be.myrmacta.domain.dossier.port.in.GetDossierWorkflowHistoryUseCase workflows,
+            GetWorkflowTypeConfigUseCase workflowConfigs,
             CreateDossierUseCase createDossier,
             UpdateDossierFieldsUseCase updateFields,
             UpdateDossierStatusUseCase updateStatus,
@@ -130,6 +133,7 @@ class UiAppApiController {
             PlatformTransactionManager transactionManager,
             AccessContextFactory accessContextFactory,
             TenantProperties tenantProperties) {
+        this.workflowConfigs = workflowConfigs;
         this.createDossier = createDossier;
         this.updateFields = updateFields;
         this.updateStatus = updateStatus;
@@ -502,6 +506,14 @@ class UiAppApiController {
             if (label.length() > MAX_LABEL) {
                 throw new IllegalArgumentException("label");
             }
+            // vérifié avant de créer : un type sans processus configuré ne doit pas laisser de dossier clos à chaque essai
+            var config = workflowConfigs.getByKey(type.workflowKey()).orElse(null);
+            // si le démarrage passe lui-même le dossier à OUVERT, on démarre depuis le brouillon (OUVERT vers OUVERT est refusé)
+            boolean openFirst = config != null && !(config.onStartDossierStatus() == DossierStatus.OUVERT
+                    && config.allowsDossierStatus(DossierStatus.DRAFT));
+            if (config == null || !config.allowsDossierStatus(openFirst ? DossierStatus.OUVERT : DossierStatus.DRAFT)) {
+                return unprocessable();
+            }
             Dossier dossier;
             try {
                 dossier = createDossier.create(new CreateDossierUseCase.CreateDossierCommand(tenantProperties.id(), type.code(), label,
@@ -511,25 +523,46 @@ class UiAppApiController {
             }
             SecurityAuditLog.uiAppApi(scope.viewer().userId(), id, "dossier-create-target", "attempt", dossier.id());
             try {
-                updateStatus.update(new UpdateDossierStatusUseCase.UpdateDossierStatusCommand(dossier.id(), DossierStatus.OUVERT,
-                        scope.actor().userId(), null), scope.actor());
+                if (openFirst) {
+                    updateStatus.update(new UpdateDossierStatusUseCase.UpdateDossierStatusCommand(dossier.id(), DossierStatus.OUVERT,
+                            scope.actor().userId(), null), scope.actor());
+                }
                 var started = starter.start(dossier.id(), type.workflowKey(), Map.of(), "portal-" + UUID.randomUUID(),
                         scope.actor().userId());
+                SecurityAuditLog.uiAppApi(scope.viewer().userId(), id, "dossier-create-target", "created", dossier.id());
+                String status = dossiers.get(dossier.id(), scope.actor()).status().name();
                 return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
-                        .body(new CreatedResponse(dossier.id(), dossier.reference(), DossierStatus.OUVERT.name(), started.link().status()));
+                        .body(new CreatedResponse(dossier.id(), dossier.reference(), status, started.link().status()));
             } catch (RuntimeException failure) {
-                try {
-                    updateStatus.update(new UpdateDossierStatusUseCase.UpdateDossierStatusCommand(dossier.id(), DossierStatus.CLOTURE,
-                            scope.actor().userId(), null), scope.actor());
-                } catch (RuntimeException closing) {
-                    failure.addSuppressed(closing);
-                }
-                SecurityAuditLog.uiAppApi(scope.viewer().userId(), id, "dossier-create-target", "rolled-back", dossier.id());
-                // aucun détail renvoyé : la cause (processus absent ou refusé) est pour l'administrateur, dans les journaux
-                LoggerFactory.getLogger(UiAppApiController.class).warn("portal dossier start failed, dossier closed: {}", dossier.id(), failure);
-                return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).cacheControl(CacheControl.noStore()).build();
+                closeUnlessRunning(scope, id, dossier.id(), failure);
+                return unprocessable();
             }
         });
+    }
+
+    private static ResponseEntity<Void> unprocessable() {
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).cacheControl(CacheControl.noStore()).build();
+    }
+
+    /**
+     * Compensation d'un démarrage raté. Un lien de processus encore vivant (moteur démarré, confirmation échouée) interdit la clôture :
+     * le dossier reste en l'état pour l'administrateur. Un brouillon ne se clôt pas (transition refusée) : il reste, et le journal le dit.
+     * Aucun détail n'est renvoyé au client.
+     */
+    private void closeUnlessRunning(Scope scope, String appId, UUID dossierId, RuntimeException failure) {
+        String outcome = "left-running";
+        if (workflows.latest(dossierId).filter(link -> link.endedAt() == null).isEmpty()) {
+            try {
+                updateStatus.update(new UpdateDossierStatusUseCase.UpdateDossierStatusCommand(dossierId, DossierStatus.CLOTURE,
+                        scope.actor().userId(), null), scope.actor());
+                outcome = "closed";
+            } catch (RuntimeException closing) {
+                failure.addSuppressed(closing);
+                outcome = "left-open";
+            }
+        }
+        SecurityAuditLog.uiAppApi(scope.viewer().userId(), appId, "dossier-create-target", outcome, dossierId);
+        LoggerFactory.getLogger(UiAppApiController.class).warn("portal dossier start failed ({}): {}", outcome, dossierId, failure);
     }
 
     record UpdateFieldsRequest(Map<String, Object> fields, Long expectedVersion) {}

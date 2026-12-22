@@ -10,6 +10,11 @@
 
 La visualisation est rendue dans le browser via **BPMN.js** (`bpmn-js` — `NavigatedViewer`) à partir du XML BPMN natif Flowable. Aucune conversion de format — le XML produit par Flowable est consommé directement. Les états (actif, terminé, erreur) sont appliqués par **overlays CSS** sur le rendu.
 
+### BPMN sans coordonnées de dessin
+
+Si le XML ne porte aucune forme dessinée, l'interface calcule la mise en page à l'affichage (`bpmnLayout.ts`, registre
+§173), dans la vue d'un dossier comme dans l'aperçu et l'éditeur BPMN.
+
 ### Accès
 
 La visualisation est accessible aux utilisateurs impliqués dans l'instance (assignés à une tâche, initiateurs, observateurs configurés). Le contrôle d'accès est géré par le port `WorkflowParticipantPort`.

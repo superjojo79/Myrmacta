@@ -28,7 +28,7 @@ tâches sans droit personnel sur le type. Cela complète la décision n° 20, qu
   le `idpGroup` d'un groupe existant, et un groupe qu'il crée n'a ni membre listé ni droit.
 - **Coût.** L'appartenance n'est lue que si le droit personnel ne suffit pas, et seulement pour les groupes qui ont le
   droit demandé sur le type.
-- **Pas de trace d'audit** des octrois et retraits, comme pour les droits personnels.
+- **Trace d'audit** des octrois et retraits : ajoutée ensuite, [§182](182-journal-des-droits-accordes-et-retires.md).
 
 **Protection des données.** Aucune donnée personnelle nouvelle : la table associe un type à un code de groupe. L'accès par
 groupe aide à tenir le moindre privilège (RGPD, art. 25 et 32) ; la revue des membres reste à la charge de l'organisation.

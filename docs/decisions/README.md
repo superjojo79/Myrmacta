@@ -197,6 +197,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 177 | [Responsable de groupe : confier une tâche à une personne](177-responsable-de-groupe-reassignation-a-une-personne.md) | clos | — |
 | 178 | [Chiffres et filtres de liste d'une interface applicative](178-chiffres-d-une-interface-applicative.md) | ouvert | — |
 | 180 | [Accès à un type de dossier par groupe](180-acces-aux-types-de-dossier-par-groupe.md) | clos | — |
+| 182 | [Journal des droits accordés et retirés](182-journal-des-droits-accordes-et-retires.md) | clos | — |
 
 ## Sections de l'ancien registre
 

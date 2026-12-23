@@ -568,3 +568,27 @@ test('E2E-FORMED-1 designer: sections, half width and help text are previewed li
   await form.locator('button[type="submit"]').click()
   await expect.poll(() => created?.fieldDefinitions[0]).toMatchObject({ name: 'nom', group: 'Identité', width: 'HALF', helpText: 'Nom de famille' })
 })
+
+test('E2E-TPL-VAR dossier fields are offered in both editor modes and added to the preview sample', async ({ page }) => {
+  await mockSession(page)
+  await openApp(page)
+  await page.getByRole('link', { name: 'Templates', exact: true }).click()
+  await page.getByTestId('template-dossier-type').selectOption('CLAIM')
+  const form = page.locator('.admin-form')
+
+  await form.getByTestId('variable-menu').selectOption({ label: 'Priority (priority)' })
+  await expect(form.getByTestId('editor-content')).toContainText('dossierFields.priority')
+
+  await page.getByTestId('preview-add-fields').click()
+  await expect(page.locator('.preview-panel textarea')).toHaveValue(/"dossierFields"[\s\S]*"priority": "Priority"/)
+
+  await form.getByTestId('mode-source').click()
+  const source = form.getByTestId('source-textarea')
+  await source.fill('<p></p>')
+  await source.press('Home')
+  await source.press('ArrowRight')
+  await source.press('ArrowRight')
+  await source.press('ArrowRight')
+  await form.getByTestId('source-menu').selectOption({ label: 'Priority (priority)' })
+  await expect(source).toHaveValue('<p><span th:text="${dossierFields.priority}">dossierFields.priority</span></p>')
+})

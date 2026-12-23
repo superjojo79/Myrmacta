@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   activateDocumentTemplate,
   archiveDocumentTemplate,
@@ -9,7 +9,8 @@ import {
   newDocumentTemplateVersion,
   updateDocumentTemplate,
 } from '@/api/admin'
-import type { DocumentTemplate } from '@/api/types'
+import type { DocumentTemplate, DossierType } from '@/api/types'
+import { listAllDossierTypes } from '@/api/dossierTypes'
 import { toProblemDetail } from '@/api/http'
 import TemplatePreviewPanel from '@/components/document/TemplatePreviewPanel.vue'
 import TemplateVisualEditor from '@/components/document/TemplateVisualEditor.vue'
@@ -29,6 +30,18 @@ const form = ref({
 const sampleVariables = ref<Record<string, unknown>>({})
 const editing = ref<{ id: string; templateKey: string; label: string; htmlContent: string } | null>(null)
 const editingError = ref<string | null>(null)
+
+// Aide à la saisie seulement : le type choisi n'est pas enregistré avec le modèle.
+const dossierTypes = ref<DossierType[]>([])
+const typeCode = ref('')
+const typeFields = computed(() => dossierTypes.value.find((d) => d.code === typeCode.value)?.fieldDefinitions ?? [])
+onMounted(async () => {
+  try {
+    dossierTypes.value = (await listAllDossierTypes()) ?? []
+  } catch {
+    dossierTypes.value = []
+  }
+})
 
 async function refresh() {
   const result = await listDocumentTemplates(undefined, false, { page: page.value, size: size.value })
@@ -123,19 +136,26 @@ const { t } = useI18n()
   <section>
     <h1>{{ t('admin.templates.title') }}</h1>
     <p v-if="error" class="error">{{ error }}</p>
+    <label v-if="dossierTypes.length" class="templates-type">
+      {{ t('admin.templates.dossierType') }}
+      <select v-model="typeCode" data-testid="template-dossier-type">
+        <option value="">{{ t('admin.templates.noDossierType') }}</option>
+        <option v-for="d in dossierTypes" :key="d.code" :value="d.code">{{ d.label }} ({{ d.code }})</option>
+      </select>
+    </label>
     <div class="templates-layout">
       <form class="admin-form" @submit.prevent="create">
         <input v-model="form.templateKey" :placeholder="t('admin.templates.keyPlaceholder')" required />
         <input v-model="form.label" :placeholder="t('admin.templates.labelPlaceholder')" required />
-        <TemplateVisualEditor v-model="form.htmlContent" :sample-variables="sampleVariables" />
+        <TemplateVisualEditor v-model="form.htmlContent" :sample-variables="sampleVariables" :fields="typeFields" />
         <button type="submit">{{ t('admin.templates.create') }}</button>
       </form>
-      <TemplatePreviewPanel :html-content="editing ? editing.htmlContent : form.htmlContent" @update:variables="sampleVariables = $event" />
+      <TemplatePreviewPanel :html-content="editing ? editing.htmlContent : form.htmlContent" :fields="typeFields" @update:variables="sampleVariables = $event" />
     </div>
     <section v-if="editing" class="templates-edit" data-testid="template-edit">
       <h2>{{ t('admin.templates.editTitle', { key: editing.templateKey }) }}</h2>
       <p v-if="editingError" class="error" role="alert">{{ editingError }}</p>
-      <TemplateVisualEditor v-model="editing.htmlContent" :sample-variables="sampleVariables" />
+      <TemplateVisualEditor v-model="editing.htmlContent" :sample-variables="sampleVariables" :fields="typeFields" />
       <div class="actions">
         <button type="button" data-testid="save-content" @click="saveContent">{{ t('admin.templates.save') }}</button>
         <button type="button" @click="editing = null">{{ t('common.cancel') }}</button>
@@ -166,6 +186,12 @@ const { t } = useI18n()
   gap: 1.5rem;
   align-items: start;
   margin-bottom: 1rem;
+}
+.templates-type {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
 }
 .admin-form {
   display: grid;

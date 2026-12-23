@@ -37,6 +37,9 @@ interface ModelerInstance {
   saveXML: (options?: { format?: boolean }) => Promise<{ xml: string }>
   destroy: () => void
   getActiveViewer: () => ViewerInstance | null
+  getViews: () => Array<{ type: string }>
+  getActiveView: () => { type: string } | null
+  open: (view: { type: string }) => Promise<unknown>
   on: (event: string, handler: (...args: unknown[]) => void) => void
 }
 
@@ -111,7 +114,42 @@ async function saveXML(): Promise<string> {
   return xml
 }
 
-defineExpose({ saveXML })
+interface InputClause {
+  inputExpression?: { text?: string }
+}
+interface TableViewer extends ViewerInstance {
+  get: (service: string) => unknown
+}
+
+/**
+ * Ajoute à la table une colonne d'entrée qui lit la variable `name` (la colonne vide d'une table neuve est réutilisée).
+ * Rend `false` si le document n'a pas de table de décision.
+ */
+async function addInput(name: string, label: string, typeRef: string): Promise<boolean> {
+  if (!modeler) return false
+  const view = modeler.getViews().find((v) => v.type === 'decisionTable')
+  if (!view) return false
+  if (modeler.getActiveView()?.type !== 'decisionTable') {
+    await modeler.open(view)
+    attachDirtyListener()
+  }
+  const viewer = modeler.getActiveViewer() as TableViewer
+  const modeling = viewer.get('modeling') as {
+    addCol: (attrs: { type: string }, index: number) => { businessObject: InputClause }
+    editInputExpression: (expression: unknown, properties: Record<string, unknown>) => void
+    updateProperties: (element: unknown, properties: Record<string, unknown>) => void
+  }
+  const table = (viewer.get('sheet') as { getRoot: () => { businessObject: { input?: InputClause[] } } }).getRoot()
+  const inputs = table.businessObject.input ?? []
+  const clause =
+    inputs.find((i) => !i.inputExpression?.text?.trim()) ??
+    modeling.addCol({ type: 'dmn:InputClause' }, inputs.length).businessObject
+  modeling.editInputExpression(clause.inputExpression, { text: name, typeRef })
+  modeling.updateProperties(clause, { label })
+  return true
+}
+
+defineExpose({ saveXML, addInput })
 </script>
 
 <template>

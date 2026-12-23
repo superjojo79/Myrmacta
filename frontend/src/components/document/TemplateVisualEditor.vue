@@ -5,6 +5,10 @@ import { Editor, EditorContent } from '@tiptap/vue-3'
 import { templateExtensions } from '@/templateEditor/extensions'
 import { analyzeTemplateHtml, isSafeLiteral } from '@/templateEditor/htmlSubset'
 import { buildVariableCatalog, isIdentifier, isVariablePath } from '@/templateEditor/variableCatalog'
+import VariableInsert from '@/components/expression/VariableInsert.vue'
+import { templateFields } from '@/components/expression/variables'
+import type { Suggestion, SuggestionGroup } from '@/components/expression/suggestions'
+import type { FieldDefinition } from '@/api/types'
 
 /**
  * TODO §84 (LC4b) — éditeur visuel d'un template de document. N'offre que ce que Flying Saucer (CSS 2.1) rend et ce que
@@ -15,6 +19,8 @@ const props = defineProps<{
   modelValue: string
   /** Variables d'exemple (celles de l'aperçu) : alimentent le menu des variables. */
   sampleVariables?: Record<string, unknown>
+  /** Champs du type de dossier choisi : lus sous `dossierFields.<nom>`. */
+  fields?: FieldDefinition[]
 }>()
 const { t } = useI18n()
 const emit = defineEmits<{ 'update:modelValue': [html: string] }>()
@@ -73,12 +79,6 @@ watch(
   },
 )
 
-function onSource(event: Event) {
-  const html = (event.target as HTMLTextAreaElement).value
-  lastEmitted = html
-  emit('update:modelValue', html)
-}
-
 function showVisual() {
   const analysis = analyze(props.modelValue)
   if (!analysis.compatible) {
@@ -97,7 +97,16 @@ function showSource() {
   editor.value = null
 }
 
-const catalog = computed(() => buildVariableCatalog(props.sampleVariables ?? {}))
+const typed = computed(() => templateFields(props.fields ?? [], t('admin.tplEditor.optional')))
+const catalog = computed(() => {
+  const sample = buildVariableCatalog(props.sampleVariables ?? {})
+  const lists = new Map(sample.lists.map((l) => [l.path, l]))
+  for (const list of typed.value.lists) lists.set(list.path, { path: list.path, itemFields: list.itemFields.map((f) => f.value) })
+  return {
+    scalars: [...new Set([...typed.value.scalars.map((s) => s.value), ...sample.scalars])],
+    lists: [...lists.values()],
+  }
+})
 
 // ---- insertions ----
 const formError = ref<string | null>(null)
@@ -109,23 +118,57 @@ const repeatPath = ref('')
 const repeatItem = ref('ligne')
 const rowPath = ref('')
 
-/** Variables proposées : celles de l'exemple ; dans un bloc répété, les champs de l'élément sous `item.champ`. */
-const variableSuggestions = computed(() => {
-  const suggestions = [...catalog.value.scalars]
+/** Dans un bloc répété, les champs de l'élément courant sous `item.champ`. */
+const repeatSuggestions = computed<Suggestion[]>(() => {
+  const found: Suggestion[] = []
   const e = editor.value
-  if (e) {
-    const { $from } = e.state.selection
-    for (let depth = $from.depth; depth > 0; depth--) {
-      const node = $from.node(depth)
-      if (node.type.name === 'repeatBlock' || (node.type.name === 'tableRow' && node.attrs.each)) {
-        const each = node.type.name === 'repeatBlock' ? { item: String(node.attrs.item), path: String(node.attrs.path) } : (node.attrs.each as { item: string; path: string })
-        const list = catalog.value.lists.find((l) => l.path === each.path)
-        for (const field of list?.itemFields ?? []) suggestions.push(`${each.item}.${field}`)
-      }
+  if (!e) return found
+  const { $from } = e.state.selection
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth)
+    if (node.type.name === 'repeatBlock' || (node.type.name === 'tableRow' && node.attrs.each)) {
+      const each = node.type.name === 'repeatBlock' ? { item: String(node.attrs.item), path: String(node.attrs.path) } : (node.attrs.each as { item: string; path: string })
+      const typedList = typed.value.lists.find((l) => l.path === each.path)
+      const items = typedList?.itemFields ?? (catalog.value.lists.find((l) => l.path === each.path)?.itemFields ?? []).map((f) => ({ value: f, label: f }))
+      found.push(...items.map((f) => ({ value: `${each.item}.${f.value}`, label: `${each.item} › ${f.label}` })))
     }
   }
-  return suggestions
+  return found
 })
+
+const variableSuggestions = computed(() => [...catalog.value.scalars, ...repeatSuggestions.value.map((s) => s.value)])
+
+/** Menu lisible (libellés) : la liste de saisie semi-automatique ne montre que les chemins. */
+const menu = computed<SuggestionGroup[]>(() => [
+  { label: t('admin.tplEditor.groups.repeat'), items: repeatSuggestions.value },
+  { label: t('admin.tplEditor.groups.fields'), items: typed.value.scalars },
+  {
+    label: t('admin.tplEditor.groups.sample'),
+    items: catalog.value.scalars
+      .filter((path) => !typed.value.scalars.some((s) => s.value === path))
+      .map((path) => ({ value: path, label: path })),
+  },
+])
+
+const listPaths = computed(() =>
+  catalog.value.lists.map((l) => ({ path: l.path, label: typed.value.lists.find((f) => f.path === l.path)?.label })),
+)
+
+function insertPath(path: string) {
+  formError.value = null
+  if (path) editor.value?.chain().focus().insertContent({ type: 'variable', attrs: { path } }).run()
+}
+
+// En mode source, la variable est écrite telle qu'attendue par le moteur de rendu, au curseur.
+const source = ref<HTMLTextAreaElement | null>(null)
+const sourceMenu = computed<SuggestionGroup[]>(() =>
+  menu.value.map((g) => ({ label: g.label, items: g.items.map((s) => ({ value: `<span th:text="\${${s.value}}">${s.value}</span>`, label: s.label })) })),
+)
+
+function setSource(html: string) {
+  lastEmitted = html
+  emit('update:modelValue', html)
+}
 
 function insertVariable() {
   formError.value = null
@@ -221,7 +264,7 @@ const chain = () => editor.value?.chain().focus()
         <option v-for="v in variableSuggestions" :key="v" :value="v" />
       </datalist>
       <datalist id="tpl-lists">
-        <option v-for="l in catalog.lists" :key="l.path" :value="l.path" />
+        <option v-for="l in listPaths" :key="l.path" :value="l.path" :label="l.label" />
       </datalist>
 
       <div class="tpl-editor__inserts">
@@ -229,6 +272,7 @@ const chain = () => editor.value?.chain().focus()
           <legend>{{ t('admin.tplEditor.variable') }}</legend>
           <input v-model="variablePath" list="tpl-variables" placeholder="client.nom" :aria-label="t('admin.tplEditor.variableAria')" data-testid="variable-path" />
           <button type="button" data-testid="insert-variable" @click="insertVariable">{{ t('admin.tplEditor.insert') }}</button>
+          <VariableInsert model-value="" :groups="menu" :target="() => null" exact testid="variable-menu" @update:model-value="insertPath" />
         </fieldset>
         <fieldset>
           <legend>{{ t('admin.tplEditor.conditional') }}</legend>
@@ -251,20 +295,25 @@ const chain = () => editor.value?.chain().focus()
           <button type="button" @click="stopRepeatRow">{{ t('admin.tplEditor.stopRepeatRow') }}</button>
         </fieldset>
       </div>
+      <p v-if="typed.scalars.length || typed.lists.length" class="tpl-editor__hint" data-testid="fields-hint">{{ t('admin.tplEditor.fieldsHint') }}</p>
       <p v-if="formError" class="tpl-editor__error" role="alert" data-testid="editor-error">{{ formError }}</p>
 
       <EditorContent :editor="editor" class="tpl-editor__content" data-testid="editor-content" />
     </template>
 
-    <textarea
-      v-else-if="mode === 'source'"
-      class="tpl-editor__source"
-      rows="14"
-      spellcheck="false"
-      :value="modelValue"
-      data-testid="source-textarea"
-      @input="onSource"
-    />
+    <template v-else-if="mode === 'source'">
+      <VariableInsert :model-value="modelValue" :groups="sourceMenu" :target="() => source" exact testid="source-menu" @update:model-value="setSource" />
+      <p v-if="typed.scalars.length || typed.lists.length" class="tpl-editor__hint">{{ t('admin.tplEditor.fieldsHint') }}</p>
+      <textarea
+        ref="source"
+        class="tpl-editor__source"
+        rows="14"
+        spellcheck="false"
+        :value="modelValue"
+        data-testid="source-textarea"
+        @input="setSource(($event.target as HTMLTextAreaElement).value)"
+      />
+    </template>
   </div>
 </template>
 
@@ -297,6 +346,11 @@ const chain = () => editor.value?.chain().focus()
   background: #fff3bf;
   padding: 0.5rem 0.75rem;
   border-radius: 0.3rem;
+}
+.tpl-editor__hint {
+  margin: 0;
+  color: #555;
+  font-size: 0.85em;
 }
 .tpl-editor__error {
   color: #c92a2a;

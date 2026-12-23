@@ -3,7 +3,8 @@ import { useEffect, useState } from '@bpmn-io/properties-panel/preact/hooks'
 import { useService } from 'bpmn-js-properties-panel'
 import type { Element as BpmnElement } from 'bpmn-js/lib/model/Types'
 import { getBlocks, getOpenProcessKey } from './blockCatalogHolder'
-import { applyInsert, diagramVariables, insertGroups, loadVariableData, type VariableData } from './bpmnVariables'
+import { loadDecisionOutputs } from '@/components/expression/variables'
+import { applyInsert, diagramDecisionKeys, diagramVariables, insertGroups, loadVariableData, type VariableData } from './bpmnVariables'
 import { recognizeBlock } from './recognizeBlock'
 import type { BlockParameter } from './types'
 
@@ -35,13 +36,24 @@ export function insertEntry(props: { element: BpmnElement }, target: InsertTarge
       alive = false
     }
   }, [element.id])
+  const elements = registry.getAll()
+  const [decisions, setDecisions] = useState<Record<string, string[]>>({})
+  const keys = diagramDecisionKeys(elements)
+  useEffect(() => {
+    let alive = true
+    loadDecisionOutputs(keys).then((found) => {
+      if (alive) setDecisions(found)
+    })
+    return () => {
+      alive = false
+    }
+  }, [element.id, keys.join(' ')])
   if (!data) return null
 
-  const elements = registry.getAll()
   const connector = elements.some(
     (e) => e.businessObject && recognizeBlock(e.businessObject as never, getBlocks())?.id === 'call-connector',
   )
-  const groups = insertGroups(target.parameter, data, diagramVariables(elements, getBlocks(), data.schemaFields), connector)
+  const groups = insertGroups(target.parameter, data, diagramVariables(elements, getBlocks(), data.schemaFields, decisions), connector)
   if (!groups.length) return null
   const items = groups.flatMap((g) => g.items)
 

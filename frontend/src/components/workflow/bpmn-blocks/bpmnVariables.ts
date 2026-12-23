@@ -61,11 +61,25 @@ const text = (bo: Bo, name: string) => {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-/** Variables que le diagramme produit : réponses des formulaires et résultats des briques. */
+/** Clés des tables DMN appelées par le diagramme (`<flowable:field name="decisionTableReferenceKey">`). */
+export function diagramDecisionKeys(elements: ElementLike[]): string[] {
+  return elements.flatMap((element) => {
+    const bo = element.businessObject as Bo | undefined
+    if (!bo?.get || bo.$type !== 'bpmn:ServiceTask' || text(bo, 'type') !== 'dmn') return []
+    const values = (bo.get('extensionElements') as { values?: Array<Record<string, unknown>> } | undefined)?.values ?? []
+    const field = values.find((v) => v.name === 'decisionTableReferenceKey')
+    const child = (field?.$children as Array<{ $type: string; $body?: string }> | undefined)?.find((c) => c.$type === 'flowable:string')
+    const key = child?.$body ?? field?.stringValue
+    return typeof key === 'string' && key.trim() ? [key.trim()] : []
+  })
+}
+
+/** Variables que le diagramme produit : réponses des formulaires, résultats des briques et sorties des tables DMN. */
 export function diagramVariables(
   elements: ElementLike[],
   blocks: BuildingBlock[],
   schemaFields: VariableData['schemaFields'],
+  decisions: Record<string, string[]> = {},
 ): string[] {
   const names = new Set<string>()
   for (const element of elements) {
@@ -88,6 +102,7 @@ export function diagramVariables(
       if (block.id === 'call-overlay') names.add(`${name}Ok`)
     }
   }
+  for (const key of diagramDecisionKeys(elements)) for (const name of decisions[key] ?? []) names.add(name)
   return [...names].filter((name) => VARIABLE_NAME.test(name)).sort()
 }
 

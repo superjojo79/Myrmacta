@@ -9,6 +9,9 @@ import DmnEditorCanvas from '@/components/workflow/DmnEditorCanvas.vue'
 import { useDmnDraft } from '@/composables/useDmnDraft'
 import { useDmnDeployment } from '@/composables/useDmnDeployment'
 import { useDmnEvaluation } from '@/composables/useDmnEvaluation'
+import VariableInsert from '@/components/expression/VariableInsert.vue'
+import { formGroups, loadFormSchemas } from '@/components/expression/variables'
+import type { TaskQuestionSchema } from '@/api/types'
 
 const route = useRoute()
 const draft = useDmnDraft()
@@ -39,8 +42,27 @@ const canvasXml = computed(() => importedXml.value ?? draft.xml.value ?? '')
 
 const tableOptions = ref<ValueOption[] | null>(null)
 
+// Une entrée de table est le nom nu d'une variable du process : on propose les réponses des formulaires.
+const schemas = ref<TaskQuestionSchema[]>([])
+const inputGroups = computed(() => formGroups(schemas.value))
+
+async function addInputFor(choice: string) {
+  const [schemaKey, name] = choice.split('\n')
+  const field = schemas.value.find((s) => s.schemaKey === schemaKey)?.fieldDefinitions.find((f) => f.name === name)
+  if (!field || !canvasRef.value) return
+  const typeRef = field.type === 'NUMBER' ? 'double' : field.type === 'BOOLEAN' ? 'boolean' : 'string'
+  saveError.value = null
+  if (await canvasRef.value.addInput(field.name, field.label || field.name, typeRef)) draft.markDirty()
+  else saveError.value = t('admin.dmnEditor.errors.notDmn')
+}
+
 onMounted(async () => {
   void resolveValueSource('dmnTables').then((found) => (tableOptions.value = found))
+  // Aide à la saisie : l'éditeur reste utilisable si les formulaires ne se chargent pas.
+  void loadFormSchemas().then(
+    (found) => (schemas.value = found),
+    () => (schemas.value = []),
+  )
   if (decisionKey.value) {
     await draft.load(decisionKey.value)
   }
@@ -219,6 +241,12 @@ const { t } = useI18n()
     <p v-if="saveError" class="dmn-editor__error">{{ saveError }}</p>
     <p v-if="draft.hasUnsavedChanges.value" class="dmn-editor__unsaved">{{ t('admin.dmnEditor.unsaved') }}</p>
 
+    <div v-if="inputGroups.length" class="dmn-editor__variables">
+      <VariableInsert model-value="" :groups="inputGroups" :target="() => null" :label="t('admin.dmnEditor.addInput')" exact
+        testid="dmn-add-input" @update:model-value="addInputFor" />
+      <small>{{ t('admin.dmnEditor.inputHint') }}</small>
+    </div>
+
     <DmnEditorCanvas v-if="ready" ref="canvasRef" :dmn-xml="canvasXml" @dirty="onCanvasDirty" />
 
     <section v-if="deployPending" class="dmn-editor__deploy-panel">
@@ -317,6 +345,13 @@ const { t } = useI18n()
   gap: 1rem;
   align-items: center;
   margin-bottom: 1rem;
+}
+.dmn-editor__variables {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
 }
 .dmn-editor__error {
   color: #c92a2a;

@@ -2,9 +2,13 @@
 import { useI18n } from 'vue-i18n'
 import { shallowRef, watch } from 'vue'
 import { useTemplatePreview } from '@/composables/useTemplatePreview'
+import { withSampleFields } from '@/components/expression/variables'
+import type { FieldDefinition } from '@/api/types'
 
 const props = defineProps<{
   htmlContent: string
+  /** Champs du type de dossier choisi, à ajouter à l'exemple (`dossierFields`). */
+  fields?: FieldDefinition[]
 }>()
 const { t } = useI18n()
 const emit = defineEmits<{ 'update:variables': [variables: Record<string, unknown>] }>()
@@ -33,6 +37,10 @@ watch(
   { immediate: true },
 )
 
+function addFields() {
+  variablesText.value = JSON.stringify(withSampleFields(variables.value, props.fields ?? []), null, 2)
+}
+
 const { html, pdfUrl, loading, error, previewPdf } = useTemplatePreview({
   htmlContent: () => props.htmlContent,
   variables: () => variables.value,
@@ -47,6 +55,7 @@ const { html, pdfUrl, loading, error, previewPdf } = useTemplatePreview({
       {{ t('admin.preview.variables') }}
       <textarea v-model="variablesText" rows="4" />
     </label>
+    <button v-if="fields?.length" type="button" data-testid="preview-add-fields" :disabled="parseError !== null" @click="addFields">{{ t('admin.preview.addFields') }}</button>
     <p v-if="parseError" class="preview-panel__error">{{ parseError }}</p>
     <p v-else-if="error" class="preview-panel__error">{{ error }}</p>
     <p v-if="loading" class="preview-panel__status">{{ t('common.loading') }}</p>

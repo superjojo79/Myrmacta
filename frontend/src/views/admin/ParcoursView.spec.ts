@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ParcoursView from './ParcoursView.vue'
 import * as api from '@/api/parcours'
+import * as workflows from '@/api/workflows'
 import * as resolver from '@/components/workflow/bpmn-blocks/valueSourceResolver'
 import * as dossierTypes from '@/api/dossierTypes'
 import * as schemas from '@/api/taskQuestionSchemas'
@@ -11,6 +12,7 @@ import type { DossierType } from '@/api/types'
 import * as admin from '@/api/admin'
 
 vi.mock('@/api/parcours')
+vi.mock('@/api/workflows')
 vi.mock('@/components/workflow/bpmn-blocks/valueSourceResolver')
 vi.mock('@/api/dossierTypes')
 vi.mock('@/api/taskQuestionSchemas')
@@ -86,6 +88,24 @@ describe('ParcoursView (LC5)', () => {
     expect(values('param-portalRecipient')).toContain('dossierField:adresse')
     expect(values('param-portalRecipient')).toContain('variable:decision')
     expect(values('param-portalRecipient')).not.toContain('dossierField:lignes')
+  })
+
+  it('offers the outputs of the chosen decision table to the branches', async () => {
+    vi.mocked(workflows.getDeployedDmnXml).mockResolvedValue(
+      '<definitions><decision><decisionTable hitPolicy="FIRST"><output name="serviceCible"/></decisionTable></decision></definitions>',
+    )
+    vi.mocked(api.listParcours).mockResolvedValue([{ key: 'p', label: 'P', version: 1, steps: 1, updatedAt: 't', updatedBy: 'u' }])
+    vi.mocked(api.getParcours).mockResolvedValue({
+      key: 'p', label: 'P', version: 1, updatedAt: 't', updatedBy: 'u',
+      definition: { ...definition, steps: [{ id: 'tri', kind: 'DMN', params: { decisionTableReferenceKey: 'routage' }, next: null, branches: [], defaultNext: null }] },
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="parcours-open-p"]').trigger('click')
+    await flushPromises()
+
+    expect(workflows.getDeployedDmnXml).toHaveBeenCalledWith('routage')
+    expect(wrapper.findAll('#parcours-variables option').map((o) => o.attributes('value'))).toContain('serviceCible')
   })
 
   it('lists the parcours and opens one for editing', async () => {

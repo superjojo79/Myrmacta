@@ -170,6 +170,8 @@ const admin: typeof fr = {
     errors: { load: 'Unable to load the drafts', publish: 'Unable to publish', discard: 'Unable to discard the draft' },
   },
   templates: {
+    dossierType: 'Dossier type (to suggest its fields)',
+    noDossierType: '— none —',
     title: 'Document templates',
     keyPlaceholder: 'templateKey',
     labelPlaceholder: 'label',
@@ -241,6 +243,7 @@ const admin: typeof fr = {
     },
   },
   preview: {
+    addFields: 'Add the type’s fields to the sample',
     aria: 'Template preview',
     title: 'Preview',
     variables: 'JSON variables',
@@ -496,6 +499,8 @@ const admin: typeof fr = {
     errors: { export: 'Unable to export', plan: 'Unable to plan', apply: 'Unable to apply' },
   },
   dmnEditor: {
+    addInput: 'Add an input for a variable…',
+    inputHint: 'Inputs are form answers. A table cannot read a dossier field: copy it into a variable first (“Evaluate an expression” block).',
     title: 'DMN decision table editor',
     importFile: 'Import a local file',
     loadExisting: 'Load an existing table',
@@ -720,6 +725,9 @@ const admin: typeof fr = {
     },
   },
   tplEditor: {
+    optional: 'optional',
+    fieldsHint: 'Dossier fields are read with their value at process start. A missing value makes the PDF fail: for an “optional” field, compute a default value first (“Evaluate an expression” block).',
+    groups: { repeat: 'Repeated item', fields: 'Dossier fields', sample: 'Sample variables' },
     visual: 'Visual editor',
     source: 'HTML source',
     sourceOnly: 'This template uses elements the visual editor cannot write without altering them: it stays in source mode.',

@@ -130,11 +130,17 @@ class ParcoursApiTest {
                         .content("{\"dryRun\":true}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.draftWritten").value(false))
                 .andExpect(jsonPath("$.xml", containsString("<startEvent")));
-        mockMvc.perform(post("/api/parcours/{key}/compile", key).with(admin()).with(csrf()))
+        String compiled = mockMvc.perform(post("/api/parcours/{key}/compile", key).with(admin()).with(csrf()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.draftWritten").value(true))
-                .andExpect(jsonPath("$.sha256").isString());
+                .andExpect(jsonPath("$.sha256").isString())
+                .andReturn().getResponse().getContentAsString();
         mockMvc.perform(get("/api/parcours/{key}", key).with(admin()))
                 .andExpect(jsonPath("$.lastCompiledSha256").isString());
+        // §186 : l'assistant publie exactement le brouillon qu'il vient d'écrire.
+        String updatedAt = com.jayway.jsonpath.JsonPath.read(compiled, "$.draftUpdatedAt");
+        mockMvc.perform(post("/api/admin/drafts/BPMN/{key}/publish", key).with(admin()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"expectedUpdatedAt\":\"" + updatedAt + "\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.artifactKey").value(key));
     }
 
     @Test

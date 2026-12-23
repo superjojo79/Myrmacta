@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { listAllDossierTypes } from '@/api/dossierTypes'
 import { useDossierStore } from '@/stores/dossier'
 import { fieldErrorsOf, toProblemDetail } from '@/api/http'
@@ -13,6 +13,7 @@ import { describeDetachedFieldError } from '@/dossier/fieldErrors'
 
 const { t } = useI18n()
 const router = useRouter()
+const route = useRoute()
 const store = useDossierStore()
 const types = ref<DossierType[]>([])
 const dossierTypeCode = ref('')
@@ -46,7 +47,9 @@ watch(dossierTypeCode, () => {
 
 onMounted(async () => {
   types.value = (await listAllDossierTypes()).filter((t) => t.active)
-  if (types.value[0]) dossierTypeCode.value = types.value[0].code
+  // §186 : l'assistant mène ici avec le type qu'il vient de mettre en service.
+  const wanted = types.value.find((type) => type.code === route?.query.type) ?? types.value[0]
+  if (wanted) dossierTypeCode.value = wanted.code
 })
 
 async function submit() {

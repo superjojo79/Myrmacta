@@ -72,7 +72,8 @@ class ParcoursController {
         boolean replace = request != null && Boolean.TRUE.equals(request.replaceDraft());
         var result = compile.compile(accessContextFactory.user(authentication), Provenance.PARCOURS, key, dryRun, replace);
         return new CompileResponse(result.compiled().xml(), result.compiled().sha256(), result.compiled().warnings(),
-                result.proposal() != null, result.proposal() != null && result.proposal().replacedExistingDraft(), null);
+                result.proposal() != null, result.proposal() != null && result.proposal().replacedExistingDraft(), null,
+                result.proposal() == null ? null : result.proposal().updatedAt());
     }
 
     /** Aperçu d'une définition non enregistrée : le BPMN et les avertissements, aucune écriture. */
@@ -80,7 +81,7 @@ class ParcoursController {
     CompileResponse preview(@RequestBody PreviewRequest request, Authentication authentication) {
         var preview = compile.preview(accessContextFactory.user(authentication), request.key(), request.label(), request.definition());
         CompiledParcours compiled = preview.compiled();
-        return new CompileResponse(compiled.xml(), compiled.sha256(), compiled.warnings(), false, false, preview.problem());
+        return new CompileResponse(compiled.xml(), compiled.sha256(), compiled.warnings(), false, false, preview.problem(), null);
     }
 
     record SaveRequest(String label, ParcoursDefinition definition, Integer expectedVersion) {}
@@ -89,9 +90,12 @@ class ParcoursController {
 
     record PreviewRequest(String key, String label, ParcoursDefinition definition) {}
 
-    /** {@code problem} : pour un aperçu, pourquoi le déploiement refuserait ce BPMN ({@code null} s'il l'accepterait). */
+    /**
+     * {@code problem} : pour un aperçu, pourquoi le déploiement refuserait ce BPMN ({@code null} s'il l'accepterait).
+     * {@code draftUpdatedAt} : horodatage du brouillon écrit, pour publier exactement celui-là.
+     */
     record CompileResponse(String xml, String sha256, List<String> warnings, boolean draftWritten, boolean replacedExistingDraft,
-            String problem) {}
+            String problem, Instant draftUpdatedAt) {}
 
     record ParcoursSummary(String key, String label, int version, int steps, Instant updatedAt, String updatedBy, Instant lastCompiledAt) {
         static ParcoursSummary from(Parcours p) {

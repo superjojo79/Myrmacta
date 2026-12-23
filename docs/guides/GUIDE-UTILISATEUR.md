@@ -27,6 +27,7 @@ le permet — l'affichage du menu est indicatif, le contrôle réel se fait côt
 | Pilotage | Tâches (mes tâches) | `/tasks` | tout utilisateur authentifié |
 | Pilotage | Rapports & SLA | `/rapports` | `TENANT_ADMIN`, `WORKFLOW_ADMIN`, `DOSSIER_MANAGER` |
 | Pilotage | Nouveau dossier | `/dossiers/new` | tout utilisateur authentifié |
+| Admin | Mise en service (assistant) | `/admin/setup` | `TENANT_ADMIN` |
 | Admin | Types (de dossier) | `/admin/dossier-types` | `TENANT_ADMIN` |
 | Admin | Templates | `/admin/templates` | `TENANT_ADMIN` |
 | Admin | Gabarits de notification | `/admin/notification-templates` | `TENANT_ADMIN` |
@@ -64,6 +65,28 @@ moyen :
 **Un dossier ne peut être créé que si un type de dossier actif existe déjà.** C'est la première
 chose à faire sur une instance neuve, depuis **Admin → Types** (`/admin/dossier-types`,
 `TENANT_ADMIN`).
+
+### Assistant de mise en service (Admin → Mise en service)
+
+Pour un type simple, l'assistant évite de passer par six écrans. Quatre étapes :
+
+1. **Le dossier** : libellé, champs, pièces attendues. Le code et la clé du processus sont proposés ; le type est créé
+   **inactif**.
+2. **Les acteurs** : les groupes qui traitent et ceux qui consultent, créés et peuplés sur place. Au moins un groupe doit
+   pouvoir traiter. Un groupe sert à tous les types qui lui sont ouverts : ses membres valent partout.
+3. **Les étapes** : le même éditeur que le concepteur de parcours (§14), avec la création d'un formulaire de tâche sur
+   place. Une tâche confiée à personne est signalée.
+4. **La mise en service** : relecture du diagramme, publication du processus, puis activation du type **seulement si le
+   bilan ne signale aucun autre blocage**. Une confirmation est demandée avant de remplacer un processus publié
+   différent ou un brouillon en attente. Vient ensuite « Ouvrir un dossier d'essai » : le dossier créé se passe au
+   statut `OUVERT`, puis on démarre son workflow (§3).
+
+L'assistant n'enregistre rien de propre : on le reprend à tout moment en choisissant le type dans la liste. Il ne modifie
+pas un processus qui ne vient pas d'un parcours (éditeur BPMN) ; il contrôle et active alors seulement le type. Les
+modèles de documents, gabarits de notification, connecteurs, tables de décision et réglages de suivi se créent encore
+dans leurs écrans.
+
+### Création manuelle
 
 Formulaire de création :
 

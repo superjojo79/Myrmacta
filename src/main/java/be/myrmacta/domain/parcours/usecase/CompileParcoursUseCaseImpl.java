@@ -13,10 +13,12 @@ import be.myrmacta.domain.parcours.port.out.ParcoursRepository;
 import be.myrmacta.domain.workflow.model.InvalidBpmnException;
 import be.myrmacta.domain.workflow.model.ProposedWorkflowConfig;
 import be.myrmacta.domain.workflow.model.UnknownBlockReferenceException;
+import be.myrmacta.domain.workflow.model.WorkflowTypeConfig;
 import be.myrmacta.domain.workflow.model.Provenance;
 import be.myrmacta.domain.workflow.palette.InactiveBlockReference;
 import be.myrmacta.domain.workflow.port.in.ProposeDraftUseCase;
 import be.myrmacta.domain.workflow.port.out.TaskQuestionSchemaRepository;
+import be.myrmacta.domain.workflow.port.out.WorkflowTypeConfigRepository;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,6 +39,7 @@ public final class CompileParcoursUseCaseImpl implements CompileParcoursUseCase 
     private final ParcoursRepository repository;
     private final ProposeDraftUseCase propose;
     private final TaskQuestionSchemaRepository schemas;
+    private final WorkflowTypeConfigRepository workflowConfigs;
 
     public CompileParcoursUseCaseImpl(
             String tenantId,
@@ -44,13 +47,15 @@ public final class CompileParcoursUseCaseImpl implements CompileParcoursUseCase 
             TenantAdminGuard guard,
             ParcoursRepository repository,
             ProposeDraftUseCase propose,
-            TaskQuestionSchemaRepository schemas) {
+            TaskQuestionSchemaRepository schemas,
+            WorkflowTypeConfigRepository workflowConfigs) {
         this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.guard = Objects.requireNonNull(guard, "guard");
         this.repository = Objects.requireNonNull(repository, "repository");
         this.propose = Objects.requireNonNull(propose, "propose");
         this.schemas = Objects.requireNonNull(schemas, "schemas");
+        this.workflowConfigs = Objects.requireNonNull(workflowConfigs, "workflowConfigs");
     }
 
     @Override
@@ -58,7 +63,9 @@ public final class CompileParcoursUseCaseImpl implements CompileParcoursUseCase 
         guard.requireTenantOrWorkflowAdminOrApiService(actor);
         Parcours parcours = repository.findByKey(tenantId, key).orElseThrow(() -> new ParcoursNotFoundException(key));
         CompiledParcours compiled = ParcoursCompiler.compile(parcours.key(), parcours.label(), parcours.definition(), this::fieldsOf, this::typesOf);
-        ProposedWorkflowConfig config = config(parcours.label(), parcours.definition());
+        // Le parcours ne décrit pas les observateurs : ceux réglés sur le workflow sont gardés à la publication.
+        ProposedWorkflowConfig config = config(parcours.label(), parcours.definition(), workflowConfigs
+                .findByWorkflowKey(tenantId, key).map(WorkflowTypeConfig::observerUserIds).orElse(List.of()));
         if (dryRun) {
             return new Result(withInactive(compiled, propose.validateBpmn(actor, parcours.key(), compiled.xml(), config)), null);
         }
@@ -72,7 +79,7 @@ public final class CompileParcoursUseCaseImpl implements CompileParcoursUseCase 
         guard.requireTenantOrWorkflowAdminOrApiService(actor);
         CompiledParcours compiled = ParcoursCompiler.compile(key, label, definition, this::fieldsOf, this::typesOf);
         try {
-            return new Preview(withInactive(compiled, propose.validateBpmn(actor, key, compiled.xml(), config(label, definition))), null);
+            return new Preview(withInactive(compiled, propose.validateBpmn(actor, key, compiled.xml(), config(label, definition, List.of()))), null);
         } catch (InvalidBpmnException | UnknownBlockReferenceException ex) {
             return new Preview(compiled, ex.getMessage());
         }
@@ -94,9 +101,9 @@ public final class CompileParcoursUseCaseImpl implements CompileParcoursUseCase 
         return new CompiledParcours(compiled.xml(), compiled.sha256(), warnings, compiled.elements());
     }
 
-    private static ProposedWorkflowConfig config(String label, ParcoursDefinition definition) {
+    private static ProposedWorkflowConfig config(String label, ParcoursDefinition definition, List<String> observerUserIds) {
         return new ProposedWorkflowConfig(label, definition.statuses(), definition.allowedDossierStatuses(),
-                definition.onStartDossierStatus(), java.util.List.of());
+                definition.onStartDossierStatus(), observerUserIds);
     }
 
     private java.util.Map<String, be.myrmacta.domain.dossier.model.FieldType> typesOf(String schemaKey) {

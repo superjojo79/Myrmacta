@@ -1,0 +1,138 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
+import { listDossierTypeGroupAccess } from '@/api/dossierTypes'
+import { saveParcours, type ParcoursDefinition } from '@/api/parcours'
+import { toProblemDetail } from '@/api/http'
+import { createTaskQuestionSchema, listTaskQuestionSchemas } from '@/api/taskQuestionSchemas'
+import { listAllPages } from '@/api/page'
+import type { DossierType, FieldDefinition } from '@/api/types'
+import FormDesigner from '@/components/dossier/FormDesigner.vue'
+import { blankDefinition, cleanedDefinition } from '@/components/parcours/definition'
+import ParcoursStepsEditor from '@/components/parcours/ParcoursStepsEditor.vue'
+import { validateFieldDefinitions } from '@/dossier/validateFieldDefinitions'
+import { camelFrom, firstFree } from './keys'
+import { readProcess } from './useProcess'
+
+/** §186 — étape 3 : les étapes, avec l'éditeur du concepteur de parcours et la création de formulaire sur place. */
+const props = defineProps<{ type: DossierType }>()
+const emit = defineEmits<{ next: [] }>()
+const { t } = useI18n()
+
+const definition = ref<ParcoursDefinition | null>(null)
+const version = ref<number | null>(null)
+/** Un parcours existant garde son libellé, réglé dans le concepteur. */
+const parcoursLabel = ref(props.type.label)
+const external = ref(false)
+const editors = ref<string[]>([])
+const formLabel = ref('')
+const formFields = ref<FieldDefinition[]>([])
+const editor = ref<InstanceType<typeof ParcoursStepsEditor> | null>(null)
+const error = ref<string | null>(null)
+const notice = ref<string | null>(null)
+const busy = ref(false)
+
+/** Une tâche confiée à personne, ou à un groupe sans droit de modification, ne pourra pas être traitée par lui. */
+const unassigned = computed(() =>
+  (definition.value?.steps ?? []).filter((s) => s.kind === 'QUESTION' && !editors.value.includes(s.params.candidateGroups ?? '')),
+)
+
+async function run(operation: () => Promise<void>, fallback: string) {
+  error.value = null
+  notice.value = null
+  busy.value = true
+  try {
+    await operation()
+  } catch (err) {
+    error.value = toProblemDetail(err).detail ?? t(fallback)
+  } finally {
+    busy.value = false
+  }
+}
+
+onMounted(() =>
+  run(async () => {
+    const access = await listDossierTypeGroupAccess(props.type.code)
+    editors.value = access.filter((a) => a.permission === 'EDIT').map((a) => a.groupCode)
+    const process = await readProcess(props.type.workflowKey)
+    external.value = process.external
+    if (process.external) return
+    version.value = process.parcours?.version ?? null
+    parcoursLabel.value = process.parcours?.label ?? props.type.label
+    definition.value = process.parcours?.definition ?? { ...blankDefinition(), dossierTypeCode: props.type.code }
+  }, 'admin.setup.steps.loadError'),
+)
+
+function createForm() {
+  const problems = validateFieldDefinitions(formFields.value)
+  if (problems.length) {
+    error.value = problems.join(' ')
+    return
+  }
+  return run(async () => {
+    const schemas = await listAllPages((page, size) => listTaskQuestionSchemas({ page, size }))
+    const schemaKey = firstFree(camelFrom(formLabel.value) || 'formulaire', schemas.map((s) => s.schemaKey))
+    await createTaskQuestionSchema({ schemaKey, label: formLabel.value.trim(), fieldDefinitions: formFields.value })
+    const waiting = definition.value?.steps.find((s) => (s.kind === 'QUESTION' || s.kind === 'EXTERNAL') && !s.params.schemaKey)
+    editor.value?.reload()
+    if (waiting) waiting.params.schemaKey = schemaKey
+    notice.value = t('admin.setup.steps.formCreated', { label: formLabel.value.trim() })
+    formLabel.value = ''
+    formFields.value = []
+  }, 'admin.setup.steps.formError')
+}
+
+function save() {
+  const current = definition.value
+  if (!current) return
+  return run(async () => {
+    const saved = await saveParcours(props.type.workflowKey, parcoursLabel.value, cleanedDefinition(current), version.value)
+    version.value = saved.version
+    emit('next')
+  }, 'admin.setup.steps.saveError')
+}
+</script>
+
+<template>
+  <div data-testid="setup-steps">
+    <p v-if="error" class="error" role="alert" data-testid="setup-error">{{ error }}</p>
+    <p v-if="notice" role="status">{{ notice }}</p>
+
+    <template v-if="external">
+      <p data-testid="setup-external">
+        {{ t('admin.setup.steps.external') }}
+        <RouterLink :to="{ path: '/admin/bpmn-editor', query: { processDefinitionKey: type.workflowKey } }">
+          {{ t('admin.setup.steps.openEditor') }}
+        </RouterLink>
+      </p>
+      <button type="button" data-testid="setup-next" @click="emit('next')">{{ t('admin.setup.continue') }}</button>
+    </template>
+
+    <template v-else-if="definition">
+      <p>{{ t('admin.setup.steps.help') }}</p>
+      <form @submit.prevent="save">
+        <ParcoursStepsEditor ref="editor" v-model:definition="definition" :selected-type="type" :default-group="editors[0]" />
+        <ul v-if="unassigned.length" class="warn" data-testid="setup-unassigned">
+          <li v-for="step in unassigned" :key="step.id">{{ t('admin.setup.steps.unassigned', { step: step.label || step.id }) }}</li>
+        </ul>
+        <button type="submit" :disabled="busy || !definition.steps.length" data-testid="setup-next">
+          {{ t('admin.setup.saveAndContinue') }}
+        </button>
+      </form>
+
+      <details data-testid="setup-new-form">
+        <summary>{{ t('admin.setup.steps.newForm') }}</summary>
+        <form @submit.prevent="createForm">
+          <label>{{ t('admin.setup.steps.formLabel') }} <input v-model="formLabel" required data-testid="setup-form-label" /></label>
+          <FormDesigner v-model="formFields" mode="task" />
+          <button type="submit" :disabled="busy" data-testid="setup-form-create">{{ t('admin.setup.steps.formCreate') }}</button>
+        </form>
+      </details>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.warn { color: #8a4b08; }
+</style>

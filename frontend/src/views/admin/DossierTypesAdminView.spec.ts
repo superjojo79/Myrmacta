@@ -3,6 +3,8 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import DossierTypesAdminView from './DossierTypesAdminView.vue'
 import * as api from '@/api/dossierTypes'
+import * as workflowApi from '@/api/workflows'
+import * as groupApi from '@/api/userGroups'
 import * as retentionApi from '@/api/retentionSettings'
 import * as slaApi from '@/api/slaSettings'
 import * as webhookApi from '@/api/notificationWebhooks'
@@ -16,6 +18,12 @@ vi.mock('@/api/retentionSettings')
 vi.mock('@/api/slaSettings')
 vi.mock('@/api/notificationWebhooks')
 vi.mock('@/api/admin')
+vi.mock('@/api/workflows', () => ({
+  listAllWorkflowTypeConfigs: vi.fn(),
+}))
+vi.mock('@/api/userGroups', () => ({
+  listUserDirectory: vi.fn(),
+}))
 
 const sampleType = {
   id: '1',
@@ -67,6 +75,25 @@ describe('DossierTypesAdminView', () => {
     vi.mocked(adminApi.listDocumentTemplates).mockResolvedValue(
       asPage([{ templateKey: 'invoice', status: 'ACTIVE' } as never]),
     )
+  })
+
+  it('§181 : propose les workflows, les types et les utilisateurs à la place des identifiants à saisir', async () => {
+    vi.mocked(workflowApi.listAllWorkflowTypeConfigs).mockResolvedValue([{ workflowKey: 'wf', label: 'Validation' } as never])
+    vi.mocked(api.listAllDossierTypes).mockResolvedValue([sampleType as never])
+    vi.mocked(groupApi.listUserDirectory).mockResolvedValue([{ userId: 'u-1', displayName: 'Alice', email: null }])
+    const { wrapper } = await mountView(DossierTypesAdminView)
+    await flushPromises()
+
+    const labels = (testid: string) => wrapper.get(`select[data-testid="${testid}"]`).findAll('option').map((o) => o.text())
+    expect(labels('type-workflow-key')).toContain('Validation (wf)')
+    expect(labels('acl-code')).toContain('Sinistre (CLAIM)')
+    expect(labels('acl-user')).toContain('Alice (u-1)')
+
+    await wrapper.get('[data-testid="acl-code"]').setValue('CLAIM')
+    await wrapper.get('[data-testid="acl-user"]').setValue('u-1')
+    await wrapper.get('[data-testid="acl-form"]').trigger('submit.prevent')
+    await flushPromises()
+    expect(api.grantDossierTypeAcl).toHaveBeenCalledWith('CLAIM', 'u-1', 'VIEW')
   })
 
   it('lists types and can create with retention inherit', async () => {

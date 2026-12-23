@@ -91,6 +91,37 @@ class ParcoursToolsTest {
         assertThat(command.getValue().definition().dossierTypeCode()).isEqualTo("PERMIS");
     }
 
+    private static Parcours stored() {
+        return new Parcours(java.util.UUID.randomUUID(), "tenant_dev", "p", "Parcours P",
+                new ParcoursDefinition(List.of(), List.of(DossierStatus.OUVERT), null, List.of()), 3, "agent-1", "agent-1",
+                Instant.EPOCH, Instant.EPOCH.plusSeconds(1), null, null);
+    }
+
+    @Test
+    void listAndGetExposeTheVersionNeededToUpdate() {
+        when(manage.list(any())).thenReturn(List.of(stored()));
+        when(manage.get(any(), eq("p"))).thenReturn(stored());
+
+        assertThat(tools.listParcours()).singleElement().satisfies(entry -> assertThat(entry)
+                .containsEntry("key", "p").containsEntry("label", "Parcours P").containsEntry("version", 3)
+                .containsEntry("steps", 0).containsEntry("updatedAt", Instant.EPOCH.plusSeconds(1)).containsKey("lastCompiledAt"));
+        assertThat(tools.getParcours("p")).containsEntry("key", "p").containsEntry("version", 3).containsKeys("definition", "label", "updatedAt");
+    }
+
+    @Test
+    void savingReturnsTheStoredParcoursAndMissingListsAreEmptyOnes() {
+        when(manage.save(any(), any())).thenReturn(stored());
+
+        assertThat(tools.defineParcours("p", "P", null, null, " OUVERT ", null, null, null, false))
+                .containsEntry("dryRun", false).containsEntry("key", "p").containsEntry("version", 3);
+        ArgumentCaptor<ManageParcoursUseCase.SaveCommand> command = ArgumentCaptor.forClass(ManageParcoursUseCase.SaveCommand.class);
+        verify(manage).save(any(), command.capture());
+        assertThat(command.getValue().definition().statuses()).isEmpty();
+        assertThat(command.getValue().definition().allowedDossierStatuses()).isEmpty();
+        assertThat(command.getValue().definition().steps()).isEmpty();
+        assertThat(command.getValue().definition().onStartDossierStatus()).isEqualTo(DossierStatus.OUVERT);
+    }
+
     @Test
     void aHostileStepArgumentIsRefusedBeforeAnythingIsSaved() {
         List<Map<String, Object>> hostile = List.of(Map.of("id", "a", "kind", "DECISION", "params", Map.of(), "defaultNext", "a",

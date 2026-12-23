@@ -412,9 +412,9 @@ test('E2E-FORM-4 BPMN editor sets flowable:formKey on a userTask, round-trips on
   await openBpmnEditor(page)
 
   await page.locator('[data-element-id="wait"]').click()
-  const formKeyInput = page.getByLabel('Form key')
+  const formKeyInput = page.getByLabel('Formulaire de la tâche')
   await expect(formKeyInput).toBeVisible()
-  await formKeyInput.fill('document-generation')
+  await formKeyInput.selectOption('document-generation')
   // The properties panel text entry debounces its commit to the moddle model
   // (useService('debounceInput'), DEFAULT_DEBOUNCE_TIME = 600ms, same wiring as
   // delegateExpression/expression/scope) -- give it time to flush before saveXML().

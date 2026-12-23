@@ -91,15 +91,15 @@ restreint** (`flowablePropertiesProvider.ts`) — décision **D-EDIT-SCOPE**. Se
 |---|---|
 | `serviceTask` | `flowable:async` (case à cocher), `flowable:delegateExpression`, `flowable:expression` |
 | `signal` | `flowable:scope` |
-| `userTask` | `flowable:formKey` — voir §3bis (TODO §52) |
+| `userTask` | `flowable:formKey` (§3bis, TODO §52) et `flowable:candidateGroups` (§6a, TODO §181), choisis dans des listes |
 
 > **Briques métier (TODO §73).** Pour les onze cas d'usage courants, la palette de l'éditeur propose
 > un groupe **« Briques métier »** et le panneau affiche des champs typés (listes alimentées par
 > l'API) à la place des attributs bruts — voir §3quinquies. Le tableau ci-dessus décrit la section
 > **« Avancé »**, désormais repliée pour une brique reconnue.
 
-**Explicitement absents de l'UI** : `assignee`, `candidateGroups`. L'assignation d'une tâche
-humaine (`userTask`) n'est **pas déclarée dans le BPMN** — voir §6. Un diagramme importé depuis un
+**Explicitement absent de l'UI** : `assignee`. L'assignation d'une tâche à une personne
+n'est **pas déclarée dans le BPMN** — voir §6. Un diagramme importé depuis un
 outil externe qui porte d'autres attributs `flowable:*` (ex. `assignee` posé dans Camunda Modeler)
 les conserve tels quels au ré-export (`bpmn-moddle` préserve les attributs d'espace de noms
 inconnus), mais l'éditeur Myrmacta ne permet ni de les visualiser ni de les modifier — à
@@ -1163,9 +1163,8 @@ tâche précédente) — échoue si le document référencé n'existe plus dans 
 
 ## 6. Référencer les intervenants sur un dossier
 
-Myrmacta ne déclare **aucun intervenant dans le BPMN lui-même** — ni `assignee`, ni
-`candidateGroups` (retiré explicitement du scope de l'éditeur, décision **D-EDIT-SCOPE**, voir
-§1). Trois mécanismes distincts couvrent le besoin :
+Myrmacta ne désigne **aucune personne dans le BPMN lui-même** (pas d'`assignee`, décision
+**D-EDIT-SCOPE**, voir §1) ; une tâche humaine peut seulement nommer un groupe. Trois mécanismes distincts couvrent le besoin :
 
 ### a) Assignation d'une tâche humaine (`userTask`) — à l'exécution, pas dans le diagramme
 
@@ -1176,7 +1175,8 @@ dans le diagramme pour ce mécanisme.
 **Groupes (TODO §114).**
 
 - **Groupe candidat littéral.** Un `userTask` peut nommer un groupe candidat littéral, `flowable:candidateGroups="COMPTABILITE"`
-  (code d'un groupe d'**Admin → Groupes**). Une expression y est refusée.
+  (code d'un groupe d'**Admin → Groupes**), choisi dans le panneau (« Qui traite ») ou dans le concepteur de parcours. Une
+  expression y est refusée.
 - **Groupe du lien de workflow (D-GROUP-LINK).** Une tâche sans assigné ni candidat reçoit le **groupe destinataire du
   lien de workflow**, s'il en a un. C'est la brique « Router le courrier » (§3decies) qui le pose, sur le process qu'elle
   démarre. Un process démarré par le routage n'a donc rien à déclarer pour que ses tâches aillent au bon service.
@@ -1488,8 +1488,8 @@ chercher à le contourner, la même classe de vulnérabilité que H1-bis (BPMN) 
    `DossierStatus` / dans les `statusDefinitions` de la `WorkflowTypeConfig` du processus.
 5. Toute génération de document est suivie d'un rattachement (`attachGeneratedDocumentTask`),
    sauf besoin explicite de PDF non rattaché.
-6. Aucun `assignee`/`candidateGroups` attendu du diagramme pour l'assignation des `userTask` —
-   c'est un geste opérationnel post-démarrage (§6a).
+6. Aucun `assignee` attendu du diagramme ; un groupe (`candidateGroups`) est facultatif, le choix d'une
+   personne est un geste opérationnel post-démarrage (§6a).
 7. `./mvnw verify` (ArchUnit compris) si un nouveau delegate Java a été ajouté pour ce processus.
 8. Un bloc de signature (§3quater) est suivi d'un `intermediateCatchEvent` `signatureCompleted` et d'un
    routage sur `signatureOutcome` ; document et signataires pointent des champs / variables existants.

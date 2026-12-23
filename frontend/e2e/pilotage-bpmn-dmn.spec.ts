@@ -626,7 +626,7 @@ test('E2E-PALETTE-4 section Avancé : une valeur brute modifiée se reflète dan
   await expect(page.getByLabel('Question')).toHaveValue('demande') // liste indisponible ⇒ saisie libre
 
   await page.getByText('Avancé', { exact: true }).click()
-  await page.getByLabel('Form key').fill('user-question:autre')
+  await page.getByLabel('Formulaire de la tâche').fill('user-question:autre')
   await page.keyboard.press('Tab')
   await expect(page.getByLabel('Question')).toHaveValue('autre')
 })

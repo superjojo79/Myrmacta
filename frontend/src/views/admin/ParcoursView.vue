@@ -23,7 +23,9 @@ import type { ValueOption } from '@/components/workflow/bpmn-blocks/types'
 import { listAllDossierTypes } from '@/api/dossierTypes'
 import { listTaskQuestionSchemas } from '@/api/taskQuestionSchemas'
 import { listAllPages } from '@/api/page'
-import type { DossierType, FieldDefinition } from '@/api/types'
+import type { DocumentTemplate, DossierType, FieldDefinition } from '@/api/types'
+import ReferenceSelect from '@/components/common/ReferenceSelect.vue'
+import { listDocumentTemplates } from '@/api/admin'
 import BpmnCanvas from '@/components/workflow/BpmnCanvas.vue'
 import ExpressionInput from '@/components/parcours/ExpressionInput.vue'
 import { languageGroups, type SuggestionGroup } from '@/components/expression/suggestions'
@@ -43,7 +45,12 @@ interface ParamSpec {
 }
 
 const KINDS: Record<StepKind, { params: ParamSpec[] }> = {
-  QUESTION: { params: [{ name: 'schemaKey', source: 'questionSchemas' }] },
+  QUESTION: {
+    params: [
+      { name: 'schemaKey', source: 'questionSchemas' },
+      { name: 'candidateGroups', source: 'userGroups', optional: true },
+    ],
+  },
   EXTERNAL: {
     params: [
       { name: 'schemaKey', source: 'questionSchemas' },
@@ -93,6 +100,7 @@ const savedSnapshot = ref('')
 const dossierTypes = ref<DossierType[]>([])
 const schemaFields = ref<Record<string, FieldDefinition[]>>({})
 const busy = ref(false)
+const templates = ref<DocumentTemplate[]>([])
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
 
@@ -155,6 +163,21 @@ const suggestions = computed<SuggestionGroup[]>(() => [
   ...languageGroups(t),
 ])
 
+/** Paramètres qui désignent quelque chose d'existant, proposé d'après les choix déjà faits (modèle, type de dossier). */
+function linkedOptions(step: ParcoursStep, name: string): ValueOption[] | null {
+  if (name === 'portalRecipient') {
+    return [
+      ...typeFields.value.map((f) => ({ value: `dossierField:${f.name}`, label: `${f.label} (${f.name})` })),
+      ...knownVariables.value.map((v) => ({ value: `variable:${v}`, label: `variable ${v}` })),
+    ]
+  }
+  if (name !== 'documentLocale' && name !== 'documentVariant') return null
+  const values = templates.value
+    .filter((tpl) => tpl.status === 'ACTIVE' && tpl.templateKey === step.params.documentType)
+    .map((tpl) => (name === 'documentLocale' ? tpl.locale : tpl.variantKey))
+  return [...new Set(values.filter((v): v is string => !!v))].sort().map((v) => ({ value: v, label: v }))
+}
+
 function stepOption(id: string): string {
   const step = definition.value.steps.find((s) => s.id === id)
   return step?.label?.trim() ? `${id} — ${step.label.trim()}` : id
@@ -190,6 +213,11 @@ async function loadDesignContext() {
     dossierTypes.value = await listAllDossierTypes()
   } catch {
     dossierTypes.value = []
+  }
+  try {
+    templates.value = await listAllPages((page, size) => listDocumentTemplates(undefined, false, { page, size }))
+  } catch {
+    templates.value = []
   }
   try {
     const schemas = await listAllPages((page, size) => listTaskQuestionSchemas({ page, size }))
@@ -458,6 +486,8 @@ onMounted(refresh)
             <select v-else-if="optionsFor(spec)" v-model="s.params[spec.name]" :data-testid="`param-${spec.name}`">
               <option value="" /><option v-for="o in optionsFor(spec)!" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
+            <ReferenceSelect v-else-if="linkedOptions(s, spec.name)" v-model="s.params[spec.name]" :options="linkedOptions(s, spec.name)"
+              :testid="`param-${spec.name}`" allow-custom />
             <FieldMappingEditor v-else-if="spec.name === 'fieldMapping'" v-model="s.params[spec.name]" :targets="mappingTargets" :suggestions="suggestions" />
             <ExpressionInput v-else-if="spec.name === 'formula'" v-model="s.params[spec.name]" multiline :suggestions="suggestions"
               :placeholder="t('admin.parcours.expr.formulaPlaceholder')" :testid="`param-${spec.name}`" />

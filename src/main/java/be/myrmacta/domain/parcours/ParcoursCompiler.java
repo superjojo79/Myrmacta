@@ -8,6 +8,7 @@ import be.myrmacta.domain.parcours.model.ParcoursDefinition;
 import be.myrmacta.domain.parcours.model.ParcoursDefinition.Branch;
 import be.myrmacta.domain.parcours.model.ParcoursDefinition.Kind;
 import be.myrmacta.domain.parcours.model.ParcoursDefinition.Step;
+import be.myrmacta.domain.user.model.UserGroup;
 import be.myrmacta.domain.workflow.model.WorkflowStatusDefinition;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -149,8 +150,12 @@ public final class ParcoursCompiler {
         }
         switch (step.kind()) {
             case QUESTION -> {
-                allowOnly(step, Set.of("schemaKey"));
+                allowOnly(step, Set.of("schemaKey", "candidateGroups"));
                 requireKey(step, "schemaKey");
+                String group = step.params().get("candidateGroups");
+                if (group != null && !UserGroup.isValidCode(group)) {
+                    throw new InvalidParcoursException("step " + step.id() + ": candidateGroups is the code of one user group");
+                }
             }
             case EXTERNAL -> {
                 allowOnly(step, Set.of("schemaKey", "portalRecipient", "portalLinkTtlDays"));
@@ -451,7 +456,8 @@ public final class ParcoursCompiler {
             entryOf.put(id, id);
             exitOf.put(id, id);
             switch (step.kind()) {
-                case QUESTION -> task(id, "userTask", name, " flowable:formKey=\"user-question:" + esc(p.get("schemaKey")) + "\"", "");
+                case QUESTION -> task(id, "userTask", name,
+                        " flowable:formKey=\"user-question:" + esc(p.get("schemaKey")) + "\"" + attrs(p, List.of("candidateGroups")), "");
                 case EXTERNAL -> task(id, "userTask", name,
                         " flowable:formKey=\"user-question:" + esc(p.get("schemaKey")) + "\" flowable:portalRecipient=\"" + esc(p.get("portalRecipient")) + "\""
                                 + (p.containsKey("portalLinkTtlDays") ? " flowable:portalLinkTtlDays=\"" + esc(p.get("portalLinkTtlDays").trim()) + "\"" : ""), "");

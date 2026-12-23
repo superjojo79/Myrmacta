@@ -394,7 +394,7 @@ const admin: typeof fr = {
     saveSla: 'Save the SLA target',
     codePlaceholder: 'code',
     labelPlaceholder: 'label',
-    workflowKeyPlaceholder: 'workflowKey',
+    workflowKeyPlaceholder: 'Workflow',
     retentionInherit: 'Retention: inherit',
     retentionDays: 'Retention: days',
     retentionNever: 'Retention: NEVER',
@@ -431,8 +431,8 @@ const admin: typeof fr = {
       permission: 'Permission',
     },
     aclTitle: 'ACL',
-    aclCode: 'type code',
-    aclUser: 'userId',
+    aclCode: 'Case type',
+    aclUser: 'User',
     grant: 'Grant',
     revoke: 'Revoke',
     errors: {
@@ -644,6 +644,7 @@ const admin: typeof fr = {
     dossierTypeUnknown: 'Dossier type “{code}” no longer exists: its fields cannot be suggested.',
     dossierTypeMismatch: 'Type “{type}” starts workflow “{workflow}”, not this parcours (“{key}”): to use it, change the workflow key of the type or the key of the parcours.',
     paramHints: {
+      candidateGroups: 'When empty, the task goes to the workflow’s target group, if any.',
       formulaResult: 'Name of the variable receiving the result (letters, digits, _); a decision step can then compare it.',
       duration: 'E.g. PT24H (24 hours), P2D (2 days), P1W (1 week).',
     },
@@ -695,6 +696,7 @@ const admin: typeof fr = {
     params: {
       schemaKey: 'Form',
       portalRecipient: 'Recipient (e.g. dossierField:email)',
+      candidateGroups: 'Handling group',
       portalLinkTtlDays: 'Link validity (days)',
       documentType: 'Document template',
       documentLocale: 'Language',

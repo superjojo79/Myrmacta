@@ -15,8 +15,10 @@ vi.mock('@bpmn-io/properties-panel', () => ({
   isSelectEntryEdited: vi.fn(),
   isCheckboxEntryEdited: vi.fn(),
 }))
+/** Options déjà chargées (listes des sélecteurs de champ) ; `undefined` : état initial de chaque entrée. */
+let loadedOptions: Array<{ value: string; label: string }> | undefined
 vi.mock('@bpmn-io/properties-panel/preact/hooks', () => ({
-  useState: (initial: unknown) => [initial, vi.fn()],
+  useState: (initial: unknown) => [loadedOptions ?? initial, vi.fn()],
   useEffect: vi.fn(),
 }))
 
@@ -172,7 +174,7 @@ describe('blockPropertiesProvider', () => {
     const signers = groups[2] as unknown as { items: Array<{ label: string; entries: unknown[] }>; add: () => void }
     expect(signers.items).toHaveLength(1)
     expect(signers.items[0].label).toBe('Client')
-    expect(signers.items[0].entries).toHaveLength(4)
+    expect(signers.items[0].entries).toHaveLength(5)
   })
 
   it('« Avancé » : replié pour une brique, ouvert pour une tâche brute (S-UI-4, S-UI-5, S-UI-8)', () => {
@@ -183,5 +185,45 @@ describe('blockPropertiesProvider', () => {
     expect(recognized).toEqual([expect.objectContaining({ id: 'flowable-service-task', label: 'Avancé', shouldOpen: false })])
     const raw = provider.getGroups(element('bpmn:ServiceTask'))([])
     expect(raw).toEqual([expect.objectContaining({ label: 'Avancé', shouldOpen: true })])
+  })
+})
+
+describe('choix d’un champ du dossier comme source (§181)', () => {
+  const signing = () =>
+    element(
+      'bpmn:ServiceTask',
+      { 'flowable:delegateExpression': '${signatureRequestTask}', 'flowable:signatureDocument': 'variable:doc' },
+      [{ source: 'variable:m', kind: 'EXTERNAL', required: 'true', name: 'Client' }],
+    )
+  type Picker = { getValue: () => string; setValue: (v: string) => void; getOptions: () => Array<{ value: string }> }
+  const picker = (el: ReturnType<typeof element>, id: string) => {
+    const groups = groupsFor(el) as unknown as Array<{ entries?: Group['entries']; items?: Array<{ entries: Group['entries'] }> }>
+    const entries = groups.flatMap((g) => [...(g.entries ?? []), ...(g.items ?? []).flatMap((i) => i.entries ?? [])])
+    return entries.find((e) => e!.id === id)!.component({ element: el }) as Picker | null
+  }
+
+  beforeEach(() => {
+    setBlockCatalog(TEST_BLOCKS)
+    loadedOptions = undefined
+    services.modeling = { updateModdleProperties: vi.fn() }
+    services.debounceInput = (fn: unknown) => fn
+    services.elementRegistry = { getAll: () => [] }
+  })
+
+  it('sans champ connu, pas de sélecteur : la saisie libre reste seule', () => {
+    expect(picker(signing(), 'block-signatureDocument-field')).toBeNull()
+  })
+
+  it('le choix écrit la source du bloc ; une valeur hors liste laisse le sélecteur vide', () => {
+    loadedOptions = [{ value: 'dossierField:contrat', label: 'Contrat' }]
+    const el = signing()
+    const entry = picker(el, 'block-signatureDocument-field')!
+    expect(entry.getValue()).toBe('')
+    expect(entry.getOptions().map((o) => o.value)).toEqual(['', 'dossierField:contrat'])
+    entry.setValue('')
+    expect((services.modeling as { updateModdleProperties: unknown }).updateModdleProperties).not.toHaveBeenCalled()
+    entry.setValue('dossierField:contrat')
+    expect((services.modeling as { updateModdleProperties: ReturnType<typeof vi.fn> }).updateModdleProperties)
+      .toHaveBeenCalledWith(el, el.businessObject, expect.objectContaining({ 'flowable:signatureDocument': 'dossierField:contrat' }))
   })
 })

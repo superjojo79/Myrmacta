@@ -222,7 +222,13 @@ const pilotage: typeof fr = {
     type: 'Type',
     label: 'Label',
     create: 'Create',
-    errors: { required: 'Type and label are required', create: 'Unable to create' },
+    trial: 'Test dossier: it will be opened and its workflow started on creation.',
+    openUnstarted: 'View the created dossier',
+    errors: {
+      required: 'Type and label are required',
+      create: 'Unable to create',
+      trial: 'The dossier was created, but its workflow could not be started.',
+    },
   },
 }
 

@@ -5532,6 +5532,9 @@ components:
           type: boolean
         problem:
           type: string
+        draftUpdatedAt:
+          type: string
+          format: date-time
     PreviewRequest:
       type: object
       properties:

@@ -37,7 +37,12 @@ import be.myrmacta.domain.workflow.port.out.TaskQuestionSchemaRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import be.myrmacta.domain.dossier.model.FieldDefinition;
+import be.myrmacta.domain.dossier.model.FieldType;
+import be.myrmacta.domain.workflow.model.TaskQuestionSchema;
 import java.util.List;
+import be.myrmacta.domain.workflow.model.WorkflowTypeConfig;
+import be.myrmacta.domain.workflow.port.out.WorkflowTypeConfigRepository;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -65,6 +70,7 @@ class CompileParcoursUseCaseImplTest {
     private ParcoursRepository repository;
     private ProposeDraftUseCase propose;
     private TaskQuestionSchemaRepository schemas;
+    private WorkflowTypeConfigRepository configs;
     private CompileParcoursUseCaseImpl useCase;
 
     @BeforeEach
@@ -72,10 +78,12 @@ class CompileParcoursUseCaseImplTest {
         repository = mock(ParcoursRepository.class);
         propose = mock(ProposeDraftUseCase.class);
         schemas = mock(TaskQuestionSchemaRepository.class);
+        configs = mock(WorkflowTypeConfigRepository.class);
+        when(configs.findByWorkflowKey(anyString(), anyString())).thenReturn(Optional.empty());
         when(schemas.findByKey(anyString(), anyString())).thenReturn(Optional.empty());
         when(propose.validateBpmn(any(), anyString(), anyString(), any())).thenReturn(List.of());
         useCase = new CompileParcoursUseCaseImpl("t1", Clock.fixed(NOW, ZoneOffset.UTC), new TenantAdminGuard(), repository,
-                propose, schemas);
+                propose, schemas, configs);
     }
 
     private static Parcours stored() {
@@ -130,6 +138,36 @@ class CompileParcoursUseCaseImplTest {
         verify(propose, never()).validateBpmn(any(), anyString(), anyString(), any());
         verify(repository).markCompiled("t1", "sinistre", NOW, result.compiled().sha256());
         assertThat(result.compiled().warnings()).isEmpty();
+    }
+
+    @Test
+    void aRecompilationKeepsTheObserversOfTheWorkflow() {
+        when(repository.findByKey("t1", "sinistre")).thenReturn(Optional.of(stored()));
+        when(configs.findByWorkflowKey("t1", "sinistre")).thenReturn(Optional.of(new WorkflowTypeConfig(UUID.randomUUID(), "t1",
+                "sinistre", "Sinistre", DEFINITION.statuses(), DEFINITION.allowedDossierStatuses(), null, List.of("carol"), "c", "c")));
+        when(propose.proposeBpmn(any(), any(), anyString(), anyString(), any(), anyBoolean())).thenReturn(proposal(List.of()));
+        useCase.compile(ADMIN, Provenance.PARCOURS, "sinistre", false, false);
+        ArgumentCaptor<ProposedWorkflowConfig> config = ArgumentCaptor.forClass(ProposedWorkflowConfig.class);
+        verify(propose).proposeBpmn(any(), any(), anyString(), anyString(), config.capture(), anyBoolean());
+        assertThat(config.getValue().observerUserIds()).containsExactly("carol");
+    }
+
+    @Test
+    void warningsReadTheNamesAndTypesOfTheReferencedSchema() {
+        ParcoursDefinition branching = new ParcoursDefinition(DEFINITION.statuses(), DEFINITION.allowedDossierStatuses(), null,
+                List.of(
+                        new ParcoursDefinition.Step("saisie", "Saisie", ParcoursDefinition.Kind.QUESTION,
+                                Map.of("schemaKey", "avis"), null, null, null),
+                        new ParcoursDefinition.Step("choix", "Choix", ParcoursDefinition.Kind.DECISION, Map.of(), null,
+                                List.of(new ParcoursDefinition.Branch("montant", ParcoursDefinition.Operator.GT, "100", "fin")), "fin"),
+                        DEFINITION.steps().getFirst()));
+        when(repository.findByKey("t1", "sinistre")).thenReturn(Optional.of(
+                new Parcours(UUID.randomUUID(), "t1", "sinistre", "Sinistre", branching, 1, "c", "c", NOW, NOW, null, null)));
+        when(schemas.findByKey("t1", "avis")).thenReturn(Optional.of(new TaskQuestionSchema(UUID.randomUUID(), "t1", "avis", "Avis",
+                List.of(new FieldDefinition("montant", "Montant", FieldType.STRING, false, null, null, null, false, null, null, null, null,
+                        null, null, false, null, null)), "c", "c")));
+        CompileParcoursUseCase.Result result = useCase.compile(ADMIN, Provenance.PARCOURS, "sinistre", true, false);
+        assertThat(result.compiled().warnings()).singleElement().asString().contains("montant").contains("is text");
     }
 
     @Test

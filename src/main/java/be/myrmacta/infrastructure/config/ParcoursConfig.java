@@ -27,7 +27,9 @@ class ParcoursConfig {
             TenantAdminGuard guard,
             ParcoursRepository repository,
             ProposeDraftUseCase propose,
-            TaskQuestionSchemaRepository schemas) {
-        return new CompileParcoursUseCaseImpl(tenantProperties.id(), Clock.systemUTC(), guard, repository, propose, schemas);
+            TaskQuestionSchemaRepository schemas,
+            be.myrmacta.domain.workflow.port.out.WorkflowTypeConfigRepository workflowConfigs) {
+        return new CompileParcoursUseCaseImpl(
+                tenantProperties.id(), Clock.systemUTC(), guard, repository, propose, schemas, workflowConfigs);
     }
 }

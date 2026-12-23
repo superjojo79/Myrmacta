@@ -204,6 +204,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 184 | [Déclenchement des connecteurs et messages Kafka en échec ; Spring Integration non retenu](184-declenchement-des-connecteurs-et-messages-kafka.md) | clos | — |
 | 185 | [Tri et filtre « contient » des listes d'une interface applicative](185-tri-et-contient-des-listes-d-une-interface-applicative.md) | clos | — |
 | 186 | [Déclencheurs transactionnels : un événement est pris en charge entièrement, ou pas du tout](186-declencheurs-transactionnels.md) | clos | — |
+| 187 | [Assistant de mise en service : l'ossature](187-assistant-de-mise-en-service.md) | clos | — |
 
 ## Sections de l'ancien registre
 

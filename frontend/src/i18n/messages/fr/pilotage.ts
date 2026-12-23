@@ -222,6 +222,12 @@ export default {
     type: 'Type',
     label: 'Libellé',
     create: 'Créer',
-    errors: { required: 'Type et libellé requis', create: 'Création impossible' },
+    trial: 'Dossier d’essai : il sera ouvert et son workflow démarré à la création.',
+    openUnstarted: 'Voir le dossier créé',
+    errors: {
+      required: 'Type et libellé requis',
+      create: 'Création impossible',
+      trial: 'Le dossier est créé, mais son workflow n’a pas pu être démarré.',
+    },
   },
 }

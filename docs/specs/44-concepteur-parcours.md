@@ -62,3 +62,9 @@ Voir [46](46-exposition-mcp-couche-low-code.md) §4.
 
 `docs/guides/GUIDE-UTILISATEUR.md` (nouvel écran), `docs/guides/GUIDE-CONCEPTION-BPMN.md` (lien parcours / BPMN),
 `14-edition-bpmn.md`.
+
+## 9. Réutilisation par l'assistant de mise en service (§187)
+
+L'assistant (`/admin/setup`) édite le parcours dont la clé est la `workflowKey` du type, avec le même composant d'étapes
+(`ParcoursStepsEditor.vue`), puis le compile et publie le brouillon. La réponse de compilation porte `draftUpdatedAt`.
+La compilation garde les observateurs de la configuration de workflow existante.

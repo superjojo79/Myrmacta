@@ -27,6 +27,7 @@ const shell: typeof fr = {
     userGroups: 'Groups',
     webhooks: 'Webhooks',
     assistant: 'Assistant',
+    setup: 'Set-up assistant',
     parcours: 'Journeys',
     drafts: 'Drafts',
     incidents: 'Incidents',

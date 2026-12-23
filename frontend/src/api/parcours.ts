@@ -69,6 +69,8 @@ export interface CompileResult {
   replacedExistingDraft: boolean
   /** Aperçu : pourquoi le déploiement refuserait ce BPMN (absent s'il l'accepterait). */
   problem?: string | null
+  /** Horodatage du brouillon écrit : on publie exactement celui-là. */
+  draftUpdatedAt?: string | null
 }
 
 export async function listParcours(): Promise<ParcoursSummary[]> {

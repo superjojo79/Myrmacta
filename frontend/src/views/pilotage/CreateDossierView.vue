@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { listAllDossierTypes } from '@/api/dossierTypes'
+import { startDossierWorkflow, updateDossierStatus } from '@/api/dossiers'
 import { useDossierStore } from '@/stores/dossier'
 import { fieldErrorsOf, toProblemDetail } from '@/api/http'
 import type { DossierType, FieldError } from '@/api/types'
@@ -13,6 +14,7 @@ import { describeDetachedFieldError } from '@/dossier/fieldErrors'
 
 const { t } = useI18n()
 const router = useRouter()
+const route = useRoute()
 const store = useDossierStore()
 const types = ref<DossierType[]>([])
 const dossierTypeCode = ref('')
@@ -21,8 +23,25 @@ const fields = ref<Record<string, unknown>>({})
 const error = ref<string | null>(null)
 const serverErrors = ref<FieldError[]>([])
 const submitting = ref(false)
+/** §187 — dossier d'essai créé mais pas démarré : on le montre au lieu d'en créer un second. */
+const unstarted = ref<string | null>(null)
 
 const selectedType = () => types.value.find((t) => t.code === dossierTypeCode.value) ?? null
+
+/** §187 — venu de l'assistant : le dossier d'essai est ouvert et son workflow démarré sans autre geste. */
+const isTrial = () => route?.query.trial === '1' && route.query.type === dossierTypeCode.value
+
+async function startTrial(created: { id: string; version: number }, workflowKey: string): Promise<boolean> {
+  try {
+    await updateDossierStatus(created.id, 'OUVERT', created.version)
+    await startDossierWorkflow(created.id, workflowKey, {}, crypto.randomUUID())
+    return true
+  } catch (err) {
+    unstarted.value = created.id
+    error.value = [t('createDossier.errors.trial'), toProblemDetail(err).detail].filter(Boolean).join(' ')
+    return false
+  }
+}
 
 function onUndisplayed(errors: FieldError[]) {
   if (serverErrors.value.length === 0) return
@@ -46,7 +65,9 @@ watch(dossierTypeCode, () => {
 
 onMounted(async () => {
   types.value = (await listAllDossierTypes()).filter((t) => t.active)
-  if (types.value[0]) dossierTypeCode.value = types.value[0].code
+  // §187 : l'assistant mène ici avec le type qu'il vient de mettre en service.
+  const wanted = types.value.find((type) => type.code === route?.query.type) ?? types.value[0]
+  if (wanted) dossierTypeCode.value = wanted.code
 })
 
 async function submit() {
@@ -56,6 +77,7 @@ async function submit() {
     error.value = t('createDossier.errors.required')
     return
   }
+  const trialKey = isTrial() ? selectedType()?.workflowKey : undefined
   submitting.value = true
   try {
     const created = await store.create({
@@ -63,6 +85,7 @@ async function submit() {
       label: label.value.trim(),
       fields: cleanStructuredFields(selectedType()?.fieldDefinitions ?? [], ownFields()),
     })
+    if (trialKey && !(await startTrial(created, trialKey))) return
     await router.push(`/dossiers/${created.id}`)
   } catch (err) {
     const problem = toProblemDetail(err)
@@ -97,8 +120,10 @@ async function submit() {
         :server-errors="serverErrors"
         @undisplayed-errors="onUndisplayed"
       />
+      <p v-if="isTrial()" data-testid="trial-hint">{{ t('createDossier.trial') }}</p>
       <p v-if="error" class="create-dossier__error" role="alert">{{ error }}</p>
-      <button type="submit" :disabled="submitting">{{ t('createDossier.create') }}</button>
+      <RouterLink v-if="unstarted" :to="`/dossiers/${unstarted}`" data-testid="trial-open">{{ t('createDossier.openUnstarted') }}</RouterLink>
+      <button type="submit" :disabled="submitting || !!unstarted">{{ t('createDossier.create') }}</button>
     </form>
   </section>
 </template>

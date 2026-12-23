@@ -25,6 +25,7 @@ export default {
     userGroups: 'Groupes',
     webhooks: 'Webhooks',
     assistant: 'Assistant',
+    setup: 'Mise en service',
     parcours: 'Parcours',
     drafts: 'Brouillons',
     incidents: 'Incidents',

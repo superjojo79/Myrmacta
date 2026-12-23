@@ -90,6 +90,14 @@ function onNavLinkClick() {
           <RouterLink
             v-if="isTenantAdmin"
             class="app-shell__link"
+            to="/admin/setup"
+            @click="onNavLinkClick"
+          >
+            {{ t('shell.nav.setup') }}
+          </RouterLink>
+          <RouterLink
+            v-if="isTenantAdmin"
+            class="app-shell__link"
             to="/admin/dossier-types"
             @click="onNavLinkClick"
           >

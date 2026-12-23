@@ -44,6 +44,12 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/views/admin/DossierTypesAdminView.vue'),
   },
   {
+    path: '/admin/setup/:code?',
+    name: 'admin-setup',
+    meta: { roles: ['TENANT_ADMIN'] },
+    component: () => import('@/views/admin/setup/SetupWizardView.vue'),
+  },
+  {
     path: '/admin/dossier-types/:code/readiness',
     name: 'admin-dossier-type-readiness',
     meta: { roles: ['TENANT_ADMIN'] },

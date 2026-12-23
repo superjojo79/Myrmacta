@@ -11,5 +11,8 @@ public interface DossierTypeAclRepository {
 
     void delete(String tenantId, String dossierTypeCode, String subjectUserId);
 
+    /** Droits personnels accordés sur un type (§183, bilan de mise en service). */
+    List<DossierTypeAclEntry> findByType(String tenantId, String dossierTypeCode);
+
     List<DossierTypeAclEntry> findBySubject(String tenantId, String subjectUserId);
 }

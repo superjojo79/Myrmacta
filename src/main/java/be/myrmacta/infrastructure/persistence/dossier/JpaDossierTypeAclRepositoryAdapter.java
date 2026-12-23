@@ -44,6 +44,14 @@ public class JpaDossierTypeAclRepositoryAdapter implements DossierTypeAclReposit
 
     @Override
     @Transactional(readOnly = true)
+    public List<DossierTypeAclEntry> findByType(String tenantId, String dossierTypeCode) {
+        return repository.findAllByTenantIdAndDossierTypeCodeOrderBySubjectUserId(tenantId, dossierTypeCode).stream()
+                .map(DossierTypeAclJpaEntity::toDomain)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<DossierTypeAclEntry> findBySubject(String tenantId, String subjectUserId) {
         return repository.findAllByTenantIdAndSubjectUserIdOrderByDossierTypeCode(tenantId, subjectUserId).stream()
                 .map(DossierTypeAclJpaEntity::toDomain)

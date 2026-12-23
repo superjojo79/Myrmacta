@@ -198,6 +198,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 178 | [Chiffres et filtres de liste d'une interface applicative](178-chiffres-d-une-interface-applicative.md) | ouvert | — |
 | 180 | [Accès à un type de dossier par groupe](180-acces-aux-types-de-dossier-par-groupe.md) | clos | — |
 | 181 | [Des listes à la place des identifiants à saisir](181-listes-a-la-place-des-identifiants.md) | clos | — |
+| 183 | [Bilan de mise en service d'un type de dossier](183-bilan-de-mise-en-service.md) | clos | — |
 
 ## Sections de l'ancien registre
 

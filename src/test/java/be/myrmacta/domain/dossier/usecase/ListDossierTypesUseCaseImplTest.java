@@ -150,6 +150,11 @@ class ListDossierTypesUseCaseImplTest {
         }
 
         @Override
+        public List<DossierTypeAclEntry> findByType(String tenantId, String dossierTypeCode) {
+            return entries.stream().filter(entry -> entry.tenantId().equals(tenantId) && entry.dossierTypeCode().equals(dossierTypeCode)).toList();
+        }
+
+        @Override
         public List<DossierTypeAclEntry> findBySubject(String tenantId, String subjectUserId) {
             return entries.stream()
                     .filter(entry -> entry.tenantId().equals(tenantId)

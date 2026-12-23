@@ -167,6 +167,11 @@ class DossierAccessPolicyTest {
         }
 
         @Override
+        public List<DossierTypeAclEntry> findByType(String tenantId, String dossierTypeCode) {
+            return entry == null ? List.of() : List.of(entry);
+        }
+
+        @Override
         public List<DossierTypeAclEntry> findBySubject(String tenantId, String subjectUserId) {
             return entry == null ? List.of() : List.of(entry);
         }

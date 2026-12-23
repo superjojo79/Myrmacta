@@ -4036,6 +4036,24 @@ paths:
       responses:
         "200":
           description: OK
+  /api/dossier-types/{code}/readiness:
+    get:
+      tags:
+      - dossier-type-readiness-controller
+      operationId: getDossierTypeReadiness
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
   /api/dossier-types/{code}/document-templates:
     get:
       tags:
@@ -7870,6 +7888,34 @@ components:
         totalPages:
           type: integer
           format: int32
+    FindingResponse:
+      type: object
+      properties:
+        check:
+          type: string
+        severity:
+          type: string
+        stepId:
+          type: string
+        stepName:
+          type: string
+        value:
+          type: string
+        source:
+          type: string
+    ReadinessResponse:
+      type: object
+      properties:
+        dossierTypeCode:
+          type: string
+        workflowKey:
+          type: string
+        ready:
+          type: boolean
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/FindingResponse"
     DossierTypeGroupAccessResponse:
       type: object
       properties:

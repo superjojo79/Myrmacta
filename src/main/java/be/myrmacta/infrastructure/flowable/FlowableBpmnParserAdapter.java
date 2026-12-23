@@ -10,6 +10,7 @@ import be.myrmacta.domain.workflow.StartVariableDeclarations;
 import be.myrmacta.domain.workflow.model.StartVariableDeclaration;
 import be.myrmacta.domain.workflow.TaskQuestionFormKeys;
 import be.myrmacta.domain.workflow.model.InvalidBpmnException;
+import be.myrmacta.domain.workflow.model.ProcessActivity;
 import be.myrmacta.domain.expression.model.InvalidExpressionException;
 import be.myrmacta.domain.expression.port.out.ExpressionEnginePort;
 import be.myrmacta.domain.workflow.palette.BlockAttributeRules;
@@ -341,6 +342,39 @@ class FlowableBpmnParserAdapter implements BpmnParserPort {
             collectSignatureBlocks(process.getFlowElements(), blocks);
         }
         return List.copyOf(blocks);
+    }
+
+    @Override
+    public List<ProcessActivity> extractActivities(byte[] bpmnXml) {
+        BpmnModel model;
+        try {
+            model = new BpmnXMLConverter().convertToBpmnModel(() -> new ByteArrayInputStream(bpmnXml), true, false);
+        } catch (Exception ex) {
+            throw new InvalidBpmnException("File is not a valid BPMN 2.0 document: " + ex.getMessage(), ex);
+        }
+        List<ProcessActivity> activities = new ArrayList<>();
+        for (Process process : model.getProcesses()) {
+            collectActivities(process.getFlowElements(), activities);
+        }
+        return List.copyOf(activities);
+    }
+
+    private static void collectActivities(Collection<FlowElement> elements, List<ProcessActivity> activities) {
+        if (elements == null) {
+            return;
+        }
+        for (FlowElement element : elements) {
+            if (element instanceof UserTask task) {
+                activities.add(new ProcessActivity(task.getId(), task.getName(), true, task.getAssignee(),
+                        task.getCandidateUsers(), task.getCandidateGroups(), task.getFormKey(), flowableAttributes(task)));
+            } else if (element instanceof ServiceTask) {
+                activities.add(new ProcessActivity(element.getId(), element.getName(), false, null, List.of(), List.of(),
+                        null, flowableAttributes(element)));
+            }
+            if (element instanceof SubProcess subProcess) {
+                collectActivities(subProcess.getFlowElements(), activities);
+            }
+        }
     }
 
     private static void collectSignatureBlocks(Collection<FlowElement> elements, List<SignatureBlockDefinition> blocks) {

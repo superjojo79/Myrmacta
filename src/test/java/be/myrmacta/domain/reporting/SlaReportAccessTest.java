@@ -30,6 +30,11 @@ class SlaReportAccessTest {
         public void delete(String tenantId, String dossierTypeCode, String subjectUserId) {}
 
         @Override
+        public List<DossierTypeAclEntry> findByType(String tenantId, String dossierTypeCode) {
+            return List.of();
+        }
+
+        @Override
         public List<DossierTypeAclEntry> findBySubject(String tenantId, String subjectUserId) {
             return List.of();
         }

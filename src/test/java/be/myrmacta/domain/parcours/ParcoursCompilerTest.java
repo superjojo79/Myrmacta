@@ -83,6 +83,48 @@ class ParcoursCompilerTest {
                 .hasMessageContaining("does not apply");
     }
 
+    /** La mise en page est déterministe : formes (x,y,largeur,hauteur) et tracés d'un parcours avec aiguillage et attente. */
+    @Test
+    void theDiagramPlacesShapesAndRoutesFlows() throws Exception {
+        Document doc = parse(compile(fullExample()).xml());
+        StringBuilder layout = new StringBuilder();
+        var all = doc.getElementsByTagName("*");
+        for (int i = 0; i < all.getLength(); i++) {
+            Element e = (Element) all.item(i);
+            switch (e.getLocalName()) {
+                case "BPMNShape" -> layout.append('\n').append(e.getAttribute("bpmnElement")).append(':');
+                case "BPMNEdge" -> layout.append('\n').append(e.getAttribute("bpmnElement")).append(':');
+                case "Bounds" -> layout.append(' ').append(e.getAttribute("x")).append(',').append(e.getAttribute("y")).append(',')
+                        .append(e.getAttribute("width")).append(',').append(e.getAttribute("height"));
+                case "waypoint" -> layout.append(' ').append(e.getAttribute("x")).append(',').append(e.getAttribute("y"));
+                default -> { }
+            }
+        }
+
+        assertThat(layout.toString()).isEqualTo(String.join("\n", "",
+                "start: 40,182,36,36",
+                "saisie: 136,160,100,80",
+                "calcul: 296,160,100,80",
+                "choix: 456,175,50,50",
+                "validation: 566,160,100,80",
+                "attente: 726,182,36,36",
+                "document: 822,160,100,80",
+                "documentAttach: 982,160,100,80",
+                "cloture: 1142,160,100,80",
+                "end: 1302,182,36,36",
+                "flow_start_saisie: 76,200 136,200",
+                "flow_document_documentAttach: 922,200 982,200",
+                "flow_saisie_calcul: 236,200 296,200",
+                "flow_calcul_choix: 396,200 456,200",
+                "flow_choix_validation: 506,200 566,200",
+                "flow_choix_attente: 481,225 481,290 744,290 744,218",
+                "flow_choix_cloture: 481,225 481,312 1192,312 1192,240",
+                "flow_validation_attente: 666,200 726,200",
+                "flow_attente_document: 762,200 822,200",
+                "flow_documentAttach_cloture: 1082,200 1142,200",
+                "flow_cloture_end: 1242,200 1302,200"));
+    }
+
     @Test
     void theSameParcoursAlwaysCompilesToTheSameBytes() {
         assertThat(compile(fullExample()).xml()).isEqualTo(compile(fullExample()).xml());

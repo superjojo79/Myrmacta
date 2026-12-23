@@ -45,6 +45,25 @@ class FlowableWorkflowTaskInboxAdapter implements WorkflowTaskInboxPort {
                 .active(), query);
     }
 
+    /** §179 — sans {@code ignoreAssigneeValue}, Flowable ne rend que les tâches candidates encore libres. */
+    @Override
+    public PageResult<ActiveTaskSnapshot> findActiveForGroups(Set<String> groups, PageQuery query) {
+        if (groups == null || groups.isEmpty()) {
+            return PageResult.of(List.of(), query.page(), query.size(), 0);
+        }
+        List<String> candidateGroups = groups.stream().sorted().toList();
+        return page(() -> taskService.createTaskQuery().taskCandidateGroupIn(candidateGroups).ignoreAssigneeValue().active(), query);
+    }
+
+    @Override
+    public boolean isCandidate(String taskId, Set<String> groups) {
+        if (taskId == null || taskId.isBlank() || groups == null || groups.isEmpty()) {
+            return false;
+        }
+        return taskService.createTaskQuery().taskId(taskId).taskCandidateGroupIn(groups.stream().sorted().toList())
+                .ignoreAssigneeValue().active().count() > 0;
+    }
+
     private PageResult<ActiveTaskSnapshot> page(Supplier<TaskQuery> filter, PageQuery query) {
         long total = filter.get().count();
         var tasks = filter.get()

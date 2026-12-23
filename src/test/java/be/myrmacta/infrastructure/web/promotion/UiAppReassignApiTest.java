@@ -182,6 +182,71 @@ class UiAppReassignApiTest {
         assertThat(send(api + "/tasks/" + task + "/reassign", user(chef), "{\"assigneeId\":\"" + bob + "\"}")).isEqualTo(403);
     }
 
+    @Test
+    void aGroupResponsibleSeesAndTakesOverTheTasksOfTheTeamAndNobodyElseDoes() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+        String group = "COMPTA_" + suffix;
+        String other = "AUTRE_" + suffix;
+        String declared = "FACTURE_" + suffix;
+        String alice = "alice-" + suffix;
+        String bob = "bob-" + suffix;
+        String chef = "chef-" + suffix;
+        String boss = "boss-" + suffix;
+        for (String person : List.of(alice, bob, chef, boss)) {
+            known(person, Set.of());
+        }
+        userGroups.create(group, "Compta", null);
+        userGroups.create(other, "Autre", null);
+        userGroups.addMember(group, alice);
+        userGroups.addMember(group, bob);
+        userGroups.addMember(group, chef);
+        userGroups.addResponsible(group, chef);
+        // responsable d'un autre groupe : rien sur celui-ci
+        userGroups.addResponsible(other, boss);
+        configure(declared, "traiterE" + suffix, group, List.of(alice, bob, chef, boss));
+        startWorkflow(declared, "traiterE" + suffix, alice);
+        repository.replace(TENANT, "equipe", Map.of("app.yaml", "ui-format: 0.1.0\nid: equipe\ndossier-types: [" + declared
+                + "]\nroles: {agent: {maps-to: [" + group + ", " + other + "]}}\n"), "sha-equipe-" + suffix, "u1",
+                Instant.parse("2026-12-15T10:00:00Z"));
+        userGroups.addMember(other, boss);
+        accessUseCase.setGroups("equipe", Set.of(group, other));
+        String api = "/app/equipe/api/";
+        String task = JSON.readTree(get(api + "tasks", user(alice)).getContentAsString()).get("content").get(0).get("id").asString();
+        assertThat(send(api + "tasks/" + task + "/claim", user(alice), "{}")).isEqualTo(204);
+
+        // un collègue et le responsable d'un autre groupe : ni liste, ni détail
+        for (String person : List.of(bob, boss)) {
+            assertThat(JSON.readTree(get(api + "team-tasks", user(person)).getContentAsString()).get("content").size()).isZero();
+            assertThat(get(api + "tasks/" + task, user(person)).getStatus()).isEqualTo(404);
+        }
+        assertThat(JSON.readTree(get(api + "team-tasks", admin()).getContentAsString()).get("content").size()).isZero();
+
+        JsonNode team = JSON.readTree(get(api + "team-tasks", user(chef)).getContentAsString()).get("content");
+        assertThat(team.size()).isEqualTo(1);
+        assertThat(team.get(0).get("assigneeName").asString()).isEqualTo(alice);
+        assertThat(team.get(0).get("mine").asBoolean()).isFalse();
+        // sa propre boîte ne change pas
+        assertThat(JSON.readTree(get(api + "tasks", user(chef)).getContentAsString()).get("content").size()).isZero();
+
+        JsonNode detail = JSON.readTree(get(api + "tasks/" + task, user(chef)).getContentAsString());
+        assertThat(detail.get("readOnly").asBoolean()).isTrue();
+        assertThat(detail.get("canTakeOver").asBoolean()).isTrue();
+        assertThat(detail.get("assigneeName").asString()).isEqualTo(alice);
+        assertThat(detail.get("form").size()).isZero();
+        assertThat(send(api + "tasks/" + task + "/complete", user(chef), "{\"variables\":{}}")).isEqualTo(404);
+
+        assertThat(send(api + "tasks/" + task + "/reassign", user(chef), "{\"assigneeId\":\"" + chef + "\"}")).isEqualTo(204);
+        JsonNode mine = JSON.readTree(get(api + "tasks/" + task, user(chef)).getContentAsString());
+        assertThat(mine.get("mine").asBoolean()).isTrue();
+        assertThat(mine.get("readOnly").asBoolean()).isFalse();
+
+        // le droit sur le dossier reste exigé : sans lui, ni liste ni détail
+        send(api + "tasks/" + task + "/reassign", user(chef), "{\"assigneeId\":\"" + alice + "\"}");
+        jdbc.update("delete from dossier_type_acl where subject_user_id = ?", chef);
+        assertThat(JSON.readTree(get(api + "team-tasks", user(chef)).getContentAsString()).get("content").size()).isZero();
+        assertThat(get(api + "tasks/" + task, user(chef)).getStatus()).isEqualTo(404);
+    }
+
     private int send(String path, RequestPostProcessor who, String body) throws Exception {
         return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path).with(who).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse().getStatus();

@@ -16,6 +16,12 @@ public interface WorkflowTaskInboxPort {
      */
     PageResult<ActiveTaskSnapshot> findActiveForUser(String userId, Set<String> groups, PageQuery query);
 
+    /** §179 — tâches actives candidates pour l'un des groupes, libres ou déjà prises ; rien sans groupe. */
+    PageResult<ActiveTaskSnapshot> findActiveForGroups(Set<String> groups, PageQuery query);
+
+    /** §179 — la tâche, encore active, a l'un de ces groupes parmi ses candidats. */
+    boolean isCandidate(String taskId, Set<String> groups);
+
     record ActiveTaskSnapshot(
             String taskId,
             String name,

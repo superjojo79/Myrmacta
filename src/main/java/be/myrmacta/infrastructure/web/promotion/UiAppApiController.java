@@ -4,6 +4,7 @@ import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.Dossier;
 import be.myrmacta.domain.dossier.model.DossierFigures;
 import be.myrmacta.domain.dossier.model.DossierScope;
+import be.myrmacta.domain.dossier.model.DossierSort;
 import java.math.BigDecimal;
 import be.myrmacta.domain.dossier.model.DossierFieldValidationException;
 import be.myrmacta.domain.dossier.model.DossierListItem;
@@ -190,7 +191,7 @@ class UiAppApiController {
     record MeResponse(String id, String name, List<String> roles) {}
 
     record FieldResponse(String name, String label, String type, boolean required, List<String> options, String group, boolean sensitive,
-            String helpText) {}
+            String helpText, boolean searchable) {}
 
     record TypeResponse(String code, String label, List<FieldResponse> fields) {}
 
@@ -300,7 +301,8 @@ class UiAppApiController {
     }
 
     private static FieldResponse field(FieldDefinition d) {
-        return new FieldResponse(d.name(), d.label(), d.type().name(), d.required(), d.options(), d.group(), d.isSensitive(), d.helpText());
+        return new FieldResponse(d.name(), d.label(), d.type().name(), d.required(), d.options(), d.group(), d.isSensitive(), d.helpText(),
+                d.isSearchable() && !d.isSensitive());
     }
 
     @GetMapping("/app/{id}/api/dossiers")
@@ -314,6 +316,7 @@ class UiAppApiController {
             @RequestParam(name = "columns", required = false) String columns,
             @RequestParam(name = "anyStatus", required = false) String anyStatus,
             @RequestParam(name = "mine", required = false) Boolean mine,
+            @RequestParam(name = "sort", required = false) String sort,
             @io.swagger.v3.oas.annotations.Parameter(hidden = true) @RequestParam Map<String, String> allParams,
             Authentication authentication) {
         return answer(id, authentication, "dossiers", null, scope -> {
@@ -327,7 +330,8 @@ class UiAppApiController {
             SearchDossiersQuery base = DossierListQueryParser.parse(page, pageSize, null, status, type, reference);
             SearchDossiersQuery query = SearchDossiersQuery.of(base.status(), base.dossierTypeCode(), base.referencePrefix(), base.page(),
                     base.size(), DossierListQueryParser.parseFieldConditions(allParams))
-                    .within(restriction(anyStatus, mine, scope.actor()));
+                    .within(restriction(anyStatus, mine, scope.actor()))
+                    .sortedBy(sort == null ? null : DossierSort.parse(sort));
             List<String> wanted = columns(columns);
             DossierType dossierType;
             try {

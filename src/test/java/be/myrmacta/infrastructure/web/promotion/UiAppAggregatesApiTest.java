@@ -48,6 +48,7 @@ class UiAppAggregatesApiTest {
              {"name": "entree", "label": "Entrée", "type": "DATE", "required": false, "searchable": true},
              {"name": "urgent", "label": "Urgent", "type": "BOOLEAN", "required": false},
              {"name": "nom", "label": "Nom", "type": "STRING", "required": false},
+             {"name": "ville", "label": "Ville", "type": "STRING", "required": false, "searchable": true},
              {"name": "prime", "label": "Prime", "type": "NUMBER", "required": false, "sensitive": true},
              {"name": "sante", "label": "Santé", "type": "SELECT", "options": ["A", "B"], "required": false, "sensitive": true}]
             """;
@@ -254,6 +255,76 @@ class UiAppAggregatesApiTest {
         task.setAssignee(assignee);
         taskService.saveTask(task);
         return task.getId();
+    }
+
+    private List<String> ids(String query, RequestPostProcessor user) throws Exception {
+        MockHttpServletResponse response = call("/app/demo/api/dossiers?type=" + declared + query, user);
+        assertThat(response.getStatus()).as(query).isEqualTo(200);
+        List<String> result = new ArrayList<>();
+        JSON.readTree(response.getContentAsString()).get("content").forEach(d -> result.add(d.get("id").asString()));
+        return result;
+    }
+
+    @Test
+    void theListIsSortedAsAskedAndDossiersWithoutAValueComeLast() throws Exception {
+        List<String> ids = seed();
+        String a = ids.get(0), b = ids.get(1), c = ids.get(2);
+        RequestPostProcessor user = viewer("u-agg-8", declared);
+        // nombres comparés comme des nombres (4 < 10,5), le dossier sans montant toujours à la fin
+        assertThat(ids("&sort=fields.montant,asc", user)).containsExactly(b, a, c);
+        assertThat(ids("&sort=fields.montant,desc", user)).containsExactly(a, b, c);
+        assertThat(ids("&sort=fields.profil,desc", user)).first().isEqualTo(a);
+        assertThat(ids("&sort=fields.entree,desc", user)).first().isEqualTo(a);
+        jdbc.update("update dossier set reference = 'B' where id = ?", UUID.fromString(a));
+        jdbc.update("update dossier set reference = 'C' where id = ?", UUID.fromString(b));
+        jdbc.update("update dossier set reference = 'A' where id = ?", UUID.fromString(c));
+        assertThat(ids("&sort=reference,asc", user)).containsExactly(c, a, b);
+        assertThat(ids("&sort=createdAt,desc", user)).containsExactly(c, b, a);
+        // la pagination suit le tri
+        assertThat(ids("&sort=reference,asc&size=1&page=1", user)).containsExactly(a);
+        // le statut trié est celui affiché : celui du dernier processus, à défaut celui du dossier (OUVERT)
+        link(a, 1, "ZZZ");
+        link(a, 2, "ACCEPTEE");
+        link(b, 1, "TRANSMISE");
+        assertThat(ids("&sort=status,asc", user)).containsExactly(a, c, b);
+        assertThat(ids("&sort=status,desc", user)).containsExactly(b, c, a);
+    }
+
+    @Test
+    void containsSearchesAnywhereInATextAndTakesTheWildcardsLiterally() throws Exception {
+        String liege = createDossier(declared, "{\"ville\":\"Grand-Liège\"}");
+        String percent = createDossier(declared, "{\"ville\":\"100%_sûr\"}");
+        createDossier(declared, "{}");
+        RequestPostProcessor user = viewer("u-agg-9", declared);
+        assertThat(ids("&f.ville.contains=LIÈ", user)).containsExactly(liege);
+        assertThat(ids("&f.ville.contains=%_", user)).containsExactly(percent);
+        assertThat(ids("&f.ville.contains=_", user)).containsExactly(percent);
+        assertThat(total(body("&aggregate=count&f.ville.contains=liège", user))).isEqualTo("1");
+    }
+
+    @Test
+    void neitherSortNorContainsSaysAnythingAboutAFieldTheUserMayNotSearch() throws Exception {
+        seed();
+        RequestPostProcessor outsider = viewer("u-agg-10", null);
+        for (String query : new String[] {"&sort=fields.prime,asc", "&sort=fields.absent,asc", "&f.ville.contains=x", "&sort=reference,asc"}) {
+            assertThat(ids(query, outsider)).as(query).isEmpty();
+        }
+        RequestPostProcessor user = viewer("u-agg-11", declared);
+        for (RequestPostProcessor anyone : List.of(user, admin())) {
+            for (String query : new String[] {"&sort=fields.prime,asc", "&sort=fields.sante,desc", "&sort=fields.nom,asc", "&sort=fields.absent,asc",
+                    "&sort=label,asc", "&sort=reference", "&sort=reference,up", "&sort=fields.,asc", "&f.nom.contains=x", "&f.sante.contains=A",
+                    "&f.profil.contains=DE", "&f.montant.contains=1", "&f.ville.contains=" + "x".repeat(201)}) {
+                assertThat(call("/app/demo/api/dossiers?type=" + declared + query, anyone).getStatus()).as(query).isEqualTo(400);
+            }
+        }
+        JsonNode type = JSON.readTree(call("/app/demo/api/dossier-types/" + declared, user).getContentAsString());
+        List<String> searchable = new ArrayList<>();
+        type.get("fields").forEach(f -> {
+            if (f.get("searchable").asBoolean()) {
+                searchable.add(f.get("name").asString());
+            }
+        });
+        assertThat(searchable).containsExactly("profil", "montant", "entree", "ville");
     }
 
     private void link(String dossierId, int sequence, String status) {

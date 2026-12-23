@@ -11,7 +11,8 @@ public record SearchDossiersQuery(
         int page,
         int size,
         List<FieldCondition> fieldConditions,
-        DossierScope scope) {
+        DossierScope scope,
+        DossierSort sort) {
 
     /** Largest size accepted — also the divisor used to derive {@link #MAX_PAGE}. */
     public static final int MAX_SIZE = PageQuery.MAX_SIZE;
@@ -49,7 +50,7 @@ public record SearchDossiersQuery(
             String referencePrefix,
             int page,
             int size) {
-        return new SearchDossiersQuery(status, dossierTypeCode, referencePrefix, page, size, List.of(), DossierScope.NONE);
+        return new SearchDossiersQuery(status, dossierTypeCode, referencePrefix, page, size, List.of(), DossierScope.NONE, null);
     }
 
     /** TODO §81 (D2) : avec critères sur champs dynamiques cherchables. */
@@ -60,10 +61,14 @@ public record SearchDossiersQuery(
             int page,
             int size,
             List<FieldCondition> fieldConditions) {
-        return new SearchDossiersQuery(status, dossierTypeCode, referencePrefix, page, size, fieldConditions, DossierScope.NONE);
+        return new SearchDossiersQuery(status, dossierTypeCode, referencePrefix, page, size, fieldConditions, DossierScope.NONE, null);
     }
 
     public SearchDossiersQuery within(DossierScope restriction) {
-        return new SearchDossiersQuery(status, dossierTypeCode, referencePrefix, page, size, fieldConditions, restriction);
+        return new SearchDossiersQuery(status, dossierTypeCode, referencePrefix, page, size, fieldConditions, restriction, sort);
+    }
+
+    public SearchDossiersQuery sortedBy(DossierSort order) {
+        return new SearchDossiersQuery(status, dossierTypeCode, referencePrefix, page, size, fieldConditions, scope, order);
     }
 }

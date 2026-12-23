@@ -4,6 +4,7 @@ import be.myrmacta.domain.dossier.model.DossierTypeGroupAclEntry;
 import be.myrmacta.domain.dossier.port.out.DossierTypeGroupAclRepository;
 import java.util.List;
 import java.util.Set;
+import be.myrmacta.infrastructure.security.AccessRightsAuditLog;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,16 +36,23 @@ class JpaDossierTypeGroupAclRepositoryAdapter implements DossierTypeGroupAclRepo
     @Override
     @Transactional
     public void save(DossierTypeGroupAclEntry entry) {
-        repository.findByTenantIdAndDossierTypeCodeAndGroupCode(
-                        entry.tenantId(), entry.dossierTypeCode(), entry.groupCode())
-                .ifPresentOrElse(
-                        existing -> existing.updatePermission(entry.permission()),
-                        () -> repository.save(DossierTypeGroupAclJpaEntity.fromDomain(entry)));
+        var existing = repository.findByTenantIdAndDossierTypeCodeAndGroupCode(
+                entry.tenantId(), entry.dossierTypeCode(), entry.groupCode());
+        AccessRightsAuditLog.typeRight(entry.dossierTypeCode(), "group", entry.groupCode(),
+                existing.map(found -> found.toDomain().permission()).orElse(null), entry.permission());
+        if (existing.isPresent()) {
+            existing.get().updatePermission(entry.permission());
+            return;
+        }
+        repository.save(DossierTypeGroupAclJpaEntity.fromDomain(entry));
     }
 
     @Override
     @Transactional
     public void delete(String tenantId, String dossierTypeCode, String groupCode) {
+        repository.findByTenantIdAndDossierTypeCodeAndGroupCode(tenantId, dossierTypeCode, groupCode)
+                .ifPresent(found -> AccessRightsAuditLog.typeRight(dossierTypeCode, "group", groupCode,
+                        found.toDomain().permission(), null));
         repository.deleteByTenantIdAndDossierTypeCodeAndGroupCode(tenantId, dossierTypeCode, groupCode);
     }
 }

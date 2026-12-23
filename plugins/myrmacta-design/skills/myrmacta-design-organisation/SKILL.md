@@ -13,10 +13,14 @@ une spécification claire des étapes manuelles.
 ## Méthode
 
 1. **Acteurs → groupes** : un groupe par file de travail (par exemple tri, comptabilité, direction). Un groupe local est créé dans
-   Myrmacta ; il peut reprendre un groupe de l'identité (`idpGroup`, paramétrable par environnement). Les membres ne se transportent pas.
+   Myrmacta ; il peut reprendre un groupe de l'identité (`idpGroup`, paramétrable par environnement). Un **responsable** désigné par groupe
+   (Admin → Groupes) confie à une personne les tâches de son groupe. Membres et responsables ne se transportent pas.
 2. **Assignation** : à l'exécution, par la brique de routage ou une réaffectation ; un `candidateGroups` littéral reste accepté dans le
    BPMN. Jamais par expression.
-3. **Rôles et ACL par type de dossier** : qui voit, qui édite. Les décrire dans les étapes manuelles (ACL hors bundle).
+3. **Droits par type de dossier** : qui voit (`VIEW`), qui édite (`EDIT`), accordés de préférence **à un groupe** (Admin → Types de dossier →
+   Accès des groupes) plutôt que personne par personne. Un `candidateGroups` ne donne aucun droit : chaque groupe d'étape a besoin de son
+   accès. Moindre privilège (RGPD, art. 25) ; composer un groupe qui a un accès revient à accorder cet accès. Les droits ne voyagent pas
+   dans le bundle : les lister dans les étapes manuelles.
 4. **Échéances** : un champ `DATE` du type + un réglage (rappel en jours avant terme, groupe d'escalade). Pour une course « traité ou
    échu » dans un process, la brique « Calculer une échéance » et un minuteur en bordure de tâche.
 5. **Calendrier** : jours ouvrables et fériés du tenant (artefact `calendar/<tenant>.json`) :
@@ -34,4 +38,4 @@ qu'un groupe, une ACL ou un réglage du tenant est « configuré » : il est **�
 ## Ce qu'une flavor porte, et ce qu'elle ne porte pas
 
 Porte : groupes (sans membres), échéances, calendrier, workflows « réponse », parcours.
-Ne porte pas : membres des groupes, ACL, réglages du tenant (rétention, alertes SLA, webhooks), secrets. Les lister dans `manual-steps`.
+Ne porte pas : membres et responsables des groupes, ACL (personnes et groupes), réglages du tenant (rétention, alertes SLA, webhooks), secrets. Les lister dans `manual-steps`.

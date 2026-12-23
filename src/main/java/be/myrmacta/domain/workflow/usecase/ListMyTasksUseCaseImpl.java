@@ -18,6 +18,7 @@ import be.myrmacta.domain.workflow.port.out.WorkflowEnginePort;
 import be.myrmacta.domain.workflow.port.out.WorkflowTaskInboxPort;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -125,6 +126,16 @@ public final class ListMyTasksUseCaseImpl implements ListMyTasksUseCase {
         Objects.requireNonNull(actor, "actor");
         Set<String> answered = responsibleGroups(actor.userId());
         return !answered.isEmpty() && inboxPort.isCandidate(taskId, answered);
+    }
+
+    @Override
+    public boolean canTakeOver(AccessContext.User actor, String taskId) {
+        Objects.requireNonNull(actor, "actor");
+        Set<String> answered = new HashSet<>(responsibleGroups(actor.userId()));
+        if (!answered.isEmpty()) {
+            answered.retainAll(groups.groupsOf(actor.userId()));
+        }
+        return !answered.isEmpty() && inboxPort.isCandidate(taskId, Set.copyOf(answered));
     }
 
     private Set<String> responsibleGroups(String userId) {

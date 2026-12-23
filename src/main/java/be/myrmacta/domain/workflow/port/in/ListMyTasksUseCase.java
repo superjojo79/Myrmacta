@@ -25,4 +25,7 @@ public interface ListMyTasksUseCase {
 
     /** §179 — vrai si la tâche est candidate pour un groupe dont l'utilisateur est responsable ; le droit sur le dossier reste à vérifier. */
     boolean supervises(AccessContext.User actor, String taskId);
+
+    /** §179 — vrai si, en plus, il est membre d'un de ces groupes : il peut alors se confier la tâche (§177). */
+    boolean canTakeOver(AccessContext.User actor, String taskId);
 }

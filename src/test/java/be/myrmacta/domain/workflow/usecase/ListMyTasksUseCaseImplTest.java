@@ -271,6 +271,20 @@ class ListMyTasksUseCaseImplTest {
         assertThat(useCase().supervises(actor, "task-2")).isFalse();
     }
 
+    /** Reprendre demande d'être aussi membre d'un des groupes dont on répond. */
+    @Test
+    void team_canTakeOverOnlyAsAMemberOfAGroupHeAnswersFor() {
+        when(groups.list()).thenReturn(List.of(group("COMPTABILITE", SUB), group("RH", SUB)));
+        when(groups.groupsOf(SUB)).thenReturn(Set.of("RH", "DIRECTION"));
+        when(inboxPort.isCandidate("task-1", Set.of("RH"))).thenReturn(true);
+        var actor = AccessContext.user(SUB, Set.of());
+
+        assertThat(useCase().canTakeOver(actor, "task-1")).isTrue();
+
+        when(groups.groupsOf(SUB)).thenReturn(Set.of("DIRECTION"));
+        assertThat(useCase().canTakeOver(actor, "task-1")).isFalse();
+    }
+
     private static UserGroup group(String code, String responsible) {
         return new UserGroup(TENANT, code, code, null, Set.of(), Set.of(responsible));
     }

@@ -528,6 +528,12 @@ class UiAppApiController {
         return displayName == null || displayName.contains("@") ? userId : displayName;
     }
 
+    /** La personne qui tient une tâche ; jamais une adresse e-mail, même quand l'identifiant en a la forme : alors aucun nom. */
+    private static String holderName(Map<String, String> names, String userId) {
+        String name = names.getOrDefault(userId, userId);
+        return name.contains("@") ? null : name;
+    }
+
     private Map<String, String> directoryNames() {
         Map<String, String> names = new java.util.HashMap<>();
         groups.directory().forEach(user -> names.put(user.userId(), publicName(user.userId(), user.displayName())));
@@ -565,7 +571,7 @@ class UiAppApiController {
                 items.add(new TaskItem(task.taskId(), task.name(), task.dossierId(), task.dossierReference(), dossier.dossierTypeCode(),
                         task.assigneeId() != null, scope.actor().userId().equals(task.assigneeId()), task.createdAt(), task.slaRemainingHours(), task.formKey(),
                         task.taskDefinitionKey(), task.workflowStatus(), dossierFields,
-                        team && task.assigneeId() != null ? names.getOrDefault(task.assigneeId(), task.assigneeId()) : null));
+                        team && task.assigneeId() != null ? holderName(names, task.assigneeId()) : null));
             } catch (DossierNotFoundException | be.myrmacta.domain.dossier.model.AccessDeniedException e) {
                 // la tâche d'un dossier que l'utilisateur ne peut pas lire n'est pas montrée
             }
@@ -615,12 +621,10 @@ class UiAppApiController {
     }
 
     private TaskDetailResponse supervised(Scope scope, Dossier dossier, String taskId, String assignee) {
-        UUID linkId = workflows.latest(dossier.id()).map(be.myrmacta.domain.dossier.model.DossierWorkflowLink::id)
-                .orElseThrow(() -> new WorkflowTaskNotFoundException("task"));
-        boolean canTakeOver = assignableUsers.listAssignableUsers(linkId, taskId, scope.actor()).stream()
-                .anyMatch(user -> user.userId().equals(scope.actor().userId()));
-        return new TaskDetailResponse(taskId, dossier.id(), true, false, List.of(), true, canTakeOver,
-                directoryNames().getOrDefault(assignee, assignee));
+        SecurityAuditLog.uiAppApi(scope.viewer().userId(), scope.appId(), "task-supervised-read", "attempt", dossier.id());
+        // le droit sur le dossier est déjà vérifié : il reste à être membre d'un des groupes supervisés de la tâche (§177)
+        return new TaskDetailResponse(taskId, dossier.id(), true, false, List.of(), true, tasks.canTakeOver(scope.actor(), taskId),
+                holderName(directoryNames(), assignee));
     }
 
     static final int WRITE_RATE_PER_MINUTE = 60;

@@ -17,4 +17,6 @@ responsable désigné d'un groupe ([§177](177-responsable-de-groupe-reassignati
 - **Portée.** Le portail applicatif seulement ; la liste « Mes tâches » de l'application principale ne change pas.
 
 **Limites connues.** La liste est paginée avant le filtre par droit sur le dossier : une page peut être creuse (comme
-`…/tasks`). Le nom affiché vient de l'annuaire local ; faute de nom, l'identifiant.
+`…/tasks`). Le nom affiché vient de l'annuaire local ; faute de nom, l'identifiant, et rien s'il a la forme d'une adresse e-mail.
+La pagination avant filtre laisse deviner au responsable le nombre de tâches de son groupe sur des dossiers qu'il ne peut pas
+modifier (pages creuses), sans aucun contenu.

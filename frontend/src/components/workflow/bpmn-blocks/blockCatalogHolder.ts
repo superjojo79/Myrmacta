@@ -1,4 +1,5 @@
 import type { BuildingBlock } from './types'
+import { resetVariableData } from './bpmnVariables'
 import { resetValueSourceCache } from './valueSourceResolver'
 
 // Le Modeler bpmn-js instancie ses modules de façon synchrone : le catalogue est donc chargé avant sa
@@ -10,6 +11,7 @@ let processKey: string | null = null
 export function setBlockCatalog(next: BuildingBlock[]): void {
   blocks = next
   resetValueSourceCache()
+  resetVariableData()
 }
 
 export function getBlocks(): BuildingBlock[] {

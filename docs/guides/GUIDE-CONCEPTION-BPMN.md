@@ -507,6 +507,18 @@ signature sans attente `signatureCompleted`, tâche externe sans question, adres
 « Notifier ») sont **non bloquants** : ils n'empêchent ni l'enregistrement du brouillon ni l'export.
 Catalogue indisponible → l'éditeur retombe sur la palette et le panneau natifs.
 
+**Insérer une variable.** Sous les champs qui lisent des données (formules, requêtes, correspondances, critères,
+règles, sources `variable:`), le menu « Insérer une variable… » propose :
+
+- les champs des types de dossier qui démarrent ce process (un champ sensible n'est jamais proposé à une
+  expression) ;
+- les variables produites par le diagramme ouvert : réponses des questions, résultats des briques ;
+- pour les expressions, les opérateurs et fonctions du JSONata borné.
+
+Le menu ne vérifie pas l'ordre du diagramme : une variable produite par une étape postérieure est proposée aussi.
+Les sorties d'une table de décision DMN et les variables posées au démarrage par un système externe n'y figurent pas.
+L'objet et le message de « Notifier » sont envoyés tels quels : pour y placer des variables, utiliser un gabarit.
+
 > **Import d'un diagramme sans `xmlns:flowable`.** Dès qu'un paramètre de brique est écrit, l'éditeur
 > déclare lui-même `xmlns:flowable` sur `definitions` (D-FLOWABLE-NS) : plus de perte silencieuse du
 > premier attribut.

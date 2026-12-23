@@ -756,6 +756,44 @@ test('E2E-PALETTE-9 brique « Enregistrer des valeurs » : le mapping multiligne
   expect(putBody).toContain('ratio = 1')
 })
 
+test('E2E-PALETTE-11 « Insérer une variable » : au curseur, deux fois de suite, puis enregistré', async ({ page }) => {
+  await mockBlockApis(page)
+  let putBody = ''
+  await page.route('**/api/workflow-bpmn-drafts/otherWorkflow', async (route) => {
+    if (route.request().method() === 'PUT') {
+      putBody = route.request().postData() ?? ''
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ processDefinitionKey: 'otherWorkflow', xml: '', updatedAt: '2026-12-23T00:00:00Z', updatedBy: 'u' }),
+      })
+      return
+    }
+    await route.fulfill({ status: 204, body: '' })
+  })
+  const xml = editableBpmn(
+    'otherWorkflow',
+    '<serviceTask id="map" name="Enrichir" flowable:delegateExpression="${fieldMappingTask}" flowable:fieldMapping="ratio = 1"/>',
+    ['map'],
+  )
+  await openApp(page)
+  await openBpmnEditor(page)
+  await importBpmn(page, xml, 'map')
+  await page.locator('[data-element-id="map"]').click()
+
+  const area = page.getByLabel('Valeurs à enregistrer', { exact: true })
+  const insert = page.getByLabel('Insérer une variable')
+  await area.press('End')
+  await insert.selectOption({ label: 'Date et heure courantes (now)' })
+  await expect(area).toHaveValue('ratio = 1 now')
+  await expect(insert).toHaveValue('')
+  await insert.selectOption({ label: 'Date et heure courantes (now)' })
+  await expect(area).toHaveValue('ratio = 1 now now')
+  await page.getByRole('button', { name: 'Enregistrer le brouillon' }).click()
+  await expect.poll(() => putBody.length > 0).toBe(true)
+  expect(putBody).toContain('ratio = 1 now now')
+})
+
 test('E2E-PALETTE-10 brique « Notifier » : la pièce jointe exige une source, puis s’enregistre avec son nom (issue #183)', async ({
   page,
 }) => {

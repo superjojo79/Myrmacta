@@ -170,7 +170,7 @@ public final class SearchDossiersUseCaseImpl implements SearchDossiersUseCase {
     }
 
     /**
-     * §183 — trier sur un champ range les dossiers par sa valeur, donc la révèle : mêmes champs que la recherche (cherchables,
+     * §185 — trier sur un champ range les dossiers par sa valeur, donc la révèle : mêmes champs que la recherche (cherchables,
      * non sensibles), quel que soit le rôle. À n'appeler qu'après le contrôle de périmètre.
      */
     private DossierSearchPort.Order order(String tenantId, SearchDossiersQuery query) {

@@ -26,7 +26,7 @@ public record FieldCondition(String field, Op op, List<String> values) {
         LTE,
         /** Préfixe insensible à la casse (texte). */
         PREFIX,
-        /** §183 — présence n'importe où, insensible à la casse (texte). */
+        /** §185 — présence n'importe où, insensible à la casse (texte). */
         CONTAINS
     }
 

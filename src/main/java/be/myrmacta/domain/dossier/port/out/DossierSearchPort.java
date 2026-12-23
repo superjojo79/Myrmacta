@@ -100,7 +100,7 @@ public interface DossierSearchPort {
     }
 
     /**
-     * §183 — un tri déjà validé ({@code field} : un champ cherchable et non sensible du type, pour {@code TEXT_FIELD} et
+     * §185 — un tri déjà validé ({@code field} : un champ cherchable et non sensible du type, pour {@code TEXT_FIELD} et
      * {@code NUMBER_FIELD}). Les dossiers sans valeur viennent toujours en dernier.
      */
     record Order(Target target, String field, boolean ascending) {

@@ -3,7 +3,7 @@ package be.myrmacta.domain.dossier.model;
 import java.util.Objects;
 
 /**
- * §183 — le tri d'une liste de dossiers : {@code reference}, {@code createdAt}, {@code status} (celui affiché) ou
+ * §185 — le tri d'une liste de dossiers : {@code reference}, {@code createdAt}, {@code status} (celui affiché) ou
  * {@code fields.<nom>}. Sans tri, la recherche rend les dossiers par date de mise à jour, la plus récente d'abord.
  */
 public record DossierSort(String by, boolean ascending) {

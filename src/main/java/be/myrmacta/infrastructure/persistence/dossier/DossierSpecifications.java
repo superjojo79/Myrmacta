@@ -82,7 +82,7 @@ final class DossierSpecifications {
     }
 
     /**
-     * §183 — l'ordre d'une liste : la valeur demandée (les dossiers sans valeur en dernier), puis l'identifiant pour que la
+     * §185 — l'ordre d'une liste : la valeur demandée (les dossiers sans valeur en dernier), puis l'identifiant pour que la
      * pagination reste stable. Sans tri : la date de mise à jour, la plus récente d'abord.
      */
     static List<Order> orderBy(String tenantId, DossierSearchPort.Order order, Root<DossierJpaEntity> root, CriteriaQuery<?> query,

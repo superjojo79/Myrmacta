@@ -16,4 +16,4 @@ indicateurs et les graphiques d'une interface : `GET aggregates?type=…&aggrega
   de son **dernier** processus ; `mine=true` retient les dossiers créés par l'utilisateur ou dont une tâche active lui est assignée
   (500 tâches assignées au plus, au-delà la demande est refusée).
 - **Limites connues.** Un champ filtré doit être déclaré `searchable` ; sous PostgreSQL seulement pour les champs, comme la recherche.
-  Le tri des listes et le filtre « contient » : [§183](183-tri-et-contient-des-listes-d-une-interface-applicative.md).
+  Le tri des listes et le filtre « contient » : [§185](185-tri-et-contient-des-listes-d-une-interface-applicative.md).

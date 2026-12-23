@@ -1,4 +1,4 @@
-# §183 — Tri et filtre « contient » des listes d'une interface applicative
+# §185 — Tri et filtre « contient » des listes d'une interface applicative
 
 > **Statut :** clos · point de premier niveau · [registre](README.md)
 

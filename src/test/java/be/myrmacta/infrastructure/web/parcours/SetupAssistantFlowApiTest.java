@@ -17,6 +17,7 @@ import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -103,6 +104,37 @@ class SetupAssistantFlowApiTest {
         mockMvc.perform(post("/api/workflow-links/{linkId}/tasks/{taskId}/claim",
                         task.get("linkId").asString(), task.get("taskId").asString()).with(user(alice)).with(csrf()))
                 .andExpect(status().isNoContent());
+    }
+
+    /**
+     * Registre §189 — une table telle que l'assistant et l'éditeur la produisent se publie, et un parcours qui la cite est
+     * ensuite accepté. Sans la publication préalable, l'aperçu la refuse : c'est pourquoi l'assistant publie la table.
+     */
+    @Test
+    void aDecisionTableMadeByTheAssistantIsAcceptedByAParcours() throws Exception {
+        String key = "bareme" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="%1$sDefinitions" name="Barème" namespace="http://myrmacta.be/decisions">
+                  <decision id="%1$s" name="Barème"><decisionTable id="%1$sTable" hitPolicy="FIRST">
+                    <input id="Input_1" label="Montant"><inputExpression id="InputExpression_1" typeRef="double"><text>montant</text></inputExpression></input>
+                    <output id="Output_1" name="%1$sResultat" typeRef="string" />
+                    <rule id="r1"><inputEntry id="u1"><text></text></inputEntry><outputEntry id="l1"><text></text></outputEntry></rule>
+                  </decisionTable></decision>
+                </definitions>""".formatted(key);
+        String preview = """
+                {"key":"p%s","label":"Barème","definition":{"statuses":[{"code":"OUVERT","label":"Ouvert","initial":true,"outcome":"NONE"}],
+                 "allowedDossierStatuses":["OUVERT"],"onStartDossierStatus":null,
+                 "steps":[{"id":"etape1","kind":"DMN","params":{"decisionTableReferenceKey":"%s"}}]}}
+                """.formatted(key, key);
+        assertThat(JSON.readTree(send(post("/api/parcours/preview"), preview, 200)).get("problem").asString()).contains(key);
+
+        String draft = send(put("/api/dmn-decision-drafts/{key}", key), JSON.writeValueAsString(Map.of("xml", xml)), 200);
+        send(post("/api/admin/drafts/DMN/{key}/publish", key),
+                "{\"expectedUpdatedAt\":\"" + JsonPath.read(draft, "$.updatedAt") + "\"}", 200);
+
+        assertThat(JSON.readTree(send(post("/api/parcours/preview"), preview, 200)).path("problem").isMissingNode()
+                || JSON.readTree(send(post("/api/parcours/preview"), preview, 200)).path("problem").isNull()).isTrue();
     }
 
     private String send(MockHttpServletRequestBuilder request, String body, int expected) throws Exception {

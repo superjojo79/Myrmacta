@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import * as dossierTypes from '@/api/dossierTypes'
 import * as drafts from '@/api/drafts'
@@ -25,6 +26,19 @@ vi.mock('@/api/admin')
 vi.mock('@/api/expressions')
 vi.mock('@/api/notificationTemplates')
 vi.mock('@/api/documents')
+/** dmn-js ne tourne pas sous jsdom : le faux canevas rend le XML reçu, ou celui qu'un test impose. */
+const dmn = vi.hoisted(() => ({ xml: null as string | null, failed: false }))
+vi.mock('@/components/workflow/DmnEditorCanvas.vue', () => ({
+  default: defineComponent({
+    props: { dmnXml: { type: String, required: true } },
+    setup(props, { expose }) {
+      // Par défaut, la table telle que l'administrateur la remplit : une entrée nommée et une règle.
+      const filled = () => props.dmnXml.replace('<text></text>', '<text>montant</text>').replace('</decisionTable>', '<rule id="r1"/></decisionTable>')
+      expose({ saveXML: async () => dmn.xml ?? filled(), addInput: async () => true })
+      return () => h('div')
+    },
+  }),
+}))
 vi.mock('@/components/workflow/bpmn-blocks/valueSourceResolver')
 vi.mock('bpmn-js/lib/NavigatedViewer', () => ({
   default: class {
@@ -85,6 +99,8 @@ beforeEach(() => {
   vi.mocked(admin.listDocumentTemplates).mockResolvedValue({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 })
   vi.mocked(schemas.listTaskQuestionSchemas).mockResolvedValue({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 })
   vi.mocked(notifications.listNotificationTemplates).mockResolvedValue({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 })
+  vi.mocked(admin.listConnectorDefinitions).mockResolvedValue([])
+  vi.mocked(admin.listConnectors).mockResolvedValue({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 })
 })
 
 describe('§187 — clés proposées', () => {
@@ -152,7 +168,7 @@ describe('§187 — assistant de mise en service', () => {
     await click(wrapper, 'setup-member-add')
     expect(userGroups.addUserGroupMember).toHaveBeenCalledWith('RH', 'u2')
     await click(wrapper, 'setup-next')
-    expect(wrapper.find('[data-testid="setup-documents"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="setup-connections"]').exists()).toBe(true)
   })
 
   it('saves the steps under the key of the type, with its version, and warns about a task for nobody', async () => {
@@ -166,7 +182,7 @@ describe('§187 — assistant de mise en service', () => {
     await wrapper.get('[data-testid="setup-next"]').element.closest('form')!.dispatchEvent(new Event('submit'))
     await flushPromises()
     expect(parcours.saveParcours).toHaveBeenCalledWith('conge', 'Congé', expect.objectContaining({ dossierTypeCode: 'CONGE' }), 3)
-    expect(wrapper.find('[data-testid="setup-launch"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="setup-follow-up"]').exists()).toBe(true)
   })
 
   it('creates a task form on the spot and gives it to the step that waits for one', async () => {
@@ -196,6 +212,8 @@ describe('§187 — assistant de mise en service', () => {
     await click(wrapper, 'setup-tab-steps')
     expect(wrapper.find('[data-testid="setup-external"]').exists()).toBe(true)
     await click(wrapper, 'setup-next')
+    await wrapper.get('[data-testid="setup-next"]').element.closest('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
     vi.mocked(dossierTypes.updateDossierType).mockResolvedValue({ ...conge, active: true })
     await click(wrapper, 'setup-go')
     expect(parcours.compileParcours).not.toHaveBeenCalled()
@@ -452,5 +470,217 @@ describe('§188 — création sur place et étape « Notifier »', () => {
     await flushPromises()
     expect(admin.createDocumentTemplate).toHaveBeenCalledWith(
       expect.objectContaining({ templateKey: 'accuse-de-reception', label: 'Accusé de réception', locale: undefined }))
+  })
+})
+
+const definitions = [{
+  type: 'http-rest', label: 'HTTP',
+  configSchema: [
+    { name: 'baseUrl', label: 'URL', type: 'URL' as const, required: true },
+    { name: 'authHeaderValue', label: 'Secret', type: 'PASSWORD' as const, required: false },
+  ],
+}]
+const instance = { id: 'c1', tenantId: 't', name: 'COMPTA', connectorType: 'http-rest', enabled: true, config: {}, secretConfigured: { authHeaderValue: true } }
+
+async function submit(wrapper: Awaited<ReturnType<typeof open>>['wrapper'], testid: string) {
+  await wrapper.get(`[data-testid="${testid}"]`).element.closest('form')!.dispatchEvent(new Event('submit'))
+  await flushPromises()
+}
+
+async function openDetails(wrapper: Awaited<ReturnType<typeof open>>['wrapper'], testid: string) {
+  const details = wrapper.get(`[data-testid="${testid}"]`)
+  ;(details.element as HTMLDetailsElement).open = true
+  await details.trigger('toggle')
+  await flushPromises()
+}
+
+async function emptySteps(kind: string) {
+  vi.mocked(dossierTypes.listAllDossierTypes).mockResolvedValue([conge])
+  vi.mocked(parcours.getParcours).mockRejectedValue({ response: { status: 404, data: {} }, isAxiosError: true })
+  vi.mocked(parcours.saveParcours).mockResolvedValue(stored)
+  const { wrapper } = await open('/admin/setup/CONGE')
+  await click(wrapper, 'setup-tab-steps')
+  await click(wrapper, 'step-add')
+  await wrapper.get('[data-testid="step-kind"]').setValue(kind)
+  return wrapper
+}
+
+describe('§189 — connexions', () => {
+  beforeEach(() => {
+    vi.mocked(admin.listConnectorDefinitions).mockResolvedValue(definitions)
+    vi.mocked(admin.listConnectors).mockResolvedValue(page([instance]) as never)
+    vi.mocked(admin.createConnector).mockResolvedValue({ ...instance, id: 'c2', name: 'ERP' } as never)
+  })
+
+  async function connections() {
+    vi.mocked(dossierTypes.listAllDossierTypes).mockResolvedValue([conge])
+    const { wrapper } = await open('/admin/setup/CONGE')
+    await click(wrapper, 'setup-tab-connections')
+    return wrapper
+  }
+
+  it('creates a connection and forgets the secret, which is never shown again', async () => {
+    const wrapper = await connections()
+    const secret = () => wrapper.get('[data-testid="connector-config-field-authHeaderValue"]')
+    expect(secret().attributes('type')).toBe('password')
+    await wrapper.get('[data-testid="setup-connection-name"]').setValue(' ERP ')
+    await wrapper.get('[data-testid="connector-config-field-baseUrl"]').setValue('https://erp.example.org')
+    await secret().setValue('s3cr3t')
+    await submit(wrapper, 'setup-connection-create')
+    expect(admin.createConnector).toHaveBeenCalledWith({
+      name: 'ERP', connectorType: 'http-rest', config: { baseUrl: 'https://erp.example.org', authHeaderValue: 's3cr3t' },
+    })
+    expect((secret().element as HTMLInputElement).value).toBe('')
+    expect(wrapper.html()).not.toContain('s3cr3t')
+  })
+
+  it('says why a connection is refused and keeps the input', async () => {
+    vi.mocked(admin.createConnector).mockRejectedValue({ response: { status: 400, data: { detail: 'URL refusée' } }, isAxiosError: true })
+    const wrapper = await connections()
+    await wrapper.get('[data-testid="setup-connection-name"]').setValue('ERP')
+    await submit(wrapper, 'setup-connection-create')
+    expect(wrapper.get('[data-testid="setup-error"]').text()).toContain('URL refusée')
+    expect((wrapper.get('[data-testid="setup-connection-name"]').element as HTMLInputElement).value).toBe('ERP')
+  })
+
+  it('gives a connection created from the steps to the step that waits for one', async () => {
+    const wrapper = await emptySteps('CONNECTOR')
+    await openDetails(wrapper, 'setup-new-connection')
+    await wrapper.get('[data-testid="setup-connection-name"]').setValue('ERP')
+    vi.mocked(resolver.resolveValueSource).mockResolvedValue([{ value: 'c2', label: 'ERP' }])
+    await submit(wrapper, 'setup-connection-create')
+    await submit(wrapper, 'setup-next')
+    expect(vi.mocked(parcours.saveParcours).mock.calls[0][2].steps[0].params).toEqual({ connectorInstanceId: 'c2' })
+  })
+})
+
+describe('§189 — tables de décision', () => {
+  beforeEach(() => {
+    vi.mocked(workflows.getDeployedDmnXml).mockImplementation(async (key) => (key === 'bareme' ? '<old/>' : null))
+    vi.mocked(workflows.getDmnDraft).mockImplementation(async (key) => (key === 'bareme2' ? ({ decisionKey: key } as never) : null))
+    vi.mocked(workflows.saveDmnDraft).mockImplementation(async (key, xml) => ({ decisionKey: key, xml, updatedAt: 'now', updatedBy: 'u' }))
+    dmn.xml = null
+    dmn.failed = false
+  })
+
+  async function decision() {
+    const wrapper = await emptySteps('DMN')
+    await openDetails(wrapper, 'setup-new-decision')
+    await wrapper.get('[data-testid="setup-decision-label"]').setValue('Barème')
+    await submit(wrapper, 'setup-decision-start')
+    return wrapper
+  }
+
+  it('publishes a new table under a free key and gives it to the step', async () => {
+    const wrapper = await decision()
+    vi.mocked(resolver.resolveValueSource).mockResolvedValue([{ value: 'bareme3', label: 'bareme3' }])
+    await click(wrapper, 'setup-decision-publish')
+    expect(workflows.saveDmnDraft).toHaveBeenCalledWith('bareme3', expect.stringContaining('id="bareme3"'))
+    expect(drafts.publishDraft).toHaveBeenCalledWith('DMN', 'bareme3', 'now')
+    await submit(wrapper, 'setup-next')
+    expect(vi.mocked(parcours.saveParcours).mock.calls[0][2].steps[0].params).toEqual({ decisionTableReferenceKey: 'bareme3' })
+  })
+
+  it.each([
+    ['another key', '<definitions><decision id="bareme"/></definitions>'],
+    ['a second decision', '<definitions><decision id="bareme3"/><decision id="bareme"/></definitions>'],
+    ['no XML', 'x'],
+  ])('refuses a file with %s: it could replace a table in use', async (_case, xml) => {
+    const wrapper = await decision()
+    dmn.xml = xml
+    await click(wrapper, 'setup-decision-publish')
+    expect(wrapper.find('[data-testid="setup-error"]').exists()).toBe(true)
+    expect(workflows.saveDmnDraft).not.toHaveBeenCalled()
+  })
+
+  it('does not publish a table that would decide nothing', async () => {
+    const wrapper = await decision()
+    dmn.xml = '<definitions><decision id="bareme3"><decisionTable><input><inputExpression><text/></inputExpression></input></decisionTable></decision></definitions>'
+    await click(wrapper, 'setup-decision-publish')
+    expect(wrapper.find('[data-testid="setup-error"]').exists()).toBe(true)
+    expect(workflows.saveDmnDraft).not.toHaveBeenCalled()
+  })
+
+  it('does not replace a table published meanwhile, and keeps the input under another key', async () => {
+    const wrapper = await decision()
+    vi.mocked(workflows.getDeployedDmnXml).mockImplementation(async (key) => (key === 'bareme4' ? null : '<other/>'))
+    vi.mocked(workflows.getDmnDraft).mockResolvedValue(null)
+    await click(wrapper, 'setup-decision-publish')
+    expect(wrapper.find('[data-testid="setup-error"]').exists()).toBe(true)
+    expect(drafts.publishDraft).not.toHaveBeenCalled()
+    await click(wrapper, 'setup-decision-publish')
+    expect(drafts.publishDraft).toHaveBeenCalledWith('DMN', 'bareme4', 'now')
+  })
+
+  it('does not overwrite the draft someone else saved under the same key', async () => {
+    const wrapper = await decision()
+    vi.mocked(workflows.getDmnDraft).mockImplementation(async (key) => (key === 'bareme3' ? ({ decisionKey: key, updatedAt: 'theirs' } as never) : null))
+    await click(wrapper, 'setup-decision-publish')
+    expect(workflows.saveDmnDraft).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="setup-error"]').exists()).toBe(true)
+  })
+
+  it('refuses a decision service, which could hide a table in use', async () => {
+    const wrapper = await decision()
+    dmn.xml = '<definitions><decision id="bareme3"/><decisionService id="bareme"/></definitions>'
+    await click(wrapper, 'setup-decision-publish')
+    expect(workflows.saveDmnDraft).not.toHaveBeenCalled()
+  })
+})
+
+describe('§189 — suivi', () => {
+  const dated: DossierType = {
+    ...conge, retentionDays: null, retentionNever: false, slaTargetHours: 48,
+    fieldDefinitions: [{ name: 'echeance', label: 'Échéance', type: 'DATE', required: false }] as never,
+  }
+
+  async function followUp(type = dated) {
+    vi.mocked(dossierTypes.listAllDossierTypes).mockResolvedValue([type])
+    vi.mocked(dossierTypes.getDeadline).mockResolvedValue(null)
+    vi.mocked(userGroups.listUserGroupOptions).mockResolvedValue([])
+    vi.mocked(dossierTypes.updateDossierType).mockResolvedValue(type)
+    const { wrapper } = await open('/admin/setup/CONGE')
+    await click(wrapper, 'setup-tab-followUp')
+    return wrapper
+  }
+
+  it('writes nothing when nothing changed', async () => {
+    const wrapper = await followUp()
+    await submit(wrapper, 'setup-next')
+    expect(dossierTypes.updateDossierType).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="setup-launch"]').exists()).toBe(true)
+  })
+
+  it('removes the SLA target without touching the retention', async () => {
+    const wrapper = await followUp()
+    await wrapper.get('[data-testid="setup-sla"]').setValue('')
+    await submit(wrapper, 'setup-next')
+    expect(dossierTypes.updateDossierType).toHaveBeenCalledWith('CONGE', { clearSlaTargetHours: true })
+  })
+
+  it('asks a confirmation before setting a retention that erases dossiers', async () => {
+    const wrapper = await followUp()
+    await wrapper.get('[data-testid="setup-retention-mode"]').setValue('days')
+    await wrapper.get('[data-testid="setup-retention-days"]').setValue('30')
+    expect(wrapper.get('[data-testid="setup-next"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="setup-retention-confirm"]').setValue(true)
+    // Une autre durée demande une nouvelle confirmation.
+    await wrapper.get('[data-testid="setup-retention-days"]').setValue('1')
+    expect(wrapper.get('[data-testid="setup-next"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="setup-retention-days"]').setValue('30')
+    await wrapper.get('[data-testid="setup-retention-confirm"]').setValue(true)
+    await submit(wrapper, 'setup-next')
+    expect(dossierTypes.updateDossierType).toHaveBeenCalledWith('CONGE', { retentionDays: 30, retentionNever: false })
+  })
+
+  it('does not leave the step with a deadline typed but not saved', async () => {
+    const wrapper = await followUp()
+    await wrapper.get('[data-testid="deadline-field"]').setValue('echeance')
+    await submit(wrapper, 'setup-next')
+    expect(wrapper.find('[data-testid="setup-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="setup-launch"]').exists()).toBe(false)
+    await click(wrapper, 'deadline-save')
+    await submit(wrapper, 'setup-next')
+    expect(wrapper.find('[data-testid="setup-launch"]').exists()).toBe(true)
   })
 })

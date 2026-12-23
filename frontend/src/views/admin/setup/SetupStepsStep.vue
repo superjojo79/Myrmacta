@@ -13,6 +13,8 @@ import { blankDefinition, cleanedDefinition } from '@/components/parcours/defini
 import ParcoursStepsEditor from '@/components/parcours/ParcoursStepsEditor.vue'
 import { validateFieldDefinitions } from '@/dossier/validateFieldDefinitions'
 import { camelFrom, firstFree } from './keys'
+import SetupConnectionPanel from './SetupConnectionPanel.vue'
+import SetupDecisionPanel from './SetupDecisionPanel.vue'
 import SetupDocumentPanel from './SetupDocumentPanel.vue'
 import SetupNotificationPanel from './SetupNotificationPanel.vue'
 import { readProcess } from './useProcess'
@@ -35,7 +37,7 @@ const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const busy = ref(false)
 /** Les panneaux de modèles ne sont montés qu'à l'ouverture : l'éditeur de document est lourd. */
-const open = ref({ document: false, notification: false })
+const open = ref({ connection: false, document: false, notification: false, decision: false })
 
 /** Une tâche confiée à personne, ou à un groupe sans droit de modification, ne pourra pas être traitée par lui. */
 const unassigned = computed(() =>
@@ -85,6 +87,14 @@ function createForm() {
     formLabel.value = ''
     formFields.value = []
   }, 'admin.setup.steps.formError')
+}
+
+/** La connexion ou la table créée sur place remplit la première étape qui l'attend. */
+function resourceCreated(kind: 'CONNECTOR' | 'DMN', value: string) {
+  const param = kind === 'CONNECTOR' ? 'connectorInstanceId' : 'decisionTableReferenceKey'
+  const waiting = definition.value?.steps.find((s) => s.kind === kind && !s.params[param])
+  editor.value?.reload()
+  if (waiting) waiting.params[param] = value
 }
 
 /** Le modèle créé sur place remplit la première étape qui l'attend. */
@@ -153,6 +163,14 @@ function save() {
           <FormDesigner v-model="formFields" mode="task" />
           <button type="submit" :disabled="busy" data-testid="setup-form-create">{{ t('admin.setup.steps.formCreate') }}</button>
         </form>
+      </details>
+      <details data-testid="setup-new-connection" @toggle="open.connection = ($event.target as HTMLDetailsElement).open">
+        <summary>{{ t('admin.setup.connections.create') }}</summary>
+        <SetupConnectionPanel v-if="open.connection" @created="(id) => resourceCreated('CONNECTOR', id)" />
+      </details>
+      <details data-testid="setup-new-decision" @toggle="open.decision = ($event.target as HTMLDetailsElement).open">
+        <summary>{{ t('admin.setup.decisions.create') }}</summary>
+        <SetupDecisionPanel v-if="open.decision" @created="(key) => resourceCreated('DMN', key)" />
       </details>
       <details data-testid="setup-new-document" @toggle="open.document = ($event.target as HTMLDetailsElement).open">
         <summary>{{ t('admin.setup.documents.create') }}</summary>

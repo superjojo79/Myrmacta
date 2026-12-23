@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { clearDeadline, getDeadline, setDeadline } from '@/api/dossierTypes'
 import { listUserGroupOptions, type UserGroupOption } from '@/api/userGroups'
 import { toProblemDetail } from '@/api/http'
@@ -20,6 +20,14 @@ const escalationGroup = ref('')
 const groups = ref<UserGroupOption[]>([])
 const error = ref<string | null>(null)
 const saved = ref(false)
+/** Le réglage en place : ce qui s'en écarte est saisi mais pas enregistré. */
+const stored = ref(snapshot())
+function snapshot() {
+  return JSON.stringify(fieldName.value
+    ? [fieldName.value, Number(reminderDays.value) || 0, reminderDayCount.value, escalationGroup.value]
+    : [])
+}
+defineExpose({ dirty: computed(() => snapshot() !== stored.value) })
 
 async function load() {
   error.value = null
@@ -31,6 +39,7 @@ async function load() {
     reminderDays.value = current?.reminderDays ?? 0
     reminderDayCount.value = current?.reminderDayCount ?? 'CALENDAR'
     escalationGroup.value = current?.escalationGroup ?? ''
+    stored.value = snapshot()
   } catch (err) {
     error.value = toProblemDetail(err).detail ?? t('admin.types.deadline.errors.load')
   }
@@ -53,6 +62,7 @@ async function save() {
         escalationGroup: escalationGroup.value || null,
       })
     }
+    stored.value = snapshot()
     saved.value = true
   } catch (err) {
     error.value = toProblemDetail(err).detail ?? t('admin.types.deadline.errors.save')

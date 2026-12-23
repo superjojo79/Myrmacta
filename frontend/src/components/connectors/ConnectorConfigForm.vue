@@ -61,6 +61,7 @@ function isRequired(field: ConfigField): boolean {
         :value="values[field.name] == null ? '' : String(values[field.name])"
         :required="isRequired(field)"
         autocomplete="off"
+        spellcheck="false"
         rows="6"
         class="connector-config-form__secret-textarea"
         @input="setField(field.name, ($event.target as HTMLTextAreaElement).value)"

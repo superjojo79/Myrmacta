@@ -38,6 +38,14 @@ vi.mock('@bpmn-io/properties-panel/preact/hooks', () => ({
     if (cleanup) hooks.cleanups.push(cleanup)
   },
 }))
+vi.mock('@/api/dossierTypes', () => ({ listAllDossierTypes: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/api/taskQuestionSchemas', () => ({
+  listTaskQuestionSchemas: vi.fn().mockResolvedValue({
+    content: [{ schemaKey: 'avis', fieldDefinitions: [{ name: 'decision' }, { name: 'commentaire' }] }],
+    totalPages: 1,
+    totalElements: 1,
+  }),
+}))
 vi.mock('./valueSourceResolver', () => ({
   resolveValueSourceCached: resolve,
   resetValueSourceCache: vi.fn(),
@@ -435,5 +443,95 @@ describe('table de décision : lecture et écriture de flowable:field', () => {
     expect((services.bpmnFactory as { create: ReturnType<typeof vi.fn> }).create)
       .toHaveBeenCalledWith('bpmn:ExtensionElements', { values: [] })
     expect(task.values()).toHaveLength(1)
+  })
+})
+
+describe('insérer une variable', () => {
+  type Node = { type: string; props: Record<string, unknown> & { children?: unknown } }
+  const all = (node: unknown): Node[] => {
+    if (Array.isArray(node)) return node.flatMap(all)
+    if (!node || typeof node !== 'object') return []
+    return [node as Node, ...all((node as Node).props.children)]
+  }
+  const select = (node: unknown) => all(node).find((n) => n.type === 'select')!
+  const choose = (node: unknown, label: string) => {
+    const option = all(node).find((n) => n.type === 'option' && [n.props.children].flat().join('') === label)!
+    const target = { value: option.props.value as string }
+    ;(select(node).props.onChange as (e: unknown) => void)({ target })
+    return target
+  }
+  const user = () => ({
+    businessObject: { $type: 'bpmn:UserTask', get: (k: string) => (k === 'flowable:formKey' ? 'user-question:avis' : undefined) },
+  })
+
+  beforeEach(() => {
+    services.elementRegistry = { getAll: () => [user()] }
+  })
+
+  async function insertFor(el: unknown, id: string) {
+    const entry = component(BlockPropertiesProvider, el, id) as unknown as (props: { element: unknown }) => unknown
+    hooks.state = []
+    hooks.cursor = 0
+    expect(entry({ element: el })).toBeNull()
+    await vi.waitFor(() => expect(hooks.state[0]).toBeDefined())
+    hooks.cursor = 0
+    return entry({ element: el })
+  }
+
+  it('écrit la variable choisie dans le paramètre, et le menu revient à son invite', async () => {
+    const el = element('bpmn:ServiceTask', { 'flowable:delegateExpression': '${notificationDispatchTask}' })
+    const node = await insertFor(el, 'block-notificationTo-insert')
+    expect(select(node).props['aria-label']).toBe('Insérer une variable')
+    const target = choose(node, 'decision')
+    expect(target.value).toBe('')
+    expect(modeling.updateModdleProperties).toHaveBeenLastCalledWith(el, el.businessObject, {
+      'flowable:notificationTo': 'variable:decision',
+    })
+  })
+
+  it('insère au curseur de ce qui est tapé dans le champ, même pas encore enregistré', async () => {
+    const base = TEST_BLOCKS[0]
+    setBlockCatalog([
+      {
+        ...base,
+        id: 'evaluate-expression',
+        marker: { ...base.marker, delegate: 'businessExpressionTask' },
+        parameters: [{ ...base.parameters[1], name: 'formula' }],
+      },
+    ])
+    const field = document.createElement('input')
+    field.id = 'bio-properties-panel-block-formula'
+    field.value = 'a + '
+    document.body.append(field)
+    field.setSelectionRange(4, 4)
+    const el = element('bpmn:ServiceTask', { 'flowable:delegateExpression': '${businessExpressionTask}' })
+    choose(await insertFor(el, 'block-formula-insert'), 'decision')
+    expect(modeling.updateModdleProperties).toHaveBeenLastCalledWith(el, el.businessObject, {
+      'flowable:formula': 'a + variables.decision',
+    })
+    field.remove()
+  })
+
+  it('propose la source d’un signataire et ignore l’invite', async () => {
+    const el = element('bpmn:ServiceTask', { 'flowable:delegateExpression': '${signatureRequestTask}' }, [
+      { source: '', kind: 'EXTERNAL', required: 'true', name: '' },
+    ])
+    const node = await insertFor(el, 'block-signer-0-source-insert')
+    ;(select(node).props.onChange as (e: unknown) => void)({ target: { value: '' } })
+    expect(written).not.toHaveBeenCalled()
+    choose(node, 'commentaire')
+    expect(written).toHaveBeenCalled()
+  })
+
+  it('pas de menu quand il n’y a rien à proposer', async () => {
+    services.elementRegistry = { getAll: () => [] }
+    const el = element('bpmn:ServiceTask', { 'flowable:delegateExpression': '${notificationDispatchTask}' })
+    expect(await insertFor(el, 'block-notificationTo-insert')).toBeNull()
+  })
+
+  it('dit qu’un message est envoyé tel quel et n’y propose rien', () => {
+    const el = element('bpmn:ServiceTask', { 'flowable:delegateExpression': '${notificationDispatchTask}' })
+    const ids = groups(BlockPropertiesProvider, el).flatMap((g) => g.entries ?? []).map((e) => e.id)
+    expect(ids).not.toContain('block-notificationBody-insert')
   })
 })

@@ -28,10 +28,10 @@ sans objet
 | Lot | Contenu | Statut (à faire, en cours, livré) | PR |
 |---|---|---|---|
 | 1 | Règles des champs d'un type de dossier ; gabarits de notification | livré | ci-jointe |
-| 2 | Panneau « Brique » de l'éditeur BPMN (formules, correspondances, sources `dossierField:`/`variable:`, textes de notification), variables déduites du diagramme ouvert et du type de dossier | à faire | |
+| 2 | Panneau « Brique » de l'éditeur BPMN (formules, correspondances, sources `dossierField:`/`variable:`, sources de notification), variables déduites du diagramme ouvert et du type de dossier. Objet et message d'une notification : envoyés tels quels, pas de menu | livré | ci-jointe |
 | 3 | Modèles de documents (champs du type, mode source), paramètres libres restants du concepteur de parcours, éditeur DMN | à faire | |
 
-Prochaine action : lot 2.
+Prochaine action : lot 3.
 
 ## Preuves
 

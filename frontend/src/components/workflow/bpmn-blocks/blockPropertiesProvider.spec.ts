@@ -174,7 +174,7 @@ describe('blockPropertiesProvider', () => {
     const signers = groups[2] as unknown as { items: Array<{ label: string; entries: unknown[] }>; add: () => void }
     expect(signers.items).toHaveLength(1)
     expect(signers.items[0].label).toBe('Client')
-    expect(signers.items[0].entries).toHaveLength(5)
+    expect(signers.items[0].entries).toHaveLength(6)
   })
 
   it('« Avancé » : replié pour une brique, ouvert pour une tâche brute (S-UI-4, S-UI-5, S-UI-8)', () => {

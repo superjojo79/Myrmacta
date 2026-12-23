@@ -84,7 +84,8 @@ Pour un type simple, l'assistant évite de passer d'écran en écran. Six étape
 6. **La mise en service** : relecture du diagramme, activation des modèles, publication du processus, puis activation du
    type **seulement si le bilan ne signale aucun autre blocage**. Un modèle nouveau est activé d'office. Un brouillon qui
    remplace un modèle en service, ou lui ajoute une langue ou une variante, n'est activé **que si vous le cochez** ;
-   l'écran nomme les autres types touchés. Une confirmation est demandée avant de remplacer un processus publié
+   l'écran nomme les autres types touchés. La mise en service est refusée si une étape ne trouverait pas son modèle dans la langue et la
+   variante demandées. Une confirmation est demandée avant de remplacer un processus publié
    différent ou un brouillon en attente. Vient ensuite « Ouvrir un dossier d'essai » : à la création, le dossier passe au
    statut `OUVERT` et son workflow démarre. Si le démarrage est refusé, le dossier reste créé et l'écran y mène.
 

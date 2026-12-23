@@ -12,14 +12,14 @@ import { firstFree, slugFrom } from './keys'
 
 /** §187 — création sur place d'un modèle de document, en brouillon : il n'est activé qu'à la mise en service. */
 defineProps<{ type: DossierType }>()
-const emit = defineEmits<{ created: [key: string] }>()
+const emit = defineEmits<{ created: [key: string, locale: string, variant: string] }>()
 const { t } = useI18n()
 
 const templates = ref<DocumentTemplate[]>([])
 /** Clé d'un modèle existant auquel ajouter une langue ou une variante ; vide pour un nouveau modèle. */
 const existing = ref('')
 const label = ref('')
-const locale = ref('fr')
+const locale = ref('')
 const variant = ref('')
 const content = ref('<p>Contenu</p>')
 const sampleVariables = ref<Record<string, unknown>>({})
@@ -48,13 +48,14 @@ async function create() {
       variantKey: variant.value.trim() || undefined,
       htmlContent: content.value,
     })
+    const created = [templateKey, locale.value.trim(), variant.value.trim()] as const
     notice.value = t('admin.setup.documents.created', { label: label.value.trim() })
     existing.value = ''
     label.value = ''
     variant.value = ''
     content.value = '<p>Contenu</p>'
     await load()
-    emit('created', templateKey)
+    emit('created', ...created)
   } catch (err) {
     error.value = toProblemDetail(err).detail ?? t('admin.setup.documents.error')
   } finally {

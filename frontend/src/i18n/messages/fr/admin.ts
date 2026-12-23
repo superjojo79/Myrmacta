@@ -335,10 +335,12 @@ export default {
     },
     launch: {
       templates: 'Modèles en brouillon utilisés par les étapes :',
+      templatesChanged: 'Les modèles des étapes ont changé depuis l’affichage : relisez la liste puis relancez.',
+      unresolved: 'L’étape « {step} » ne trouverait pas le modèle {key} (langue {locale}, variante {variant}) : réglez la langue ou la variante de l’étape, ou cochez la version à activer.',
       kinds: { document: 'document', notification: 'e-mail' },
       newTemplate: '— nouveau, activé à la mise en service.',
       replaceTemplate: 'Activer et remplacer la version {version} en service',
-      addTemplate: 'Activer cette nouvelle langue ou variante d’un modèle en service',
+      addTemplate: 'Activer cette version d’un modèle déjà utilisé',
       draftAuthor: '(brouillon de {author})',
       usedBy: 'Ce modèle sert aussi aux types : {types}.',
       help: 'Relisez le processus. La mise en service le publie, puis active le type si rien d’autre ne bloque.',

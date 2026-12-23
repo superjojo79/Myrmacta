@@ -268,7 +268,7 @@ describe('§187 — assistant de mise en service', () => {
 
 const page = <T>(content: T[]) => ({ content, page: 0, size: 100, totalElements: content.length, totalPages: 1 })
 const version = (status: string, n: number, extra = {}) => ({
-  id: `${status}-${n}`, templateKey: 'accuse', variantKey: null, locale: 'fr', label: 'Accusé', version: n, status,
+  id: `${status}-${n}`, templateKey: 'accuse', variantKey: null, locale: null as string | null, label: 'Accusé', version: n, status, updatedAt: 't',
   updatedBy: 'bob', ...extra,
 })
 const withTemplates: parcours.ParcoursView = {
@@ -282,9 +282,9 @@ const withTemplates: parcours.ParcoursView = {
   },
 }
 
-async function launchWithTemplates(documents: object[], mails: object[]) {
+async function launchWithTemplates(documents: object[], mails: object[], definition = withTemplates.definition) {
   vi.mocked(dossierTypes.listAllDossierTypes).mockResolvedValue([conge, { ...conge, code: 'ABSENCE', label: 'Absence', workflowKey: 'absence' }])
-  vi.mocked(parcours.getParcours).mockResolvedValue(withTemplates)
+  vi.mocked(parcours.getParcours).mockResolvedValue({ ...withTemplates, definition })
   vi.mocked(dossierTypes.updateDossierType).mockResolvedValue({ ...conge, active: true })
   vi.mocked(admin.listDocumentTemplates).mockResolvedValue(page(documents) as never)
   vi.mocked(notifications.listNotificationTemplates).mockResolvedValue(page(mails) as never)
@@ -307,7 +307,7 @@ describe('§188 — modèles à la mise en service', () => {
   it('replaces a template in use only when ticked, and names the other types that use it', async () => {
     vi.mocked(workflows.getDeployedBpmnXml).mockImplementation(async (key) => (key === 'absence'
       ? '<definitions xmlns:flowable="http://flowable.org/bpmn"><serviceTask flowable:documentType="accuse"/></definitions>' : null))
-    const wrapper = await launchWithTemplates([version('ACTIVE', 1), version('DRAFT', 2)], [])
+    const wrapper = await launchWithTemplates([version('ACTIVE', 1), version('DRAFT', 2)], [version('ACTIVE', 1, { id: 'n0', templateKey: 'avis' })])
     const listed = wrapper.get('[data-testid="setup-template"]').text()
     expect(listed).toContain('Absence')
     expect(listed).toContain('bob')
@@ -323,9 +323,43 @@ describe('§188 — modèles à la mise en service', () => {
     expect(wrapper.find('[data-testid="setup-templates"]').exists()).toBe(false)
   })
 
+  it('never puts a withdrawn template back without a tick', async () => {
+    const archived = await launchWithTemplates([version('DRAFT', 1), version('ARCHIVED', 2)], [])
+    expect(archived.find('[data-testid="setup-templates"]').exists()).toBe(false)
+    const newer = await launchWithTemplates([version('ARCHIVED', 1), version('DRAFT', 2)], [])
+    expect(newer.find('[data-testid="setup-template-replace"]').exists()).toBe(true)
+  })
+
+  it('refuses to publish a step whose language no activated template covers', async () => {
+    const wrapper = await launchWithTemplates([version('DRAFT', 1, { locale: 'fr' })], [version('DRAFT', 1, { id: 'n1', templateKey: 'avis' })])
+    expect(wrapper.get('[data-testid="setup-unresolved"]').text()).toContain('accuse')
+    expect(wrapper.get('[data-testid="setup-go"]').attributes('disabled')).toBeDefined()
+    const frenchStep = { ...withTemplates.definition, steps: [{ ...withTemplates.definition.steps[0]!, params: { documentType: 'accuse', documentLocale: 'fr' } }] }
+    const fine = await launchWithTemplates([version('DRAFT', 1, { locale: 'fr' })], [], frenchStep)
+    expect(fine.find('[data-testid="setup-unresolved"]').exists()).toBe(false)
+  })
+
+  it('stops when a draft changed since it was shown', async () => {
+    const wrapper = await launchWithTemplates([version('DRAFT', 1)], [version('DRAFT', 1, { id: 'n1', templateKey: 'avis' })])
+    vi.mocked(admin.listDocumentTemplates).mockResolvedValue(page([version('DRAFT', 1, { updatedAt: 'later' })]) as never)
+    await click(wrapper, 'setup-go')
+    expect(wrapper.find('[data-testid="setup-error"]').exists()).toBe(true)
+    expect(admin.activateDocumentTemplate).not.toHaveBeenCalled()
+    expect(parcours.compileParcours).not.toHaveBeenCalled()
+  })
+
+  it('does not publish while the templates cannot be read', async () => {
+    vi.mocked(admin.listDocumentTemplates).mockRejectedValue(new Error('down'))
+    vi.mocked(dossierTypes.listAllDossierTypes).mockResolvedValue([conge])
+    vi.mocked(parcours.getParcours).mockResolvedValue(withTemplates)
+    const { wrapper } = await open('/admin/setup/CONGE')
+    await click(wrapper, 'setup-tab-launch')
+    expect(wrapper.get('[data-testid="setup-go"]').attributes('disabled')).toBeDefined()
+  })
+
   it('does not publish when an activation is refused', async () => {
     vi.mocked(admin.activateDocumentTemplate).mockRejectedValue({ response: { status: 409, data: { detail: 'refusé' } }, isAxiosError: true })
-    const wrapper = await launchWithTemplates([version('DRAFT', 1)], [])
+    const wrapper = await launchWithTemplates([version('DRAFT', 1)], [version('ACTIVE', 1, { id: 'n0', templateKey: 'avis' })])
     await click(wrapper, 'setup-go')
     expect(wrapper.get('[data-testid="setup-error"]').text()).toContain('refusé')
     expect(parcours.compileParcours).not.toHaveBeenCalled()
@@ -374,10 +408,30 @@ describe('§188 — création sur place et étape « Notifier »', () => {
     await wrapper.get('[data-testid="setup-notification-create"]').element.closest('form')!.dispatchEvent(new Event('submit'))
     await flushPromises()
     expect(notifications.createNotificationTemplate).toHaveBeenCalledWith(expect.objectContaining(
-      { templateKey: 'avis-rendu-2', label: 'Avis rendu', locale: 'fr', subject: 'Objet', textBody: 'Corps', htmlBody: null }))
+      { templateKey: 'avis-rendu-2', label: 'Avis rendu', subject: 'Objet', textBody: 'Corps', htmlBody: null }))
     await wrapper.get('[data-testid="setup-next"]').element.closest('form')!.dispatchEvent(new Event('submit'))
     await flushPromises()
     expect(vi.mocked(parcours.saveParcours).mock.calls[0][2].steps[0].params.notificationTemplate).toBe('avis-rendu-2')
+  })
+
+  it('carries the language and variant of a created template to the step', async () => {
+    vi.mocked(parcours.saveParcours).mockResolvedValue(stored)
+    const wrapper = await stepsPage()
+    const details = wrapper.get('[data-testid="setup-new-notification"]')
+    ;(details.element as HTMLDetailsElement).open = true
+    await details.trigger('toggle')
+    await flushPromises()
+    await wrapper.get('[data-testid="setup-notification-label"]').setValue('Avis')
+    await wrapper.get('[data-testid="setup-notification-locale"]').setValue('fr')
+    await wrapper.get('[data-testid="setup-notification-variant"]').setValue('court')
+    await wrapper.get('[data-testid="setup-notification-subject"]').setValue('Objet')
+    await wrapper.get('[data-testid="setup-notification-text"]').setValue('Corps')
+    await wrapper.get('[data-testid="setup-notification-create"]').element.closest('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    await wrapper.get('[data-testid="setup-next"]').element.closest('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(vi.mocked(parcours.saveParcours).mock.calls[0][2].steps[0].params).toEqual(expect.objectContaining(
+      { notificationTemplate: 'avis', notificationLocale: 'fr', notificationVariant: 'court' }))
   })
 
   it('previews with sample values of the fields, and creates a document template from its own tab', async () => {
@@ -397,6 +451,6 @@ describe('§188 — création sur place et étape « Notifier »', () => {
     await wrapper.get('[data-testid="setup-document-create"]').element.closest('form')!.dispatchEvent(new Event('submit'))
     await flushPromises()
     expect(admin.createDocumentTemplate).toHaveBeenCalledWith(
-      expect.objectContaining({ templateKey: 'accuse-de-reception', label: 'Accusé de réception', locale: 'fr' }))
+      expect.objectContaining({ templateKey: 'accuse-de-reception', label: 'Accusé de réception', locale: undefined }))
   })
 })

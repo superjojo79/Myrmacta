@@ -88,11 +88,17 @@ function createForm() {
 }
 
 /** Le modèle créé sur place remplit la première étape qui l'attend. */
-function templateCreated(kind: 'DOCUMENT' | 'NOTIFY', param: string, key: string) {
+function templateCreated(kind: 'DOCUMENT' | 'NOTIFY', key: string, locale: string, variant: string) {
+  const [param, prefix] = kind === 'DOCUMENT' ? ['documentType', 'document'] : ['notificationTemplate', 'notification']
   const waiting = definition.value?.steps.find((s) => s.kind === kind && !s.params[param])
   editor.value?.reload()
   if (waiting) {
     waiting.params[param] = key
+    // Sans la langue et la variante, l'exécution ne retrouverait pas le modèle créé.
+    for (const [name, value] of [[`${prefix}Locale`, locale], [`${prefix}Variant`, variant]]) {
+      if (value) waiting.params[name] = value
+      else delete waiting.params[name]
+    }
     // Un gabarit part par e-mail seul et remplace l'objet et le message.
     if (kind === 'NOTIFY') {
       waiting.params.notificationChannels = 'EMAIL'
@@ -150,11 +156,11 @@ function save() {
       </details>
       <details data-testid="setup-new-document" @toggle="open.document = ($event.target as HTMLDetailsElement).open">
         <summary>{{ t('admin.setup.documents.create') }}</summary>
-        <SetupDocumentPanel v-if="open.document" :type="type" @created="templateCreated('DOCUMENT', 'documentType', $event)" />
+        <SetupDocumentPanel v-if="open.document" :type="type" @created="(...args) => templateCreated('DOCUMENT', ...args)" />
       </details>
       <details data-testid="setup-new-notification" @toggle="open.notification = ($event.target as HTMLDetailsElement).open">
         <summary>{{ t('admin.setup.notifications.create') }}</summary>
-        <SetupNotificationPanel v-if="open.notification" :type="type" @created="templateCreated('NOTIFY', 'notificationTemplate', $event)" />
+        <SetupNotificationPanel v-if="open.notification" :type="type" @created="(...args) => templateCreated('NOTIFY', ...args)" />
       </details>
     </template>
   </div>

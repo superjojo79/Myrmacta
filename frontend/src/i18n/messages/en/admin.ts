@@ -337,10 +337,12 @@ const admin: typeof fr = {
     },
     launch: {
       templates: 'Draft templates used by the steps:',
+      templatesChanged: 'The templates used by the steps changed since they were displayed: review the list and try again.',
+      unresolved: 'Step “{step}” would not find template {key} (language {locale}, variant {variant}): set the language or variant on the step, or tick the version to activate.',
       kinds: { document: 'document', notification: 'e-mail' },
       newTemplate: '— new, activated on go-live.',
       replaceTemplate: 'Activate and replace version {version} now in use',
-      addTemplate: 'Activate this new language or variant of a template in use',
+      addTemplate: 'Activate this version of a template already used',
       draftAuthor: '(draft by {author})',
       usedBy: 'This template is also used by the types: {types}.',
       help: 'Review the process. Going live publishes it, then activates the type if nothing else blocks it.',

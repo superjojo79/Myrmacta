@@ -12,8 +12,12 @@ variante, objet et message).
   publication du processus, qui refuse un modèle inactif.
 - **Un modèle en service n'est jamais remplacé sans geste.** Les modèles sont partagés entre types. Un brouillon d'une clé
   qui a déjà une version active (nouvelle version, langue ou variante) n'est activé que s'il est coché ; l'écran donne son
-  auteur et les autres types dont le processus publié, ou la liste des modèles autorisés, le désigne. Un brouillon plus
-  ancien que la version active est ignoré. Une clé sans version active est activée d'office.
+  auteur et les autres types dont le processus publié, ou la liste des modèles autorisés, le désigne. Il en va de même
+  d'une clé dont une version est archivée. Un brouillon plus ancien qu'une version publiée (active ou archivée) est ignoré.
+  Seule une clé jamais publiée est activée d'office.
+- **Relecture au clic.** Les modèles sont relus juste avant l'activation ; un écart avec l'écran arrête la mise en service.
+- **Langue et variante.** Le modèle créé sur place les reporte sur l'étape. La mise en service est refusée si une étape ne
+  trouverait aucune version, selon la cascade du serveur (hors valeur `variable:`, connue à l'exécution seulement).
 - **Clés générées** en minuscules et tirets (forme exigée des gabarits de notification), différentes des clés connues.
 - **Destinataire issu d'une saisie** (`dossierField:`, `variable:`) : possible comme dans le BPMN (§93), signalé à l'écran.
 - **Champs sensibles dans les modèles de documents** : pas de blocage côté serveur (choix de l'auteur, responsabilité de

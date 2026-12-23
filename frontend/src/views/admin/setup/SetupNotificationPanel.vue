@@ -19,13 +19,13 @@ import { firstFree, slugFrom } from './keys'
 
 /** §187 — création sur place d'un gabarit d'e-mail, en brouillon : il n'est activé qu'à la mise en service. */
 const props = defineProps<{ type: DossierType }>()
-const emit = defineEmits<{ created: [key: string] }>()
+const emit = defineEmits<{ created: [key: string, locale: string, variant: string] }>()
 const { t } = useI18n()
 
 const templates = ref<NotificationTemplate[]>([])
 const existing = ref('')
 const label = ref('')
-const locale = ref('fr')
+const locale = ref('')
 const variant = ref('')
 const subject = ref('')
 const textBody = ref('')
@@ -91,6 +91,7 @@ function create() {
       textBody: textBody.value,
       htmlBody: htmlBody.value || null,
     })
+    const created = [templateKey, locale.value.trim(), variant.value.trim()] as const
     notice.value = t('admin.setup.notifications.created', { label: label.value.trim() })
     existing.value = ''
     label.value = ''
@@ -100,7 +101,7 @@ function create() {
     htmlBody.value = ''
     preview.value = null
     await load()
-    emit('created', templateKey)
+    emit('created', ...created)
   })
 }
 

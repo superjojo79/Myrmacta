@@ -9,7 +9,7 @@ import { toProblemDetail } from '@/api/http'
 import type { DossierType } from '@/api/types'
 import BpmnCanvas from '@/components/workflow/BpmnCanvas.vue'
 import { fixLink } from '../readinessLinks'
-import { activate, planTemplates, type PendingTemplate } from './templatePlan'
+import { activate, fingerprint, planTemplates, toActivate, unresolved, type TemplatePlan } from './templatePlan'
 import { readProcess, type TypeProcess } from './useProcess'
 
 /** §187 — étape 4 : relecture, publication du processus puis activation du type, seulement si rien d'autre ne bloque. */
@@ -22,7 +22,11 @@ const preview = ref<CompileResult | null>(null)
 const draft = ref<PendingDraft | null>(null)
 const report = ref<DossierTypeReadiness | null>(null)
 const confirmed = ref(false)
-const templates = ref<PendingTemplate[]>([])
+const emptyPlan: TemplatePlan = { drafts: [], uses: [], active: {} }
+const plan = ref<TemplatePlan>(emptyPlan)
+/** Tant que les modèles n'ont pas été lus, rien n'est publié. */
+const planLoaded = ref(false)
+const templates = computed(() => plan.value.drafts)
 /** Brouillons qui remplacent un modèle en service : activés seulement si on les coche. */
 const chosen = ref<string[]>([])
 const inService = ref(false)
@@ -34,11 +38,13 @@ const busy = ref(false)
 /** Publier par-dessus un processus différent ou un brouillon d'autrui perd quelque chose : on le fait confirmer. */
 const replaces = computed(() => !!process.value?.deployedXml && !!preview.value && process.value.deployedXml !== preview.value.xml)
 const needsConfirmation = computed(() => replaces.value || !!draft.value || (!!preview.value && sharedWith.value.length > 0))
+const missing = computed(() => unresolved(plan.value, chosen.value))
 const hasProcess = computed(() => !!process.value && (!!process.value.parcours || process.value.external))
 const canLaunch = computed(() =>
-  !busy.value && hasProcess.value && !preview.value?.problem && (!needsConfirmation.value || confirmed.value))
+  !busy.value && planLoaded.value && !missing.value.length && hasProcess.value && !preview.value?.problem && (!needsConfirmation.value || confirmed.value))
 
 async function load() {
+  planLoaded.value = false
   const key = props.type.workflowKey
   process.value = await readProcess(key)
   const parcours = process.value.parcours
@@ -47,7 +53,8 @@ async function load() {
   sharedWith.value = (await listAllDossierTypes())
     .filter((other) => other.workflowKey === key && other.code !== props.type.code)
     .map((other) => other.label)
-  templates.value = parcours ? await planTemplates(parcours.definition, props.type) : []
+  plan.value = parcours ? await planTemplates(parcours.definition, props.type) : emptyPlan
+  planLoaded.value = true
   chosen.value = []
   confirmed.value = false
 }
@@ -61,6 +68,10 @@ function shared(): string {
 }
 
 function fail(err: unknown) {
+  if (err instanceof Error && err.message === 'templates-changed') {
+    error.value = t('admin.setup.launch.templatesChanged')
+    return
+  }
   error.value = toProblemDetail(err).detail ?? t('admin.setup.launch.error')
 }
 
@@ -68,7 +79,9 @@ async function publish() {
   const parcours = process.value?.parcours
   if (!parcours) return
   // La publication refuse un modèle non actif : ils sont activés d'abord.
-  for (const item of templates.value.filter((p) => !p.keyInUse || chosen.value.includes(p.id))) await activate(item)
+  const fresh = await planTemplates(parcours.definition, props.type)
+  if (fingerprint(fresh) !== fingerprint(plan.value)) throw new Error('templates-changed')
+  for (const item of toActivate(fresh, chosen.value)) await activate(item)
   const compiled = await compileParcours(parcours.key, false, !!draft.value)
   await publishDraft('BPMN', parcours.key, compiled.draftUpdatedAt as string)
 }
@@ -134,6 +147,12 @@ onMounted(() => load().catch(fail))
         </li>
       </ul>
     </div>
+
+    <ul v-if="missing.length" class="warn" data-testid="setup-unresolved">
+      <li v-for="(use, index) in missing" :key="index">
+        {{ t('admin.setup.launch.unresolved', { step: use.stepName, key: use.key, locale: use.locale ?? '—', variant: use.variant ?? '—' }) }}
+      </li>
+    </ul>
 
     <div v-if="needsConfirmation" class="warn" data-testid="setup-replace">
       <p v-if="replaces">{{ t('admin.setup.launch.replaces') }}</p>

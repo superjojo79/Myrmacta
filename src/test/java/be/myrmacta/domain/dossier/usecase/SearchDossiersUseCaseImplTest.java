@@ -309,4 +309,68 @@ class SearchDossiersUseCaseImplTest {
                 AccessContext.user("u", Set.of("USER"))))
                 .isInstanceOf(be.myrmacta.domain.dossier.model.InvalidDossierSearchException.class);
     }
+
+    private DossierSearchPort.Order orderFor(String type, String sort) {
+        useCase.search(TENANT,
+                SearchDossiersQuery.of(null, type, null, 0, 20).sortedBy(be.myrmacta.domain.dossier.model.DossierSort.parse(sort)),
+                AccessContext.user("admin", Set.of("TENANT_ADMIN")));
+        ArgumentCaptor<DossierSearchPort.Filter> filter = ArgumentCaptor.forClass(DossierSearchPort.Filter.class);
+        verify(searchPort, org.mockito.Mockito.atLeastOnce()).search(eq(TENANT), filter.capture(), eq(0), eq(20));
+        return filter.getValue().order();
+    }
+
+    @Test
+    void theSortIsTypedAndHandedToThePort() {
+        typeWithFields();
+        var target = DossierSearchPort.Order.Target.class;
+        assertThat(orderFor(null, "reference,asc")).isEqualTo(new DossierSearchPort.Order(DossierSearchPort.Order.Target.REFERENCE, null, true));
+        assertThat(orderFor("SIN", "createdAt,desc")).isEqualTo(new DossierSearchPort.Order(DossierSearchPort.Order.Target.CREATED_AT, null, false));
+        assertThat(orderFor("SIN", "status,asc").target()).isEqualTo(DossierSearchPort.Order.Target.STATUS);
+        assertThat(orderFor("SIN", "fields.montant,desc"))
+                .isEqualTo(new DossierSearchPort.Order(DossierSearchPort.Order.Target.NUMBER_FIELD, "montant", false));
+        assertThat(orderFor("SIN", "fields.contrat,asc"))
+                .isEqualTo(new DossierSearchPort.Order(DossierSearchPort.Order.Target.TEXT_FIELD, "contrat", true));
+        assertThat(target.getEnumConstants()).hasSize(5);
+    }
+
+    @Test
+    void aSortNeverRanksWhatIsNotSearchable() {
+        typeWithFields();
+        for (String sort : new String[] {"fields.note,asc", "fields.ghost,asc", "label,asc", "fields.,asc", "montant,asc"}) {
+            assertThatThrownBy(() -> orderFor("SIN", sort)).as(sort)
+                    .isInstanceOf(be.myrmacta.domain.dossier.model.InvalidDossierSearchException.class);
+        }
+        assertThatThrownBy(() -> orderFor(null, "fields.contrat,asc")).hasMessageContaining("unsupported sort");
+        assertThatThrownBy(() -> orderFor("NOPE", "fields.contrat,asc")).hasMessageContaining("cannot be sorted");
+        verify(searchPort, never()).search(any(), any(), anyInt(), anyInt());
+    }
+
+    @Test
+    void aSensitiveFieldIsNeverSortedEvenByAnAdministrator() {
+        when(typeRepository.findByCode(TENANT, "SIN")).thenReturn(java.util.Optional.of(new DossierType(
+                UUID.randomUUID(), TENANT, "SIN", "Sinistre", "wf", true, true,
+                List.of(new be.myrmacta.domain.dossier.model.FieldDefinition("iban", "iban",
+                        be.myrmacta.domain.dossier.model.FieldType.STRING, false, null, null, null, true)),
+                null, false, null, "t", "t")));
+        assertThatThrownBy(() -> orderFor("SIN", "fields.iban,asc")).hasMessageContaining("cannot be sorted");
+    }
+
+    @Test
+    void aSortWithoutADirectionOrTooLongIsRefused() {
+        for (String sort : new String[] {"reference", "reference,up", "reference,", ",asc", "x".repeat(201) + ",asc"}) {
+            assertThatThrownBy(() -> be.myrmacta.domain.dossier.model.DossierSort.parse(sort)).as(sort)
+                    .isInstanceOf(be.myrmacta.domain.dossier.model.InvalidDossierSearchException.class);
+        }
+        assertThat(be.myrmacta.domain.dossier.model.DossierSort.parse("x".repeat(200) + ",desc").ascending()).isFalse();
+    }
+
+    @Test
+    void containsIsForTextOnly() {
+        typeWithFields();
+        searchAsAdmin("SIN", cond("contrat", be.myrmacta.domain.dossier.model.FieldCondition.Op.CONTAINS, "-4"));
+        for (String field : new String[] {"montant", "cat"}) {
+            assertThatThrownBy(() -> searchAsAdmin("SIN", cond(field, be.myrmacta.domain.dossier.model.FieldCondition.Op.CONTAINS, "A")))
+                    .hasMessageContaining("not supported");
+        }
+    }
 }

@@ -73,6 +73,7 @@ class FieldSearchModelTest {
         assertThat(conditions).extracting(FieldCondition::field).containsExactly("categorie", "contrat", "montant", "nom");
         assertThat(conditions).extracting(FieldCondition::op).containsExactly(Op.IN, Op.EQ, Op.GTE, Op.PREFIX);
         assertThat(conditions.get(0).values()).containsExactly("A", "B");
+        assertThat(FieldConditionParser.parse(Map.of("f.nom.contains", "a"))).extracting(FieldCondition::op).containsExactly(Op.CONTAINS);
         assertThatThrownBy(() -> FieldConditionParser.parse(Map.of("f.montant.between", "1"))).isInstanceOf(InvalidDossierSearchException.class);
         assertThatThrownBy(() -> FieldConditionParser.parse(Map.of("f.montant.gte", " "))).isInstanceOf(InvalidDossierSearchException.class);
         assertThat(FieldConditionParser.parse(Map.of("status", "OUVERT"))).isEmpty();

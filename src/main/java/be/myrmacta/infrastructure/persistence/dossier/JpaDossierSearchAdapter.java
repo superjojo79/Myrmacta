@@ -57,7 +57,7 @@ public class JpaDossierSearchAdapter implements DossierSearchPort {
         if (predicate != null) {
             cq.where(predicate);
         }
-        cq.orderBy(cb.desc(root.get("updatedAt")), cb.asc(root.get("id")));
+        cq.orderBy(DossierSpecifications.orderBy(tenantId, filter.order(), root, cq, cb));
 
         TypedQuery<Object[]> query = entityManager.createQuery(cq);
         // Long multiplication first: page/size are validated by SearchDossiersQuery to keep this

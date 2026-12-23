@@ -102,8 +102,8 @@ public class DossierController {
 
     @io.swagger.v3.oas.annotations.Operation(
             description = "Paginated list. Filters on dynamic fields declared searchable (TODO 81, D2): query parameters "
-                    + "f.<field>=v (equals), f.<field>.in=a,b, f.<field>.gte / .lte (number, ISO date), f.<field>.prefix "
-                    + "(text). They require dossierTypeCode; at most 5; unknown or non-searchable field, or incompatible "
+                    + "f.<field>=v (equals), f.<field>.in=a,b, f.<field>.gte / .lte (number, ISO date), f.<field>.prefix, "
+                    + "f.<field>.contains (text). They require dossierTypeCode; at most 5; unknown or non-searchable field, or incompatible "
                     + "operator: 400.")
     @GetMapping
     public DossierPageResponse list(

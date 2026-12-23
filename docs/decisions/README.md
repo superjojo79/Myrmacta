@@ -201,6 +201,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 181 | [Des listes à la place des identifiants à saisir](181-listes-a-la-place-des-identifiants.md) | clos | — |
 | 182 | [Journal des droits accordés et retirés](182-journal-des-droits-accordes-et-retires.md) | clos | — |
 | 184 | [Déclenchement des connecteurs et messages Kafka en échec ; Spring Integration non retenu](184-declenchement-des-connecteurs-et-messages-kafka.md) | clos | — |
+| 185 | [Tri et filtre « contient » des listes d'une interface applicative](185-tri-et-contient-des-listes-d-une-interface-applicative.md) | clos | — |
 
 ## Sections de l'ancien registre
 

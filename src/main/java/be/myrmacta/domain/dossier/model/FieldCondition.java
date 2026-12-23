@@ -25,7 +25,9 @@ public record FieldCondition(String field, Op op, List<String> values) {
         /** Inférieur ou égal (nombre, date). */
         LTE,
         /** Préfixe insensible à la casse (texte). */
-        PREFIX
+        PREFIX,
+        /** §185 — présence n'importe où, insensible à la casse (texte). */
+        CONTAINS
     }
 
     public FieldCondition {

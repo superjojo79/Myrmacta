@@ -7,7 +7,7 @@ public final class FieldConditionParser {
 
     /**
      * TODO §81 (D2) — critères {@code f.<champ>=v} (égalité), {@code f.<champ>.in=a,b}, {@code .gte}, {@code .lte},
-     * {@code .prefix}. Les noms de champ ne contiennent pas de point : le premier point après {@code f.} sépare l'opérateur.
+     * {@code .prefix}, {@code .contains}. Les noms de champ ne contiennent pas de point : le premier point après {@code f.} sépare l'opérateur.
      * Ordre déterministe (par clé) ; un opérateur inconnu est refusé (400), jamais ignoré.
      */
     public static java.util.List<FieldCondition> parse(
@@ -27,8 +27,9 @@ public final class FieldConditionParser {
                 case "gte" -> FieldCondition.Op.GTE;
                 case "lte" -> FieldCondition.Op.LTE;
                 case "prefix" -> FieldCondition.Op.PREFIX;
+                case "contains" -> FieldCondition.Op.CONTAINS;
                 default -> throw new InvalidDossierSearchException(
-                        "unknown filter operator '" + opName + "' on '" + key + "' (eq, in, gte, lte, prefix)");
+                        "unknown filter operator '" + opName + "' on '" + key + "' (eq, in, gte, lte, prefix, contains)");
             };
             if (raw == null || raw.isBlank()) {
                 throw new InvalidDossierSearchException("filter '" + key + "' has no value");

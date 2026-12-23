@@ -71,7 +71,8 @@ class WebhookControllerTest {
                 JsonMapper.builder().build(),
                 new WebhookRequestRateLimiter(FIXED_CLOCK),
                 new WebhookPreAuthRateLimiter(FIXED_CLOCK),
-                List.of(new SharedSecretWebhookAuthenticator(), new HmacWebhookAuthenticator()));
+                List.of(new SharedSecretWebhookAuthenticator(), new HmacWebhookAuthenticator()),
+                mock(org.springframework.transaction.PlatformTransactionManager.class));
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new ConnectorExceptionHandler())
                 .build();

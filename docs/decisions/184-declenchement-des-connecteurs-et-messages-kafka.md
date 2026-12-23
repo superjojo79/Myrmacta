@@ -31,7 +31,7 @@ l'expression cron illisible n'arrête plus les suivantes. Remplace `D-BATCH-CRON
 - Remise « au moins une fois » : un arrêt entre l'écriture en base et la validation de l'offset peut créer un doublon.
 - Un échec permanent reste sans trace autre que le journal (pas de file des lettres mortes).
 - La transaction n'est posée que sur le chemin Kafka ; les autres déclencheurs (webhook, `scheduler`, signal Flowable)
-  appellent encore le runtime sans transaction commune, contrairement à ce qu'annonce le [§16](016-outbox-transactionnel-et-connectortriggerruntime-option-b.md). À traiter à part.
+  appelaient le runtime sans transaction commune ; levé par le [§186](186-declencheurs-transactionnels.md).
 
 **Impacte :** `infrastructure/connector/ConnectorTriggerJob`, `infrastructure/connector/kafka/**`,
 [06-connecteurs.md](../specs/06-connecteurs.md), [36-verrou-jobs-planifies.md](../specs/36-verrou-jobs-planifies.md).

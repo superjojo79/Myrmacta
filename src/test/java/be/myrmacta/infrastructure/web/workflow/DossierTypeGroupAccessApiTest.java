@@ -15,6 +15,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import be.myrmacta.domain.user.model.KnownUser;
 import be.myrmacta.domain.user.port.out.KnownUserRepository;
 import be.myrmacta.support.OidcClientTestConfiguration;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -22,6 +25,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -133,6 +137,58 @@ class DossierTypeGroupAccessApiTest {
         mockMvc.perform(post("/api/dossier-types/{code}/group-acl", s.type).with(admin()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"groupCode\":\"" + s.group + "\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    /** §182 — chaque droit donné ou retiré est journalisé par la vraie chaîne, y compris la cascade d'une suppression. */
+    @Test
+    void everyGrantAndRemovalIsJournalledWithItsActor() throws Exception {
+        var s = new Scenario();
+        String person = "person-" + UUID.randomUUID();
+        var appender = new ListAppender<ILoggingEvent>();
+        var logger = (Logger) LoggerFactory.getLogger("SECURITY_AUDIT");
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            personal(s.type, person, "VIEW");
+            personal(s.type, person, "EDIT");
+            personal(s.type, person, "EDIT");
+            mockMvc.perform(delete("/api/dossier-types/{code}/acl/{user}", s.type, person).with(admin()).with(csrf()))
+                    .andExpect(status().isNoContent());
+            mockMvc.perform(delete("/api/dossier-types/{code}/acl/{user}", s.type, person).with(admin()).with(csrf()))
+                    .andExpect(status().isNoContent());
+            s.grant("VIEW").andExpect(status().isNoContent());
+            s.grant("EDIT").andExpect(status().isNoContent());
+            mockMvc.perform(delete("/api/dossier-types/{code}/group-acl/{group}", s.type, s.group).with(admin()).with(csrf()))
+                    .andExpect(status().isNoContent());
+            s.grant("VIEW").andExpect(status().isNoContent());
+            mockMvc.perform(delete("/api/user-groups/{code}", s.group).with(admin()).with(csrf()))
+                    .andExpect(status().isNoContent());
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        var lines = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+        assertThat(lines).allMatch(line -> !line.contains("actor=system"));
+        assertThat(lines.stream().filter(line -> line.startsWith("event=access_right_changed"))
+                .map(line -> line.substring(line.indexOf("subjectKind="))))
+                .containsExactly(
+                        "subjectKind=user subject=" + person + " from=none to=VIEW",
+                        "subjectKind=user subject=" + person + " from=VIEW to=EDIT",
+                        "subjectKind=user subject=" + person + " from=EDIT to=none",
+                        "subjectKind=group subject=" + s.group + " from=none to=VIEW",
+                        "subjectKind=group subject=" + s.group + " from=VIEW to=EDIT",
+                        "subjectKind=group subject=" + s.group + " from=EDIT to=none",
+                        "subjectKind=group subject=" + s.group + " from=none to=VIEW",
+                        "subjectKind=group subject=" + s.group + " from=VIEW to=none");
+        assertThat(lines).anyMatch(line -> line.endsWith("group=" + s.group + " change=member_removed subject=" + s.alice))
+                .anyMatch(line -> line.startsWith("event=user_group_deleted") && line.endsWith("group=" + s.group));
+    }
+
+    private void personal(String type, String person, String permission) throws Exception {
+        mockMvc.perform(post("/api/dossier-types/{code}/acl", type).with(admin()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"subjectUserId\":\"" + person + "\",\"permission\":\"" + permission + "\"}"))
+                .andExpect(status().isNoContent());
     }
 
     /** Un type sans droit personnel ; alice listée, bob venu de l'IdP, carol hors groupe. */

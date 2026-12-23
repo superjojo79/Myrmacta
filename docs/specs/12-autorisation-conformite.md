@@ -223,6 +223,10 @@ production, au même titre que les points sécurité déjà listés dans le [reg
   permettrait au minimum de le documenter et, à terme, de conditionner le masquage à l'affichage ou
   l'exclusion des exports.
 
+- **Droits accordés et retirés** ([§182](../decisions/182-journal-des-droits-accordes-et-retires.md)) : droits sur un
+  type (personne ou groupe), membres, responsables, groupe d'IdP et suppression d'un groupe sont écrits dans le journal
+  `SECURITY_AUDIT` avec leur auteur. L'exploitant doit collecter ce journal et fixer sa durée de conservation.
+
 ### Sous-traitance et localisation
 
 - Le choix d'un hébergement mutualisé multi-tenant (voir README — modèle de déploiement) implique de

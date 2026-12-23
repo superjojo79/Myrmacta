@@ -4,6 +4,7 @@ import be.myrmacta.domain.dossier.model.DossierTypeAclEntry;
 import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
 import java.util.List;
 import java.util.Optional;
+import be.myrmacta.infrastructure.security.AccessRightsAuditLog;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +30,8 @@ public class JpaDossierTypeAclRepositoryAdapter implements DossierTypeAclReposit
     public void save(DossierTypeAclEntry entry) {
         var existing = repository.findByTenantIdAndDossierTypeCodeAndSubjectUserId(
                 entry.tenantId(), entry.dossierTypeCode(), entry.subjectUserId());
+        AccessRightsAuditLog.typeRight(entry.dossierTypeCode(), "user", entry.subjectUserId(),
+                existing.map(found -> found.toDomain().permission()).orElse(null), entry.permission());
         if (existing.isPresent()) {
             existing.get().updatePermission(entry.permission());
             return;
@@ -39,6 +42,9 @@ public class JpaDossierTypeAclRepositoryAdapter implements DossierTypeAclReposit
     @Override
     @Transactional
     public void delete(String tenantId, String dossierTypeCode, String subjectUserId) {
+        repository.findByTenantIdAndDossierTypeCodeAndSubjectUserId(tenantId, dossierTypeCode, subjectUserId)
+                .ifPresent(found -> AccessRightsAuditLog.typeRight(dossierTypeCode, "user", subjectUserId,
+                        found.toDomain().permission(), null));
         repository.deleteByTenantIdAndDossierTypeCodeAndSubjectUserId(tenantId, dossierTypeCode, subjectUserId);
     }
 

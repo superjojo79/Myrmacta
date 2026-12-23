@@ -199,6 +199,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 179 | [Tâches de l'équipe d'un responsable dans une interface applicative](179-taches-de-l-equipe-d-un-responsable.md) | clos | — |
 | 180 | [Accès à un type de dossier par groupe](180-acces-aux-types-de-dossier-par-groupe.md) | clos | — |
 | 181 | [Des listes à la place des identifiants à saisir](181-listes-a-la-place-des-identifiants.md) | clos | — |
+| 182 | [Journal des droits accordés et retirés](182-journal-des-droits-accordes-et-retires.md) | clos | — |
 | 183 | [Bilan de mise en service d'un type de dossier](183-bilan-de-mise-en-service.md) | clos | — |
 
 ## Sections de l'ancien registre

@@ -20,8 +20,8 @@
 | `WorkflowRetentionJob` | 1 j | à auditer |
 | `ReservedReconcileJob` | 5 min | à auditer (liens `RESERVED` orphelins) |
 | `NotificationInboxRetentionJob` | configurable | purge en masse, idempotente a priori |
-| `SchedulerConnectorTriggerJob` | configurable | état `connector_schedule_state` (`lastTriggeredAt`) — double déclenchement possible entre lecture et écriture, à vérifier |
-| `BatchImportConnectorTriggerJob` | configurable | à auditer (un fichier importé deux fois ?) |
+| `ConnectorTriggerJob` (scheduler) | configurable | état `connector_schedule_state` (`lastTriggeredAt`) — double déclenchement possible entre lecture et écriture, à vérifier |
+| `ConnectorTriggerJob` (batch-import) | configurable | à auditer (un fichier importé deux fois ?) |
 | `KafkaConsumerReconciler` | configurable | groupe de consommateurs Kafka (`groupId` de l'instance) : répartition native des partitions |
 | `SlaAlertJob` | 60 s | état `sla_alert_state` (une alerte par palier) ; corrections de concurrence déjà faites en PR #132 |
 | `BiExportJob` | 60 s | à auditer (fichier produit deux fois ?) |

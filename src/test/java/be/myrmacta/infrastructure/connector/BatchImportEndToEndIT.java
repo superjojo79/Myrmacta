@@ -63,9 +63,10 @@ class BatchImportEndToEndIT {
 
         var instanceRepository = new SingleInstanceRepository(instance());
         var scheduleState = new InMemoryScheduleState();
-        var job = new BatchImportConnectorTriggerJob(instanceRepository, scheduleState, runtime, new TenantProperties(TENANT));
+        var job = new ConnectorTriggerJob(instanceRepository, scheduleState, runtime, new TenantProperties(TENANT),
+                be.myrmacta.infrastructure.config.InboundConnectorProperties.defaults());
 
-        job.process(Instant.parse("2026-09-14T00:00:00Z"));
+        job.processBatchImport(Instant.parse("2026-09-14T00:00:00Z"));
 
         assertThat(dossierStore.created).hasSize(2);
         assertThat(dossierStore.created.get(0).fields()).containsEntry("clientName", "Alice");

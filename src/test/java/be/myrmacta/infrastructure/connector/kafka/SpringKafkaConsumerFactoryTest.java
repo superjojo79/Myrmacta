@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.util.backoff.BackOffExecution;
 
 /** No real broker (D-KAFKA-TEST) — only the pure consumer-properties construction is unit
  * tested; {@code start()} itself is exercised through {@code KafkaConsumerReconciler} against the
@@ -62,5 +64,27 @@ class SpringKafkaConsumerFactoryTest {
                 .containsEntry("bootstrap.servers", "broker1:9092,broker2:9092")
                 .containsEntry("group.id", "myrmacta-group")
                 .containsEntry("auto.offset.reset", "latest");
+    }
+
+    @Test
+    void container_hasAnErrorHandler_insteadOfSpringKafkaDefaultWhichGivesUpAfterTenAttempts() {
+        var container = SpringKafkaConsumerFactory.createContainer(Map.of(
+                "bootstrapServers", "localhost:9092",
+                "topic", "claims.events",
+                "groupId", "myrmacta",
+                "securityProtocol", "PLAINTEXT"), value -> {});
+
+        assertThat(container.getCommonErrorHandler()).isInstanceOf(DefaultErrorHandler.class);
+    }
+
+    @Test
+    void retryBackOff_growsUpToThirtySeconds_andNeverGivesUp() {
+        BackOffExecution execution = SpringKafkaConsumerFactory.retryBackOff().start();
+
+        assertThat(execution.nextBackOff()).isEqualTo(1_000);
+        assertThat(execution.nextBackOff()).isEqualTo(2_000);
+        for (int attempt = 0; attempt < 10_000; attempt++) {
+            assertThat(execution.nextBackOff()).isPositive().isLessThanOrEqualTo(30_000);
+        }
     }
 }

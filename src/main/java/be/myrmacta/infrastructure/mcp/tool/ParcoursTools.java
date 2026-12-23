@@ -64,7 +64,7 @@ public class ParcoursTools {
     @McpTool(name = "define_parcours", description = "Create or update a parcours: a sequence of steps a business user can read, compiled "
             + "into BPMN by compile_parcours. Steps run in list order unless 'next' says otherwise; a DECISION step chooses its path with "
             + "simple comparisons (variable operator value) and a defaultNext, and may loop back. Step kinds and their params: "
-            + "QUESTION {schemaKey}; EXTERNAL {schemaKey, portalRecipient, portalLinkTtlDays?}; DOCUMENT {documentType, documentVariant?, "
+            + "QUESTION {schemaKey, candidateGroups? = one user group code}; EXTERNAL {schemaKey, portalRecipient, portalLinkTtlDays?}; DOCUMENT {documentType, documentVariant?, "
             + "documentLocale?, attach?=true|false}; NOTIFY {notificationChannels, notificationTo?, notificationSubject?, notificationBody?, "
             + "notificationUserId?, notificationWebhookConfigId?}; CONNECTOR {connectorInstanceId}; DMN {decisionTableReferenceKey}; "
             + "EXPRESSION {formula, formulaResult}; MAP_FIELDS {fieldMapping}; SET_WORKFLOW_STATUS {targetWorkflowStatus}; "

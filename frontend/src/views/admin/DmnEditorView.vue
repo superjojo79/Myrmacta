@@ -2,6 +2,9 @@
 import { useI18n } from 'vue-i18n'
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
+import ReferenceSelect from '@/components/common/ReferenceSelect.vue'
+import { resolveValueSource } from '@/components/workflow/bpmn-blocks/valueSourceResolver'
+import type { ValueOption } from '@/components/workflow/bpmn-blocks/types'
 import DmnEditorCanvas from '@/components/workflow/DmnEditorCanvas.vue'
 import { useDmnDraft } from '@/composables/useDmnDraft'
 import { useDmnDeployment } from '@/composables/useDmnDeployment'
@@ -34,7 +37,10 @@ const decisionKey = computed(() => {
 
 const canvasXml = computed(() => importedXml.value ?? draft.xml.value ?? '')
 
+const tableOptions = ref<ValueOption[] | null>(null)
+
 onMounted(async () => {
+  void resolveValueSource('dmnTables').then((found) => (tableOptions.value = found))
   if (decisionKey.value) {
     await draft.load(decisionKey.value)
   }
@@ -190,11 +196,12 @@ const { t } = useI18n()
       </label>
       <label>
         {{ t('admin.dmnEditor.loadExisting') }}
-        <input
+        <ReferenceSelect
           v-model="loadKeyInput"
-          type="text"
+          :options="tableOptions"
           :placeholder="t('admin.dmnEditor.keyPlaceholder')"
-          @keyup.enter="loadExistingTable"
+          testid="dmn-load-key"
+          @enter="loadExistingTable"
         />
       </label>
       <button type="button" class="dmn-editor__load" @click="loadExistingTable">{{ t('admin.dmnEditor.load') }}</button>

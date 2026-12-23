@@ -906,7 +906,8 @@ Un groupe peut aussi recevoir un droit sur un type de dossier (§1) : y ajouter 
   Chez Entra, la claim porte les identifiants (GUID) des groupes : c'est cette valeur qu'il faut saisir.
 - **Responsables** : un administrateur en désigne (20 au plus) parmi les utilisateurs connus. Un responsable confie une
   tâche du groupe à l'un de ses membres, à condition que l'un et l'autre puissent modifier le dossier. Il le fait depuis la
-  page du dossier ; une note y reste.
+  page du dossier ; une note y reste. Dans une interface applicative qui propose les tâches de l'équipe, il voit aussi les
+  tâches déjà prises par quelqu'un, les ouvre en lecture et les reprend ou les confie (§179).
 - **Qui reçoit une tâche de groupe :**
   - le groupe que la table de routage de la mail room a choisi (TODO §113), posé à l'exécution sur le process qu'elle
     démarre ;
@@ -1252,6 +1253,9 @@ administrateur technique doit le configurer (`docs/guides/DEPLOIEMENT.md` §15).
 - **Étapes disponibles** : question à un utilisateur, réponse d'un tiers (portail), génération de document (avec rattachement), notification, connecteur, table de décision DMN, calcul (expression),
   renseignement de champs, changement de statut (parcours ou dossier), attente (durée ISO 8601), et **aiguillage** : des conditions simples (variable, opérateur, valeur) vers une étape, plus un « sinon » obligatoire ;
   on peut revenir en arrière (boucle de correction) tant qu'une sortie existe. Sans « suite » explicite, une étape passe à la suivante de la liste.
+- **Listes** : formulaire, modèle, langue et variante du modèle, connecteur, table de décision, destinataire d'une tâche externe
+  et groupe qui traite une question se choisissent dans des listes. Ailleurs dans l'administration aussi, un objet existant se
+  choisit au lieu de se saisir ; « Autre valeur… » rend la saisie libre quand c'est utile.
 - **Type de dossier** : en tête du parcours, choisissez le type de dossier sur lequel il porte. Ses champs sont alors proposés dans les formules et les correspondances ; l'écran
   signale si ce type démarre un autre workflow que ce parcours (clé de workflow du type ≠ clé du parcours). Le choix est enregistré avec le parcours mais n'entre pas dans le BPMN.
 - **Formules** (étape « Calculer une valeur ») : la liste **Insérer…** ajoute au curseur un champ du dossier, une variable du parcours (réponses des formulaires, résultats de calcul),

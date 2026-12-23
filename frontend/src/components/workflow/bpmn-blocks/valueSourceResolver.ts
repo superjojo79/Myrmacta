@@ -3,6 +3,7 @@ import { listAllDossierTypes } from '@/api/dossierTypes'
 import { listAllWorkflowTypeConfigs, getWorkflowTypeConfig } from '@/api/workflows'
 import { listAllPages } from '@/api/page'
 import { listTaskQuestionSchemas } from '@/api/taskQuestionSchemas'
+import { listUserGroupOptions } from '@/api/userGroups'
 import type { ValueOption } from './types'
 
 // Résout les sources de valeurs du catalogue (`valueSource`) en options {value,label}. Les sources
@@ -30,7 +31,7 @@ export async function resolveValueSource(source: string, context: ResolveContext
   try {
     if (SERVER_SOURCES.has(source)) {
       const { data } = await axios.get<ValueOption[]>(`/api/bpmn-building-blocks/references/${source}`)
-      return data
+      return Array.isArray(data) ? data : null
     }
     switch (source) {
       case 'dossierTypes':
@@ -58,6 +59,28 @@ export async function resolveValueSource(source: string, context: ResolveContext
           value: s.schemaKey,
           label: s.label || s.schemaKey,
         }))
+      case 'userGroups':
+        return (await listUserGroupOptions()).map((g) => ({ value: g.code, label: `${g.label} (${g.code})` }))
+      case 'formKeys': {
+        const schemas = await listAllPages((page, size) => listTaskQuestionSchemas({ page, size }))
+        return [
+          { value: 'dossier-fields', label: 'Champs du dossier' },
+          { value: 'document-generation', label: 'Génération de document' },
+          ...schemas.map((s) => ({ value: `user-question:${s.schemaKey}`, label: `Question : ${s.label || s.schemaKey}` })),
+        ]
+      }
+      case 'dossierFields': {
+        // Champs des types de dossier qui démarrent ce process ; aucun : saisie libre seule.
+        if (!context.processKey) return null
+        const fields = new Map<string, string>()
+        for (const type of await listAllDossierTypes()) {
+          if (type.workflowKey !== context.processKey) continue
+          for (const field of type.fieldDefinitions) {
+            if (field.type !== 'REPEATABLE_GROUP') fields.set(`dossierField:${field.name}`, `${field.label} (${field.name})`)
+          }
+        }
+        return fields.size ? [...fields].map(([value, label]) => ({ value, label })) : null
+      }
       default:
         // Source inconnue : saisie libre, existence vérifiée au déploiement.
         return null
@@ -77,7 +100,7 @@ const TTL_MS = 60_000
 
 function cacheKey(source: string, context: ResolveContext): string {
   const scope =
-    source === 'workflowStatuses' ? (context.processKey ?? '') : source === 'connectorOperations' ? (context.instanceId ?? '') : ''
+    source === 'workflowStatuses' || source === 'dossierFields' ? (context.processKey ?? '') : source === 'connectorOperations' ? (context.instanceId ?? '') : ''
   return `${source}|${scope}`
 }
 

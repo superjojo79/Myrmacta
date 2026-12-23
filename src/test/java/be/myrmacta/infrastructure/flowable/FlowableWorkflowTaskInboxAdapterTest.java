@@ -134,6 +134,26 @@ class FlowableWorkflowTaskInboxAdapterTest {
         assertThat(page.content().getFirst().formKey()).isNull();
     }
 
+    @Test
+    void findActiveForGroups_andIsCandidate_ignoreTheAssignee_andAskNothingWithoutGroup() {
+        TaskQuery query = mock(TaskQuery.class, org.mockito.Mockito.RETURNS_SELF);
+        when(query.count()).thenReturn(1L);
+        when(query.listPage(0, 20)).thenReturn(List.of());
+        when(taskService.createTaskQuery()).thenReturn(query);
+
+        assertThat(adapter.findActiveForGroups(java.util.Set.of("B", "A"), PageQuery.of(0, 20)).totalElements()).isEqualTo(1);
+        assertThat(adapter.isCandidate("task-1", java.util.Set.of("A"))).isTrue();
+        verify(query, org.mockito.Mockito.atLeastOnce()).taskCandidateGroupIn(List.of("A", "B"));
+        verify(query).taskId("task-1");
+        verify(query, org.mockito.Mockito.atLeast(2)).ignoreAssigneeValue();
+
+        org.mockito.Mockito.clearInvocations(taskService);
+        assertThat(adapter.findActiveForGroups(java.util.Set.of(), PageQuery.of(0, 20)).content()).isEmpty();
+        assertThat(adapter.isCandidate("task-1", java.util.Set.of())).isFalse();
+        assertThat(adapter.isCandidate(" ", java.util.Set.of("A"))).isFalse();
+        org.mockito.Mockito.verifyNoInteractions(taskService);
+    }
+
     private TaskQuery freshListQuery() {
         TaskQuery listQuery = mock(TaskQuery.class);
         when(listQuery.taskAssignee(ASSIGNEE)).thenReturn(listQuery);

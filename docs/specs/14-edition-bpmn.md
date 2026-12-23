@@ -86,7 +86,8 @@ requirements pour le détail) :
   `expression` (`serviceTask`), `scope` (`signal`). Pas
   d'`assignee`/`candidateGroups`/`formKey` — l'assignation de tâche
   humaine reste gérée au runtime (`TaskService.setAssignee`), pas
-  déclarée en BPMN.
+  déclarée en BPMN. Amendée : `formKey` (§52) puis `candidateGroups` (§181,
+  un groupe choisi dans la liste) sont éditables sur une tâche humaine.
 - **D-EDIT-SAVE** — brouillon **persisté côté backend** (écart par
   rapport à la recommandation initiale d'export fichier local). Élargit
   le scope à un nouveau composant backend (domaine, port, adaptateur,

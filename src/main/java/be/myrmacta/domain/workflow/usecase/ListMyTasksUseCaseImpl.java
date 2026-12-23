@@ -2,6 +2,7 @@ package be.myrmacta.domain.workflow.usecase;
 
 import be.myrmacta.domain.dossier.DossierAccessPolicy;
 import be.myrmacta.domain.dossier.model.AccessContext;
+import be.myrmacta.domain.dossier.model.Dossier;
 import be.myrmacta.domain.dossier.port.out.DossierRepository;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
 import be.myrmacta.domain.dossier.port.out.DossierWorkflowLinkRepository;
@@ -9,6 +10,7 @@ import be.myrmacta.domain.reporting.model.DossierSlaRow;
 import be.myrmacta.domain.reporting.model.SlaReportAssembler;
 import be.myrmacta.domain.shared.PageQuery;
 import be.myrmacta.domain.shared.PageResult;
+import be.myrmacta.domain.user.model.UserGroup;
 import be.myrmacta.domain.workflow.model.MyWorkflowTask;
 import be.myrmacta.domain.workflow.port.in.ListMyTasksUseCase;
 import be.myrmacta.domain.user.port.in.UserGroupsUseCase;
@@ -16,9 +18,14 @@ import be.myrmacta.domain.workflow.port.out.WorkflowEnginePort;
 import be.myrmacta.domain.workflow.port.out.WorkflowTaskInboxPort;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.Set;
+import java.util.function.BiPredicate;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 public final class ListMyTasksUseCaseImpl implements ListMyTasksUseCase {
 
@@ -85,7 +92,7 @@ public final class ListMyTasksUseCaseImpl implements ListMyTasksUseCase {
         if (assigneeId.isBlank()) {
             throw new IllegalArgumentException("assigneeId is required");
         }
-        return enrich(inboxPort.findActiveAssignedTo(assigneeId, query), null);
+        return enrich(inboxPort.findActiveAssignedTo(assigneeId, query), (task, dossier) -> true);
     }
 
     /**
@@ -99,10 +106,56 @@ public final class ListMyTasksUseCaseImpl implements ListMyTasksUseCase {
         if (groups == null) {
             return listMine(actor.userId(), query);
         }
-        return enrich(inboxPort.findActiveForUser(actor.userId(), groups.groupsOf(actor.userId()), query), actor);
+        return enrich(inboxPort.findActiveForUser(actor.userId(), groups.groupsOf(actor.userId()), query),
+                visible(actor, task -> task.assigneeId() == null));
     }
 
-    private PageResult<MyWorkflowTask> enrich(PageResult<WorkflowTaskInboxPort.ActiveTaskSnapshot> page, AccessContext.User actor) {
+    @Override
+    public PageResult<MyWorkflowTask> listTeam(AccessContext.User actor, PageQuery query) {
+        Objects.requireNonNull(actor, "actor");
+        Objects.requireNonNull(query, "query");
+        Set<String> answered = responsibleGroups(actor.userId());
+        if (answered.isEmpty()) {
+            return PageResult.of(List.of(), query.page(), query.size(), 0);
+        }
+        return enrich(inboxPort.findActiveForGroups(answered, query), visible(actor, task -> true));
+    }
+
+    @Override
+    public boolean supervises(AccessContext.User actor, String taskId) {
+        Objects.requireNonNull(actor, "actor");
+        Set<String> answered = responsibleGroups(actor.userId());
+        return !answered.isEmpty() && inboxPort.isCandidate(taskId, answered);
+    }
+
+    @Override
+    public boolean canTakeOver(AccessContext.User actor, String taskId) {
+        Objects.requireNonNull(actor, "actor");
+        Set<String> answered = new HashSet<>(responsibleGroups(actor.userId()));
+        if (!answered.isEmpty()) {
+            answered.retainAll(groups.groupsOf(actor.userId()));
+        }
+        return !answered.isEmpty() && inboxPort.isCandidate(taskId, Set.copyOf(answered));
+    }
+
+    private Set<String> responsibleGroups(String userId) {
+        if (groups == null) {
+            return Set.of();
+        }
+        return groups.list().stream()
+                .filter(group -> group.responsibleIds().contains(userId))
+                .map(UserGroup::code)
+                .collect(Collectors.toSet());
+    }
+
+    /** Les tâches que {@code checked} désigne ne sont gardées que si l'utilisateur peut modifier leur dossier. */
+    private BiPredicate<WorkflowTaskInboxPort.ActiveTaskSnapshot, Dossier> visible(
+            AccessContext.User actor, Predicate<WorkflowTaskInboxPort.ActiveTaskSnapshot> checked) {
+        return (task, dossier) -> !checked.test(task) || accessPolicy.canEdit(dossier, actor);
+    }
+
+    private PageResult<MyWorkflowTask> enrich(PageResult<WorkflowTaskInboxPort.ActiveTaskSnapshot> page,
+            BiPredicate<WorkflowTaskInboxPort.ActiveTaskSnapshot, Dossier> visible) {
         List<MyWorkflowTask> result = new ArrayList<>();
         for (WorkflowTaskInboxPort.ActiveTaskSnapshot task : page.content()) {
             var dossierIdText = workflowEnginePort.findDossierIdVariable(task.processInstanceId());
@@ -124,7 +177,7 @@ public final class ListMyTasksUseCaseImpl implements ListMyTasksUseCase {
                 continue;
             }
             var loaded = dossier.get();
-            if (actor != null && task.assigneeId() == null && !accessPolicy.canEdit(loaded, actor)) {
+            if (!visible.test(task, loaded)) {
                 continue;
             }
             Integer slaHours = typeRepository

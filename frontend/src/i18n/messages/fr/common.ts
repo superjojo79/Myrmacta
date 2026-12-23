@@ -9,6 +9,7 @@ export default {
   create: 'Créer',
   loading: 'Chargement…',
   none: '—',
+  reference: { unknown: '{value} (introuvable)', custom: 'Autre valeur…', list: 'Liste' },
   yes: 'Oui',
   no: 'Non',
   previous: 'Précédent',

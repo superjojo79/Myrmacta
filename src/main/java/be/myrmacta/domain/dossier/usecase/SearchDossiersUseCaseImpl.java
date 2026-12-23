@@ -1,5 +1,6 @@
 package be.myrmacta.domain.dossier.usecase;
 
+import be.myrmacta.domain.dossier.DossierTypeRights;
 import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.AccessDeniedException;
 import be.myrmacta.domain.dossier.model.DossierListItem;
@@ -9,13 +10,10 @@ import be.myrmacta.domain.dossier.model.FieldDefinition;
 import be.myrmacta.domain.dossier.model.FieldType;
 import be.myrmacta.domain.dossier.model.InvalidDossierSearchException;
 import be.myrmacta.domain.dossier.model.DossierPage;
-import be.myrmacta.domain.dossier.model.DossierPermission;
 import be.myrmacta.domain.dossier.model.DossierType;
-import be.myrmacta.domain.dossier.model.DossierTypeAclEntry;
 import be.myrmacta.domain.dossier.model.SearchDossiersQuery;
 import be.myrmacta.domain.dossier.port.in.SearchDossiersUseCase;
 import be.myrmacta.domain.dossier.port.out.DossierSearchPort;
-import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
 import java.math.BigDecimal;
 import java.util.EnumSet;
@@ -28,15 +26,15 @@ import java.util.stream.Collectors;
 public final class SearchDossiersUseCaseImpl implements SearchDossiersUseCase {
 
     private final DossierSearchPort searchPort;
-    private final DossierTypeAclRepository aclRepository;
+    private final DossierTypeRights rights;
     private final DossierTypeRepository typeRepository;
 
     public SearchDossiersUseCaseImpl(
             DossierSearchPort searchPort,
-            DossierTypeAclRepository aclRepository,
+            DossierTypeRights rights,
             DossierTypeRepository typeRepository) {
         this.searchPort = Objects.requireNonNull(searchPort, "searchPort");
-        this.aclRepository = Objects.requireNonNull(aclRepository, "aclRepository");
+        this.rights = Objects.requireNonNull(rights, "rights");
         this.typeRepository = Objects.requireNonNull(typeRepository, "typeRepository");
     }
 
@@ -151,10 +149,7 @@ public final class SearchDossiersUseCaseImpl implements SearchDossiersUseCase {
     }
 
     private Set<String> visibleCodes(String tenantId, AccessContext.User user) {
-        return aclRepository.findBySubject(tenantId, user.userId()).stream()
-                .filter(entry -> entry.permission().implies(DossierPermission.VIEW))
-                .map(DossierTypeAclEntry::dossierTypeCode)
-                .collect(Collectors.toSet());
+        return rights.viewableTypes(tenantId, user.userId());
     }
 
     private DossierPage withLabels(String tenantId, DossierPage page) {

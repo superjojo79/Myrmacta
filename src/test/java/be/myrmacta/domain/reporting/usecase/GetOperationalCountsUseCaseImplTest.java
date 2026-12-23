@@ -1,5 +1,6 @@
 package be.myrmacta.domain.reporting.usecase;
 
+import be.myrmacta.domain.dossier.DossierTypeRightsFixtures;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -21,7 +22,7 @@ class GetOperationalCountsUseCaseImplTest {
     private final OperationalCountsPort countsPort = mock(OperationalCountsPort.class);
     private final DossierTypeAclRepository aclRepository = mock(DossierTypeAclRepository.class);
     private final GetOperationalCountsUseCaseImpl useCase =
-            new GetOperationalCountsUseCaseImpl(countsPort, aclRepository);
+            new GetOperationalCountsUseCaseImpl(countsPort, DossierTypeRightsFixtures.personalOnly(aclRepository));
 
     @Test
     void tenantAdmin_isUnrestricted() {

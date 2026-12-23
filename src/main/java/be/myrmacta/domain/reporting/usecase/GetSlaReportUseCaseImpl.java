@@ -1,8 +1,8 @@
 package be.myrmacta.domain.reporting.usecase;
 
+import be.myrmacta.domain.dossier.DossierTypeRights;
 import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.DossierType;
-import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
 import be.myrmacta.domain.reporting.SlaReportAccess;
 import be.myrmacta.domain.reporting.model.DossierSlaRow;
@@ -28,19 +28,19 @@ public final class GetSlaReportUseCaseImpl implements GetSlaReportUseCase {
 
     private final SlaReportQueryPort queryPort;
     private final DossierTypeRepository typeRepository;
-    private final DossierTypeAclRepository aclRepository;
+    private final DossierTypeRights rights;
     private final TenantSlaSettingsRepository slaSettingsRepository;
     private final Clock clock;
 
     public GetSlaReportUseCaseImpl(
             SlaReportQueryPort queryPort,
             DossierTypeRepository typeRepository,
-            DossierTypeAclRepository aclRepository,
+            DossierTypeRights rights,
             TenantSlaSettingsRepository slaSettingsRepository,
             Clock clock) {
         this.queryPort = Objects.requireNonNull(queryPort, "queryPort");
         this.typeRepository = Objects.requireNonNull(typeRepository, "typeRepository");
-        this.aclRepository = Objects.requireNonNull(aclRepository, "aclRepository");
+        this.rights = Objects.requireNonNull(rights, "rights");
         this.slaSettingsRepository = Objects.requireNonNull(slaSettingsRepository, "slaSettingsRepository");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
@@ -55,7 +55,7 @@ public final class GetSlaReportUseCaseImpl implements GetSlaReportUseCase {
         Instant to = period.to();
 
         Set<String> typeFilter = SlaReportAccess.typeFilter(
-                SlaReportAccess.allowedTypeCodes(aclRepository, query.tenantId(), ctx), query.dossierTypeCode());
+                SlaReportAccess.allowedTypeCodes(rights, query.tenantId(), ctx), query.dossierTypeCode());
         if (typeFilter != null && typeFilter.isEmpty()) {
             return empty(from, to, targetPercent(query.tenantId()));
         }

@@ -1,8 +1,8 @@
 package be.myrmacta.domain.reporting.usecase;
 
+import be.myrmacta.domain.dossier.DossierTypeRights;
 import be.myrmacta.domain.document.port.out.DocumentStoragePort;
 import be.myrmacta.domain.dossier.model.AccessContext;
-import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
 import be.myrmacta.domain.reporting.SlaReportAccess;
 import be.myrmacta.domain.reporting.model.BiExportFile;
 import be.myrmacta.domain.reporting.model.BiExportKind;
@@ -16,22 +16,22 @@ import java.util.UUID;
 public final class DownloadBiExportUseCaseImpl implements DownloadBiExportUseCase {
 
     private final BiExportFileRepository fileRepository;
-    private final DossierTypeAclRepository aclRepository;
+    private final DossierTypeRights rights;
     private final DocumentStoragePort storagePort;
 
     public DownloadBiExportUseCaseImpl(
             BiExportFileRepository fileRepository,
-            DossierTypeAclRepository aclRepository,
+            DossierTypeRights rights,
             DocumentStoragePort storagePort) {
         this.fileRepository = Objects.requireNonNull(fileRepository, "fileRepository");
-        this.aclRepository = Objects.requireNonNull(aclRepository, "aclRepository");
+        this.rights = Objects.requireNonNull(rights, "rights");
         this.storagePort = Objects.requireNonNull(storagePort, "storagePort");
     }
 
     @Override
     public Download download(String tenantId, UUID id, AccessContext ctx) {
         Objects.requireNonNull(id, "id");
-        Set<String> viewable = SlaReportAccess.allowedTypeCodes(aclRepository, tenantId, ctx);
+        Set<String> viewable = SlaReportAccess.allowedTypeCodes(rights, tenantId, ctx);
         BiExportFile file = fileRepository
                 .findById(tenantId, id)
                 .filter(candidate -> visible(candidate, viewable))

@@ -1,0 +1,36 @@
+databaseChangeLog:
+  - changeSet:
+      id: 066-dossier-type-group-acl
+      author: myrmacta
+      comment: >-
+        Registre §180 — droits VIEW / EDIT d'un groupe d'utilisateurs sur un type de dossier. La clé étrangère vers user_group
+        retire ces droits quand le groupe est supprimé.
+      changes:
+        - createTable:
+            tableName: dossier_type_group_acl
+            columns:
+              - column: {name: id, type: uuid, constraints: {primaryKey: true, primaryKeyName: pk_dossier_type_group_acl, nullable: false}}
+              - column: {name: tenant_id, type: varchar(64), constraints: {nullable: false}}
+              - column: {name: dossier_type_code, type: varchar(64), constraints: {nullable: false}}
+              - column: {name: group_code, type: varchar(64), constraints: {nullable: false}}
+              - column:
+                  name: permission
+                  type: varchar(32)
+                  constraints: {nullable: false, checkConstraint: "CHECK (permission IN ('VIEW','EDIT'))"}
+        - addUniqueConstraint:
+            tableName: dossier_type_group_acl
+            columnNames: tenant_id, dossier_type_code, group_code
+            constraintName: uq_dossier_type_group_acl
+        - addForeignKeyConstraint:
+            constraintName: fk_dossier_type_group_acl_group
+            baseTableName: dossier_type_group_acl
+            baseColumnNames: tenant_id, group_code
+            referencedTableName: user_group
+            referencedColumnNames: tenant_id, code
+            onDelete: CASCADE
+        - createIndex:
+            tableName: dossier_type_group_acl
+            indexName: ix_dossier_type_group_acl_group
+            columns:
+              - column: {name: tenant_id}
+              - column: {name: group_code}

@@ -2220,6 +2220,45 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/DossierTypeResponse"
+  /api/dossier-types/{code}/group-acl:
+    get:
+      tags:
+      - dossier-type-group-acl-controller
+      operationId: listDossierTypeGroupAccess
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DossierTypeGroupAccessResponse"
+    post:
+      tags:
+      - dossier-type-group-acl-controller
+      operationId: grantDossierTypeGroupAccess
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GrantDossierTypeGroupAccessRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
   /api/dossier-types/{code}/evaluate-rules:
     post:
       tags:
@@ -4474,6 +4513,25 @@ paths:
       responses:
         "200":
           description: OK
+  /api/dossier-types/{code}/group-acl/{groupCode}:
+    delete:
+      tags:
+      - dossier-type-group-acl-controller
+      operationId: revokeDossierTypeGroupAccess
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: groupCode
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
   /api/dossier-types/{code}/acl/{userId}:
     delete:
       tags:
@@ -6009,6 +6067,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PieceType"
+    GrantDossierTypeGroupAccessRequest:
+      type: object
+      properties:
+        groupCode:
+          type: string
+        permission:
+          type: string
+          enum:
+          - VIEW
+          - EDIT
     EvaluateRulesRequest:
       type: object
       properties:
@@ -7802,6 +7870,16 @@ components:
         totalPages:
           type: integer
           format: int32
+    DossierTypeGroupAccessResponse:
+      type: object
+      properties:
+        groupCode:
+          type: string
+        permission:
+          type: string
+          enum:
+          - VIEW
+          - EDIT
     AllowedDocumentTemplateResponse:
       type: object
       properties:

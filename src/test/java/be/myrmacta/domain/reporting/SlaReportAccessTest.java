@@ -1,5 +1,6 @@
 package be.myrmacta.domain.reporting;
 
+import be.myrmacta.domain.dossier.DossierTypeRightsFixtures;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -37,20 +38,20 @@ class SlaReportAccessTest {
     @Test
     void apiService_isUnrestricted() {
         var user = AccessContext.user("svc", Set.of("API_SERVICE"));
-        assertThat(SlaReportAccess.allowedTypeCodes(aclRepository, TENANT, user)).isNull();
+        assertThat(SlaReportAccess.allowedTypeCodes(DossierTypeRightsFixtures.personalOnly(aclRepository), TENANT, user)).isNull();
     }
 
     @Test
     void service_isAlwaysDenied() {
         var ctx = AccessContext.service("client-1");
-        assertThatThrownBy(() -> SlaReportAccess.allowedTypeCodes(aclRepository, TENANT, ctx))
+        assertThatThrownBy(() -> SlaReportAccess.allowedTypeCodes(DossierTypeRightsFixtures.personalOnly(aclRepository), TENANT, ctx))
                 .isInstanceOf(AccessDeniedException.class);
     }
 
     @Test
     void viewerWithoutDossierManagerRole_isDenied() {
         var user = AccessContext.user("v1", Set.of("DOSSIER_VIEWER"));
-        assertThatThrownBy(() -> SlaReportAccess.allowedTypeCodes(aclRepository, TENANT, user))
+        assertThatThrownBy(() -> SlaReportAccess.allowedTypeCodes(DossierTypeRightsFixtures.personalOnly(aclRepository), TENANT, user))
                 .isInstanceOf(AccessDeniedException.class);
     }
 
@@ -58,7 +59,7 @@ class SlaReportAccessTest {
     void external_isAlwaysDenied() {
         // T-ACTOR-1 (TODO §68)
         var ctx = AccessContext.external(java.util.UUID.randomUUID());
-        assertThatThrownBy(() -> SlaReportAccess.allowedTypeCodes(aclRepository, TENANT, ctx))
+        assertThatThrownBy(() -> SlaReportAccess.allowedTypeCodes(DossierTypeRightsFixtures.personalOnly(aclRepository), TENANT, ctx))
                 .isInstanceOf(AccessDeniedException.class);
     }
 }

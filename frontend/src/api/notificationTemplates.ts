@@ -35,8 +35,10 @@ const BASE = '/api/notification-templates'
 
 export async function listNotificationTemplates(
   params: AdminListParams = {},
+  templateKey?: string,
 ): Promise<Page<NotificationTemplate>> {
-  const query: Record<string, number> = {}
+  const query: Record<string, number | string> = {}
+  if (templateKey) query.templateKey = templateKey
   if (params.page != null) query.page = params.page
   if (params.size != null) query.size = params.size
   const { data } = await axios.get<Page<NotificationTemplate>>(BASE, { params: query })

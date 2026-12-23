@@ -205,6 +205,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 185 | [Tri et filtre « contient » des listes d'une interface applicative](185-tri-et-contient-des-listes-d-une-interface-applicative.md) | clos | — |
 | 186 | [Déclencheurs transactionnels : un événement est pris en charge entièrement, ou pas du tout](186-declencheurs-transactionnels.md) | clos | — |
 | 187 | [Assistant de mise en service : l'ossature](187-assistant-de-mise-en-service.md) | clos | — |
+| 188 | [Assistant de mise en service : documents et notifications](188-assistant-documents-et-notifications.md) | clos | — |
 
 ## Sections de l'ancien registre
 

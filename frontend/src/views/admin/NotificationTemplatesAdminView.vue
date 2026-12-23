@@ -17,8 +17,8 @@ import { toProblemDetail } from '@/api/http'
 import { listAllDossierTypes } from '@/api/dossierTypes'
 import type { DossierType } from '@/api/types'
 import VariableInsert from '@/components/expression/VariableInsert.vue'
-import type { SuggestionGroup } from '@/components/expression/suggestions'
-import { buildVariableCatalog, isIdentifier } from '@/templateEditor/variableCatalog'
+import { notificationVariableGroups } from '@/components/notifications/variableGroups'
+import { buildVariableCatalog } from '@/templateEditor/variableCatalog'
 import AdminPager from '@/components/admin/AdminPager.vue'
 import { useAdminListQuery } from '@/composables/useAdminListQuery'
 
@@ -73,27 +73,9 @@ const sampleVariables = computed(() => {
   }
 })
 
-const variableGroups = computed<SuggestionGroup[]>(() => {
-  const item = (path: string, label: string) => ({ value: `[[\${${path}}]]`, label })
-  const fields = dossierTypes.value.find((d) => d.code === typeCode.value)?.fieldDefinitions ?? []
-  return [
-    {
-      label: t('admin.parcours.expr.dossier'),
-      items: ['reference', 'label', 'type', 'status'].map((k) => item(`dossier.${k}`, t(`admin.parcours.expr.dossierKeys.${k}`))),
-    },
-    {
-      label: t('admin.notificationTemplates.insert.fields'),
-      // Un champ sensible n'est jamais exposé ; un groupe répétable ne s'écrit pas d'un seul `[[…]]`.
-      items: fields
-        .filter((f) => !f.sensitive && f.type !== 'REPEATABLE_GROUP' && isIdentifier(f.name))
-        .map((f) => item(`dossier.fields.${f.name}`, `${f.label} (${f.name})`)),
-    },
-    {
-      label: t('admin.notificationTemplates.insert.variables'),
-      items: sampleVariables.value.map((path) => item(path, path)),
-    },
-  ]
-})
+const variableGroups = computed(() =>
+  notificationVariableGroups(t, dossierTypes.value.find((d) => d.code === typeCode.value)?.fieldDefinitions ?? [], sampleVariables.value),
+)
 
 /** 400 (contenu refusé : la règle violée est nommée) et 409 (état ou doublon) restent lisibles, avec le détail du serveur. */
 function describeError(err: unknown, fallbackKey: string): string {

@@ -9,8 +9,9 @@ import * as userGroups from '@/api/userGroups'
 import * as workflows from '@/api/workflows'
 import * as resolver from '@/components/workflow/bpmn-blocks/valueSourceResolver'
 import * as admin from '@/api/admin'
+import * as notifications from '@/api/notificationTemplates'
 import type { DossierType } from '@/api/types'
-import { camelFrom, codeFrom, firstFree } from './keys'
+import { camelFrom, codeFrom, firstFree, slugFrom } from './keys'
 import { freeProcessKey } from './processKey'
 import SetupWizardView from './SetupWizardView.vue'
 
@@ -22,6 +23,8 @@ vi.mock('@/api/userGroups')
 vi.mock('@/api/workflows')
 vi.mock('@/api/admin')
 vi.mock('@/api/expressions')
+vi.mock('@/api/notificationTemplates')
+vi.mock('@/api/documents')
 vi.mock('@/components/workflow/bpmn-blocks/valueSourceResolver')
 vi.mock('bpmn-js/lib/NavigatedViewer', () => ({
   default: class {
@@ -81,6 +84,7 @@ beforeEach(() => {
   vi.mocked(resolver.resolveValueSource).mockResolvedValue([{ value: 'RH', label: 'RH' }])
   vi.mocked(admin.listDocumentTemplates).mockResolvedValue({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 })
   vi.mocked(schemas.listTaskQuestionSchemas).mockResolvedValue({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 })
+  vi.mocked(notifications.listNotificationTemplates).mockResolvedValue({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 })
 })
 
 describe('§187 — clés proposées', () => {
@@ -91,6 +95,8 @@ describe('§187 — clés proposées', () => {
     expect(camelFrom('DEMANDE_DE_CONGE')).toBe('demandeDeConge')
     expect(camelFrom('12 Avis')).toBe('avis')
     expect(firstFree('RH', ['rh', 'RH_2'], '_')).toBe('RH_3')
+    expect(slugFrom('Accusé de réception (été) !')).toBe('accuse-de-reception-ete')
+    expect(slugFrom('a'.repeat(89) + ' b')).toBe('a'.repeat(89))
   })
 
   it('never proposes a process key already used by a type, a parcours, a draft or a deployment', async () => {
@@ -146,7 +152,7 @@ describe('§187 — assistant de mise en service', () => {
     await click(wrapper, 'setup-member-add')
     expect(userGroups.addUserGroupMember).toHaveBeenCalledWith('RH', 'u2')
     await click(wrapper, 'setup-next')
-    expect(wrapper.find('[data-testid="setup-steps"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="setup-documents"]').exists()).toBe(true)
   })
 
   it('saves the steps under the key of the type, with its version, and warns about a task for nobody', async () => {
@@ -257,5 +263,140 @@ describe('§187 — assistant de mise en service', () => {
     await click(wrapper, 'setup-go')
     expect(wrapper.get('[data-testid="setup-error"]').text()).toContain('brouillon modifié')
     expect(dossierTypes.updateDossierType).not.toHaveBeenCalled()
+  })
+})
+
+const page = <T>(content: T[]) => ({ content, page: 0, size: 100, totalElements: content.length, totalPages: 1 })
+const version = (status: string, n: number, extra = {}) => ({
+  id: `${status}-${n}`, templateKey: 'accuse', variantKey: null, locale: 'fr', label: 'Accusé', version: n, status,
+  updatedBy: 'bob', ...extra,
+})
+const withTemplates: parcours.ParcoursView = {
+  ...stored,
+  definition: {
+    ...stored.definition,
+    steps: [
+      { id: 'courrier', kind: 'DOCUMENT', params: { documentType: 'accuse' }, next: null, branches: [], defaultNext: null },
+      { id: 'mail', kind: 'NOTIFY', params: { notificationChannels: 'EMAIL', notificationTo: 'dossierField:email', notificationTemplate: 'avis' }, next: null, branches: [], defaultNext: null },
+    ],
+  },
+}
+
+async function launchWithTemplates(documents: object[], mails: object[]) {
+  vi.mocked(dossierTypes.listAllDossierTypes).mockResolvedValue([conge, { ...conge, code: 'ABSENCE', label: 'Absence', workflowKey: 'absence' }])
+  vi.mocked(parcours.getParcours).mockResolvedValue(withTemplates)
+  vi.mocked(dossierTypes.updateDossierType).mockResolvedValue({ ...conge, active: true })
+  vi.mocked(admin.listDocumentTemplates).mockResolvedValue(page(documents) as never)
+  vi.mocked(notifications.listNotificationTemplates).mockResolvedValue(page(mails) as never)
+  const { wrapper } = await open('/admin/setup/CONGE')
+  await click(wrapper, 'setup-tab-launch')
+  return wrapper
+}
+
+describe('§188 — modèles à la mise en service', () => {
+  it('activates new templates before publishing', async () => {
+    const wrapper = await launchWithTemplates([version('DRAFT', 1)], [version('DRAFT', 1, { id: 'n1', templateKey: 'avis' })])
+    expect(wrapper.findAll('[data-testid="setup-template"]')).toHaveLength(2)
+    await click(wrapper, 'setup-go')
+    expect(admin.activateDocumentTemplate).toHaveBeenCalledWith('DRAFT-1')
+    expect(notifications.activateNotificationTemplate).toHaveBeenCalledWith('n1')
+    expect(vi.mocked(admin.activateDocumentTemplate).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(parcours.compileParcours).mock.invocationCallOrder[0])
+  })
+
+  it('replaces a template in use only when ticked, and names the other types that use it', async () => {
+    vi.mocked(workflows.getDeployedBpmnXml).mockImplementation(async (key) => (key === 'absence'
+      ? '<definitions xmlns:flowable="http://flowable.org/bpmn"><serviceTask flowable:documentType="accuse"/></definitions>' : null))
+    const wrapper = await launchWithTemplates([version('ACTIVE', 1), version('DRAFT', 2)], [])
+    const listed = wrapper.get('[data-testid="setup-template"]').text()
+    expect(listed).toContain('Absence')
+    expect(listed).toContain('bob')
+    await click(wrapper, 'setup-go')
+    expect(admin.activateDocumentTemplate).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="setup-template-replace"]').setValue(true)
+    await click(wrapper, 'setup-go')
+    expect(admin.activateDocumentTemplate).toHaveBeenCalledWith('DRAFT-2')
+  })
+
+  it('ignores a draft older than the version in use', async () => {
+    const wrapper = await launchWithTemplates([version('DRAFT', 1), version('ACTIVE', 2)], [])
+    expect(wrapper.find('[data-testid="setup-templates"]').exists()).toBe(false)
+  })
+
+  it('does not publish when an activation is refused', async () => {
+    vi.mocked(admin.activateDocumentTemplate).mockRejectedValue({ response: { status: 409, data: { detail: 'refusé' } }, isAxiosError: true })
+    const wrapper = await launchWithTemplates([version('DRAFT', 1)], [])
+    await click(wrapper, 'setup-go')
+    expect(wrapper.get('[data-testid="setup-error"]').text()).toContain('refusé')
+    expect(parcours.compileParcours).not.toHaveBeenCalled()
+  })
+})
+
+describe('§188 — création sur place et étape « Notifier »', () => {
+  async function stepsPage() {
+    vi.mocked(dossierTypes.listAllDossierTypes).mockResolvedValue([{ ...conge, fieldDefinitions: [
+      { name: 'email', label: 'E-mail', type: 'STRING', required: true },
+    ] as never }])
+    vi.mocked(parcours.getParcours).mockRejectedValue({ response: { status: 404, data: {} }, isAxiosError: true })
+    const { wrapper } = await open('/admin/setup/CONGE')
+    await click(wrapper, 'setup-tab-steps')
+    await click(wrapper, 'step-add')
+    await wrapper.get('[data-testid="step-kind"]').setValue('NOTIFY')
+    return wrapper
+  }
+
+  it('offers the recipient and drafts, and a template excludes subject and body', async () => {
+    vi.mocked(notifications.listNotificationTemplates).mockResolvedValue(page([version('DRAFT', 1, { templateKey: 'avis', label: 'Avis' })]) as never)
+    vi.mocked(parcours.saveParcours).mockResolvedValue(stored)
+    const wrapper = await stepsPage()
+    await wrapper.get('[data-testid="param-notificationSubject"]').setValue('x')
+    await wrapper.get('[data-testid="param-notificationTo"]').setValue('dossierField:email')
+    expect(wrapper.find('[data-testid="recipient-warning"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="param-notificationTemplate"]').setValue('avis')
+    expect(wrapper.find('[data-testid="param-notificationSubject"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="setup-next"]').element.closest('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(vi.mocked(parcours.saveParcours).mock.calls[0][2].steps[0].params).toEqual(
+      { notificationChannels: 'EMAIL', notificationTo: 'dossierField:email', notificationTemplate: 'avis' })
+  })
+
+  it('creates an e-mail template from the steps, with a free key, and gives it to the step', async () => {
+    vi.mocked(notifications.listNotificationTemplates).mockResolvedValue(page([version('ACTIVE', 1, { templateKey: 'avis-rendu' })]) as never)
+    vi.mocked(parcours.saveParcours).mockResolvedValue(stored)
+    const wrapper = await stepsPage()
+    const details = wrapper.get('[data-testid="setup-new-notification"]')
+    ;(details.element as HTMLDetailsElement).open = true
+    await details.trigger('toggle')
+    await flushPromises()
+    await wrapper.get('[data-testid="setup-notification-label"]').setValue('Avis rendu')
+    await wrapper.get('[data-testid="setup-notification-subject"]').setValue('Objet')
+    await wrapper.get('[data-testid="setup-notification-text"]').setValue('Corps')
+    await wrapper.get('[data-testid="setup-notification-create"]').element.closest('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(notifications.createNotificationTemplate).toHaveBeenCalledWith(expect.objectContaining(
+      { templateKey: 'avis-rendu-2', label: 'Avis rendu', locale: 'fr', subject: 'Objet', textBody: 'Corps', htmlBody: null }))
+    await wrapper.get('[data-testid="setup-next"]').element.closest('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(vi.mocked(parcours.saveParcours).mock.calls[0][2].steps[0].params.notificationTemplate).toBe('avis-rendu-2')
+  })
+
+  it('previews with sample values of the fields, and creates a document template from its own tab', async () => {
+    vi.mocked(dossierTypes.listAllDossierTypes).mockResolvedValue([{ ...conge, fieldDefinitions: [
+      { name: 'motif', label: 'Motif', type: 'STRING', required: true },
+      { name: 'secret', label: 'Secret', type: 'STRING', required: true, sensitive: true },
+    ] as never }])
+    vi.mocked(notifications.previewNotificationTemplate).mockResolvedValue({ subject: 'Rendu', textBody: 'T', htmlBody: null })
+    const { wrapper } = await open('/admin/setup/CONGE')
+    await click(wrapper, 'setup-tab-notifications')
+    await click(wrapper, 'setup-notification-preview')
+    expect(wrapper.get('[data-testid="setup-notification-rendered"]').text()).toContain('Rendu')
+    const model = vi.mocked(notifications.previewNotificationTemplate).mock.calls[0][0].model as { dossier: { fields: object } }
+    expect(model.dossier.fields).toEqual({ motif: 'Motif' })
+    await click(wrapper, 'setup-tab-documents')
+    await wrapper.get('[data-testid="setup-document-label"]').setValue('Accusé de réception')
+    await wrapper.get('[data-testid="setup-document-create"]').element.closest('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(admin.createDocumentTemplate).toHaveBeenCalledWith(
+      expect.objectContaining({ templateKey: 'accuse-de-reception', label: 'Accusé de réception', locale: 'fr' }))
   })
 })

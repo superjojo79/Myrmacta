@@ -6,15 +6,17 @@ import { listAllDossierTypes } from '@/api/dossierTypes'
 import { toProblemDetail } from '@/api/http'
 import type { DossierType } from '@/api/types'
 import SetupActorsStep from './SetupActorsStep.vue'
+import SetupDocumentPanel from './SetupDocumentPanel.vue'
 import SetupDossierStep from './SetupDossierStep.vue'
 import SetupLaunchStep from './SetupLaunchStep.vue'
+import SetupNotificationPanel from './SetupNotificationPanel.vue'
 import SetupStepsStep from './SetupStepsStep.vue'
 
 /**
- * §187 — assistant de mise en service (ossature). Il n'a pas d'état propre : on le reprend par l'adresse du type, et chaque
+ * §187 — assistant de mise en service. Il n'a pas d'état propre : on le reprend par l'adresse du type, et chaque
  * étape relit ce qui existe. Il n'écrit que par les API des écrans existants.
  */
-const STEPS = ['dossier', 'actors', 'steps', 'launch'] as const
+const STEPS = ['dossier', 'actors', 'documents', 'notifications', 'steps', 'launch'] as const
 type Step = (typeof STEPS)[number]
 
 const { t } = useI18n()
@@ -72,7 +74,15 @@ async function dossierSaved(saved: DossierType) {
 
     <template v-if="!loading && (type || !routeCode())">
       <SetupDossierStep v-if="current === 'dossier'" :type="type" @saved="dossierSaved" />
-      <SetupActorsStep v-else-if="current === 'actors'" :type="type!" @next="current = 'steps'" />
+      <SetupActorsStep v-else-if="current === 'actors'" :type="type!" @next="current = 'documents'" />
+      <template v-else-if="current === 'documents'">
+        <SetupDocumentPanel :type="type!" />
+        <button type="button" data-testid="setup-next" @click="current = 'notifications'">{{ t('admin.setup.continue') }}</button>
+      </template>
+      <template v-else-if="current === 'notifications'">
+        <SetupNotificationPanel :type="type!" />
+        <button type="button" data-testid="setup-next" @click="current = 'steps'">{{ t('admin.setup.continue') }}</button>
+      </template>
       <SetupStepsStep v-else-if="current === 'steps'" :type="type!" @next="current = 'launch'" />
       <SetupLaunchStep v-else :type="type!" @saved="type = $event" />
 

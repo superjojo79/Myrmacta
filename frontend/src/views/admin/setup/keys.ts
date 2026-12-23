@@ -19,6 +19,11 @@ export function camelFrom(label: string, max = 50): string {
   return camel.charAt(0).toLowerCase() + camel.slice(1)
 }
 
+/** Clé de modèle : minuscules, chiffres et tirets, la forme exigée des gabarits de notification. */
+export function slugFrom(label: string, max = 90): string {
+  return words(label).join('-').toLowerCase().slice(0, max).replace(/-+$/, '')
+}
+
 /** La première valeur libre : `base`, `base2`, `base3`… La comparaison ignore la casse. */
 export function firstFree(base: string, taken: Iterable<string>, separator = ''): string {
   const used = new Set([...taken].map((v) => v.toLowerCase()))

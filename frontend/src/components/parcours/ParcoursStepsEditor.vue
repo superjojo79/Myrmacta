@@ -8,6 +8,7 @@ import type { ValueOption } from '@/components/workflow/bpmn-blocks/types'
 import { listTaskQuestionSchemas } from '@/api/taskQuestionSchemas'
 import { listDocumentTemplates } from '@/api/admin'
 import { listAllPages } from '@/api/page'
+import { listNotificationTemplates, type NotificationTemplate } from '@/api/notificationTemplates'
 import type { DocumentTemplate, DossierType, FieldDefinition } from '@/api/types'
 import ReferenceSelect from '@/components/common/ReferenceSelect.vue'
 import ExpressionInput from '@/components/parcours/ExpressionInput.vue'
@@ -53,7 +54,17 @@ const KINDS: Record<StepKind, { params: ParamSpec[] }> = {
       { name: 'attach', optional: true },
     ],
   },
-  NOTIFY: { params: [{ name: 'notificationChannels' }] },
+  NOTIFY: {
+    params: [
+      { name: 'notificationTo' },
+      { name: 'notificationTemplate', optional: true },
+      { name: 'notificationLocale', optional: true },
+      { name: 'notificationVariant', optional: true },
+      { name: 'notificationSubject', optional: true },
+      { name: 'notificationBody', multiline: true, optional: true },
+      { name: 'notificationChannels' },
+    ],
+  },
   CONNECTOR: { params: [{ name: 'connectorInstanceId', source: 'connectorInstances' }] },
   DMN: { params: [{ name: 'decisionTableReferenceKey', source: 'dmnTables' }] },
   EXPRESSION: {
@@ -75,6 +86,7 @@ const { t, te } = useI18n()
 const options = ref<Record<string, ValueOption[] | null>>({})
 const schemaFields = ref<Record<string, FieldDefinition[]>>({})
 const templates = ref<DocumentTemplate[]>([])
+const notificationTemplates = ref<NotificationTemplate[]>([])
 const selectedType = computed(() => props.selectedType)
 
 const stepIds = computed(() => definition.value.steps.map((s) => s.id).filter(Boolean))
@@ -138,20 +150,75 @@ const suggestions = computed<SuggestionGroup[]>(() => [
   ...languageGroups(t),
 ])
 
+/** Une adresse lue dans le dossier ou dans une variable : champs du type et variables du parcours. */
+const recipientOptions = computed<ValueOption[]>(() => [
+  ...typeFields.value.map((f) => ({ value: `dossierField:${f.name}`, label: `${f.label} (${f.name})` })),
+  ...knownVariables.value.map((v) => ({ value: `variable:${v}`, label: `variable ${v}` })),
+])
+
+/**
+ * Versions dont l'étape peut désigner la langue et la variante : les actives ; pour un modèle qui n'a encore que des
+ * brouillons (créé dans l'assistant, activé à la mise en service), ces brouillons.
+ */
+function versionsOf(step: ParcoursStep): Array<DocumentTemplate | NotificationTemplate> {
+  const all: Array<DocumentTemplate | NotificationTemplate> = step.kind === 'DOCUMENT'
+    ? templates.value.filter((tpl) => tpl.templateKey === step.params.documentType)
+    : notificationTemplates.value.filter((tpl) => tpl.templateKey === step.params.notificationTemplate)
+  const active = all.filter((tpl) => tpl.status === 'ACTIVE')
+  return active.length ? active : all.filter((tpl) => tpl.status === 'DRAFT')
+}
+
+/** Les modèles proposés : ceux en service, puis ceux qui n'ont encore qu'un brouillon. `null` : saisie libre. */
+function templateOptions(active: ValueOption[] | null, all: Array<DocumentTemplate | NotificationTemplate>): ValueOption[] | null {
+  const offered = [...(active ?? [])]
+  for (const tpl of all.filter((x) => x.status === 'DRAFT')) {
+    if (!offered.some((o) => o.value === tpl.templateKey)) {
+      offered.push({ value: tpl.templateKey, label: `${tpl.label || tpl.templateKey} — ${t('admin.parcours.draftTemplate')}` })
+    }
+  }
+  return offered.length ? offered : null
+}
+
+const documentOptions = computed(() => templateOptions(options.value.documentTemplates ?? null, templates.value))
+const notificationOptions = computed(() =>
+  templateOptions(
+    notificationTemplates.value.filter((x) => x.status === 'ACTIVE').map((x) => ({ value: x.templateKey, label: x.label || x.templateKey }))
+      .filter((o, i, list) => list.findIndex((x) => x.value === o.value) === i),
+    notificationTemplates.value,
+  ),
+)
+
 /** Paramètres qui désignent quelque chose d'existant, proposé d'après les choix déjà faits (modèle, type de dossier). */
 function linkedOptions(step: ParcoursStep, name: string): ValueOption[] | null {
-  if (name === 'portalRecipient') {
-    return [
-      ...typeFields.value.map((f) => ({ value: `dossierField:${f.name}`, label: `${f.label} (${f.name})` })),
-      ...knownVariables.value.map((v) => ({ value: `variable:${v}`, label: `variable ${v}` })),
-    ]
-  }
-  if (name !== 'documentLocale' && name !== 'documentVariant') return null
-  const values = templates.value
-    .filter((tpl) => tpl.status === 'ACTIVE' && tpl.templateKey === step.params.documentType)
-    .map((tpl) => (name === 'documentLocale' ? tpl.locale : tpl.variantKey))
+  if (name === 'portalRecipient' || name === 'notificationTo') return recipientOptions.value
+  if (name === 'notificationTemplate') return notificationOptions.value
+  if (!['documentLocale', 'documentVariant', 'notificationLocale', 'notificationVariant'].includes(name)) return null
+  const values = versionsOf(step).map((tpl) => (name.endsWith('Locale') ? tpl.locale : tpl.variantKey))
   return [...new Set(values.filter((v): v is string => !!v))].sort().map((v) => ({ value: v, label: v }))
 }
+
+/** L'objet et le message n'ont de sens que sans gabarit ; langue et variante, qu'avec. */
+function shown(step: ParcoursStep, name: string): boolean {
+  if (step.kind !== 'NOTIFY') return true
+  if (name === 'notificationSubject' || name === 'notificationBody') return !step.params.notificationTemplate
+  if (name === 'notificationLocale' || name === 'notificationVariant') return !!step.params.notificationTemplate
+  return true
+}
+
+/** Un gabarit exclut l'objet et le message, et ne part que par e-mail. */
+function templateChosen(step: ParcoursStep, name: string) {
+  if (name !== 'notificationTemplate') return
+  if (step.params.notificationTemplate) {
+    step.params.notificationChannels = 'EMAIL'
+    delete step.params.notificationSubject
+    delete step.params.notificationBody
+  } else {
+    delete step.params.notificationLocale
+    delete step.params.notificationVariant
+  }
+}
+
+const fromInput = (value: string | undefined) => /^(dossierField|variable):/.test(value ?? '')
 
 function stepOption(id: string): string {
   const step = definition.value.steps.find((s) => s.id === id)
@@ -164,20 +231,27 @@ async function loadOptions() {
   }
 }
 
-/** De l'aide à la saisie : l'éditeur reste utilisable si elle ne se charge pas. */
+/** Une liste d'aide qui ne se charge pas (droit manquant, réseau) reste vide. */
+async function optional<T>(load: () => Promise<T[]>): Promise<T[]> {
+  try {
+    return await load()
+  } catch {
+    return []
+  }
+}
+
+/** De l'aide à la saisie : l'éditeur reste utilisable si elle ne se charge pas. Les listes se chargent en parallèle. */
 async function loadDesignContext() {
-  tableOutputs.value = await loadDecisionOutputs(tableKeys.value)
-  try {
-    templates.value = await listAllPages((page, size) => listDocumentTemplates(undefined, false, { page, size }))
-  } catch {
-    templates.value = []
-  }
-  try {
-    const schemas = await listAllPages((page, size) => listTaskQuestionSchemas({ page, size }))
-    schemaFields.value = Object.fromEntries(schemas.map((s) => [s.schemaKey, s.fieldDefinitions]))
-  } catch {
-    schemaFields.value = {}
-  }
+  await Promise.all([
+    loadDecisionOutputs(tableKeys.value).then((found) => (tableOutputs.value = found)),
+    optional(() => listAllPages((page, size) => listDocumentTemplates(undefined, false, { page, size })))
+      .then((found) => (templates.value = found)),
+    // Réservé aux administrateurs : sans ce droit, la clé du gabarit se saisit.
+    optional(() => listAllPages((page, size) => listNotificationTemplates({ page, size })))
+      .then((found) => (notificationTemplates.value = found)),
+    optional(() => listAllPages((page, size) => listTaskQuestionSchemas({ page, size })))
+      .then((found) => (schemaFields.value = Object.fromEntries(found.map((s) => [s.schemaKey, s.fieldDefinitions])))),
+  ])
 }
 
 /** Relit les listes, après la création sur place d'un formulaire par exemple. */
@@ -209,7 +283,7 @@ function move(i: number, delta: number) {
 
 function setKind(step: ParcoursStep, kind: StepKind) {
   step.kind = kind
-  step.params = {}
+  step.params = kind === 'NOTIFY' ? { notificationChannels: 'EMAIL' } : {}
   step.branches = []
   step.next = null
   step.defaultNext = null
@@ -244,7 +318,8 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
         </header>
 
         <template v-if="s.kind !== 'DECISION'">
-          <label v-for="spec in KINDS[s.kind].params" :key="spec.name" class="parcours__param">{{ labelOr(`admin.parcours.params.${spec.name}`, spec.name) }}
+          <template v-for="spec in KINDS[s.kind].params" :key="spec.name">
+          <label v-if="shown(s, spec.name)" class="parcours__param">{{ labelOr(`admin.parcours.params.${spec.name}`, spec.name) }}
             <select v-if="spec.name === 'targetWorkflowStatus'" v-model="s.params[spec.name]" :data-testid="`param-${spec.name}`">
               <option value="" />
               <option v-for="st in definition.statuses.filter((x) => x.code)" :key="st.code" :value="st.code">{{ st.label || st.code }}</option>
@@ -252,18 +327,27 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
             <select v-else-if="spec.name === 'targetDossierStatus'" v-model="s.params[spec.name]" :data-testid="`param-${spec.name}`">
               <option value="" /><option v-for="d in DOSSIER_STATUSES" :key="d" :value="d">{{ d }}</option>
             </select>
+            <select v-else-if="spec.name === 'documentType' && documentOptions" v-model="s.params[spec.name]" :data-testid="`param-${spec.name}`">
+              <option value="" /><option v-for="o in documentOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
             <select v-else-if="optionsFor(spec)" v-model="s.params[spec.name]" :data-testid="`param-${spec.name}`">
               <option value="" /><option v-for="o in optionsFor(spec)!" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
             <ReferenceSelect v-else-if="linkedOptions(s, spec.name)" v-model="s.params[spec.name]" :options="linkedOptions(s, spec.name)"
-              :testid="`param-${spec.name}`" allow-custom />
+              :testid="`param-${spec.name}`" allow-custom @update:model-value="templateChosen(s, spec.name)" />
             <FieldMappingEditor v-else-if="spec.name === 'fieldMapping'" v-model="s.params[spec.name]" :targets="mappingTargets" :suggestions="suggestions" />
             <ExpressionInput v-else-if="spec.name === 'formula'" v-model="s.params[spec.name]" multiline :suggestions="suggestions"
               :placeholder="t('admin.parcours.expr.formulaPlaceholder')" :testid="`param-${spec.name}`" />
             <textarea v-else-if="spec.multiline" v-model="s.params[spec.name]" rows="2" :data-testid="`param-${spec.name}`" />
+            <input v-else-if="spec.name === 'notificationTemplate'" v-model="s.params[spec.name]" :data-testid="`param-${spec.name}`"
+              @change="templateChosen(s, spec.name)" />
             <input v-else v-model="s.params[spec.name]" :data-testid="`param-${spec.name}`" />
             <small v-if="te(`admin.parcours.paramHints.${spec.name}`)" class="parcours__hint">{{ t(`admin.parcours.paramHints.${spec.name}`) }}</small>
+            <small v-if="spec.name === 'notificationTo' && fromInput(s.params.notificationTo)" class="parcours__warn" data-testid="recipient-warning">
+              {{ t('admin.parcours.recipientFromInput') }}
+            </small>
           </label>
+          </template>
           <label class="parcours__param">{{ t('admin.parcours.next') }}
             <select v-model="s.next"><option :value="null">{{ t('admin.parcours.nextStep') }}</option><option v-for="id in stepIds.filter((x) => x !== s.id)" :key="id" :value="id">{{ stepOption(id) }}</option></select>
           </label>
@@ -295,4 +379,5 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
 .parcours__step { border: 1px solid var(--color-border, #ccc); border-radius: 6px; padding: 0.6rem; margin-bottom: 0.6rem; }
 .parcours__param { display: flex; flex-direction: column; gap: 0.2rem; margin: 0.3rem 0; }
 .parcours__hint { color: var(--color-text-muted, #555); }
+.parcours__warn { color: #8a4b08; }
 </style>

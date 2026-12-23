@@ -15,11 +15,12 @@ test('E2E-SETUP-1 a dossier type goes from nothing to live without another scree
   const group = { code: 'RH', label: 'RH', idpGroup: null, members: [], responsibles: [] }
   const xml = '<?xml version="1.0"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"><process id="conge"/></definitions>'
 
-  await page.route(/\/api\/(dossier-types|parcours|user-groups|workflow-bpmn-deployments|admin\/drafts|task-question-schemas|workflow-type-configs)/, async (route) => {
+  await page.route(/\/api\/(dossier-types|document-templates|notification-templates|parcours|user-groups|workflow-bpmn-deployments|admin\/drafts|task-question-schemas|workflow-type-configs)/, async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
     const method = request.method()
     if (method !== 'GET') written.push(`${method} ${path}`)
+    if (path === '/api/document-templates' || path === '/api/notification-templates') return route.fulfill(json(emptyPage))
     if (path === '/api/dossier-types' && method === 'POST') {
       type = { id: 't9', tenantId: 't', fieldDefinitions: [], ...request.postDataJSON() }
       return route.fulfill(json(type, 201))
@@ -68,6 +69,10 @@ test('E2E-SETUP-1 a dossier type goes from nothing to live without another scree
 
   await page.getByTestId('setup-existing-group').selectOption('RH')
   await page.getByTestId('setup-existing-add').click()
+  await page.getByTestId('setup-next').click()
+
+  // Documents et notifications sont facultatifs.
+  await page.getByTestId('setup-next').click()
   await page.getByTestId('setup-next').click()
 
   await page.getByTestId('step-add').click()

@@ -5,7 +5,11 @@ import {
   clearReplyWorkflow,
   evaluateFieldRules,
   getDeadline,
+  grantDossierTypeGroupAccess,
+  getDossierTypeReadiness,
   getReplyWorkflow,
+  listDossierTypeGroupAccess,
+  revokeDossierTypeGroupAccess,
   setDeadline,
   setReplyWorkflow,
   updateDossierType,
@@ -33,6 +37,32 @@ describe('dossierTypes api', () => {
     await expect(evaluateFieldRules('A/B', { ht: 100 })).resolves.toEqual(preview)
 
     expect(axios.post).toHaveBeenCalledWith('/api/dossier-types/A%2FB/evaluate-rules', { fields: { ht: 100 } })
+  })
+})
+
+describe('group access api (§180)', () => {
+  it('lists, grants and revokes the access of a group (group code encoded)', async () => {
+    const access = [{ groupCode: 'RH', permission: 'EDIT' as const }]
+    vi.mocked(axios.get).mockResolvedValue({ data: access })
+
+    await expect(listDossierTypeGroupAccess('CLAIM')).resolves.toEqual(access)
+    await grantDossierTypeGroupAccess('CLAIM', 'RH', 'EDIT')
+    await revokeDossierTypeGroupAccess('CLAIM', 'A/B')
+
+    expect(axios.get).toHaveBeenCalledWith('/api/dossier-types/CLAIM/group-acl')
+    expect(axios.post).toHaveBeenCalledWith('/api/dossier-types/CLAIM/group-acl', { groupCode: 'RH', permission: 'EDIT' })
+    expect(axios.delete).toHaveBeenCalledWith('/api/dossier-types/CLAIM/group-acl/A%2FB')
+  })
+})
+
+describe('readiness api (§183)', () => {
+  it('reads the report of a type (code encoded)', async () => {
+    const report = { dossierTypeCode: 'A/B', workflowKey: 'wf', ready: true, findings: [] }
+    vi.mocked(axios.get).mockResolvedValue({ data: report })
+
+    await expect(getDossierTypeReadiness('A/B')).resolves.toEqual(report)
+
+    expect(axios.get).toHaveBeenCalledWith('/api/dossier-types/A%2FB/readiness')
   })
 })
 

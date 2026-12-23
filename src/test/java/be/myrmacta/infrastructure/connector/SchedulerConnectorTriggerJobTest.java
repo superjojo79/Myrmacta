@@ -12,6 +12,7 @@ import be.myrmacta.domain.connector.model.ConnectorInstanceData;
 import be.myrmacta.domain.connector.port.in.ConnectorTriggerRuntime;
 import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
 import be.myrmacta.domain.connector.port.out.ConnectorScheduleStateRepository;
+import be.myrmacta.infrastructure.config.InboundConnectorProperties;
 import be.myrmacta.infrastructure.config.TenantProperties;
 import java.time.Instant;
 import java.util.List;
@@ -29,7 +30,7 @@ class SchedulerConnectorTriggerJobTest {
     private ConnectorInstanceRepository connectorInstanceRepository;
     private ConnectorScheduleStateRepository scheduleStateRepository;
     private ConnectorTriggerRuntime connectorTriggerRuntime;
-    private SchedulerConnectorTriggerJob job;
+    private ConnectorTriggerJob job;
 
     @BeforeEach
     void setUp() {
@@ -37,11 +38,12 @@ class SchedulerConnectorTriggerJobTest {
         scheduleStateRepository = mock(ConnectorScheduleStateRepository.class);
         when(scheduleStateRepository.claimTrigger(any(), any(), any())).thenReturn(true);
         connectorTriggerRuntime = mock(ConnectorTriggerRuntime.class);
-        job = new SchedulerConnectorTriggerJob(
+        job = new ConnectorTriggerJob(
                 connectorInstanceRepository,
                 scheduleStateRepository,
                 connectorTriggerRuntime,
-                new TenantProperties(TENANT));
+                new TenantProperties(TENANT),
+                InboundConnectorProperties.defaults());
     }
 
     @Test
@@ -51,7 +53,7 @@ class SchedulerConnectorTriggerJobTest {
         when(scheduleStateRepository.findLastTriggeredAt(instance.id()))
                 .thenReturn(Optional.of(Instant.parse("2026-09-01T11:59:00Z")));
 
-        job.process(NOW);
+        job.processScheduler(NOW);
 
         verify(connectorTriggerRuntime).onIncomingEvent(instance, Map.of());
         verify(scheduleStateRepository).claimTrigger(eq(instance.id()), any(), eq(NOW));
@@ -64,7 +66,7 @@ class SchedulerConnectorTriggerJobTest {
         when(scheduleStateRepository.findLastTriggeredAt(instance.id()))
                 .thenReturn(Optional.of(Instant.parse("2026-09-01T11:59:00Z")));
 
-        job.process(NOW);
+        job.processScheduler(NOW);
 
         verify(connectorTriggerRuntime, never()).onIncomingEvent(any(), any());
         verify(scheduleStateRepository, never()).claimTrigger(eq(instance.id()), any(), any());
@@ -76,7 +78,7 @@ class SchedulerConnectorTriggerJobTest {
         when(connectorInstanceRepository.listByTenantId(TENANT)).thenReturn(List.of(instance));
         when(scheduleStateRepository.findLastTriggeredAt(instance.id())).thenReturn(Optional.empty());
 
-        job.process(NOW);
+        job.processScheduler(NOW);
 
         verify(connectorTriggerRuntime).onIncomingEvent(instance, Map.of());
         verify(scheduleStateRepository).claimTrigger(eq(instance.id()), any(), eq(NOW));
@@ -91,7 +93,7 @@ class SchedulerConnectorTriggerJobTest {
         when(scheduleStateRepository.findLastTriggeredAt(notDue.id()))
                 .thenReturn(Optional.of(Instant.parse("2026-09-01T11:59:00Z")));
 
-        job.process(NOW);
+        job.processScheduler(NOW);
 
         verify(connectorTriggerRuntime).onIncomingEvent(due, Map.of());
         verify(connectorTriggerRuntime, never()).onIncomingEvent(notDue, Map.of());
@@ -103,7 +105,7 @@ class SchedulerConnectorTriggerJobTest {
         // exercised here just to prove it delegates without throwing.
         when(connectorInstanceRepository.listByTenantId(TENANT)).thenReturn(List.of());
 
-        job.poll();
+        job.pollScheduler();
 
         verify(connectorInstanceRepository).listByTenantId(TENANT);
     }
@@ -131,7 +133,7 @@ class SchedulerConnectorTriggerJobTest {
                 .thenReturn(Optional.of(Instant.parse("2026-09-01T11:59:00Z")));
         when(scheduleStateRepository.claimTrigger(any(), any(), any())).thenReturn(false);
 
-        job.process(NOW);
+        job.processScheduler(NOW);
 
         verify(connectorTriggerRuntime, never()).onIncomingEvent(any(), any());
         verify(scheduleStateRepository, never()).releaseTrigger(any(), any(), any());
@@ -145,7 +147,7 @@ class SchedulerConnectorTriggerJobTest {
         when(scheduleStateRepository.findLastTriggeredAt(instance.id())).thenReturn(Optional.of(last));
         org.mockito.Mockito.doThrow(new RuntimeException("boom")).when(connectorTriggerRuntime).onIncomingEvent(any(), any());
 
-        job.process(NOW);
+        job.processScheduler(NOW);
 
         var order = org.mockito.Mockito.inOrder(scheduleStateRepository, connectorTriggerRuntime);
         order.verify(scheduleStateRepository).claimTrigger(instance.id(), last, NOW);
@@ -162,8 +164,21 @@ class SchedulerConnectorTriggerJobTest {
         when(scheduleStateRepository.findLastTriggeredAt(instance.id()))
                 .thenReturn(Optional.of(Instant.parse("2026-09-01T11:59:00Z")));
 
-        job.process(Instant.parse("2026-09-01T12:00:30.123456789Z"));
+        job.processScheduler(Instant.parse("2026-09-01T12:00:30.123456789Z"));
 
         verify(scheduleStateRepository).claimTrigger(eq(instance.id()), any(), eq(Instant.parse("2026-09-01T12:00:30.123456Z")));
+    }
+
+    @Test
+    void process_oneInstanceWithAnInvalidCron_doesNotStopTheOthers() {
+        ConnectorInstanceData broken = schedulerInstance("not-a-cron");
+        ConnectorInstanceData healthy = schedulerInstance("0 * * * * *");
+        when(connectorInstanceRepository.listByTenantId(TENANT)).thenReturn(List.of(broken, healthy));
+        when(scheduleStateRepository.findLastTriggeredAt(any()))
+                .thenReturn(Optional.of(Instant.parse("2026-09-01T11:59:00Z")));
+
+        job.processScheduler(NOW);
+
+        verify(connectorTriggerRuntime).onIncomingEvent(healthy, Map.of());
     }
 }

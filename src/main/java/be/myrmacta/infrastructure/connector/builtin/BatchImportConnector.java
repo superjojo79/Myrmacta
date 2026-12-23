@@ -37,8 +37,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * TRIGGER connector (connecteurs-cible, lot B1) : ingère un ou plusieurs fichiers CSV/Excel
- * depuis un serveur SFTP à chaque déclenchement cron ({@link BatchImportConnectorTriggerJob}
- * décide du <em>quand</em>, comme {@code SchedulerConnector}/{@code SchedulerConnectorTriggerJob}
+ * depuis un serveur SFTP à chaque déclenchement cron ({@link ConnectorTriggerJob}
+ * décide du <em>quand</em>, comme {@code SchedulerConnector}
  * — cette classe ignore {@code rawPayload}). Un dossier par ligne (D-BATCH-GRANULARITY) ; une
  * ligne invalide est isolée ici, jamais propagée à {@code ConnectorTriggerRuntimeImpl}
  * (D-BATCH-ERROR-HANDLING) — contrairement à {@code HttpRestConnector.onEvent}, dont un item

@@ -13,6 +13,7 @@ import be.myrmacta.domain.connector.model.ConnectorInstanceData;
 import be.myrmacta.domain.connector.port.in.ConnectorTriggerRuntime;
 import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
 import be.myrmacta.domain.connector.port.out.ConnectorScheduleStateRepository;
+import be.myrmacta.infrastructure.config.InboundConnectorProperties;
 import be.myrmacta.infrastructure.config.TenantProperties;
 import java.time.Instant;
 import java.util.List;
@@ -30,7 +31,7 @@ class BatchImportConnectorTriggerJobTest {
     private ConnectorInstanceRepository connectorInstanceRepository;
     private ConnectorScheduleStateRepository scheduleStateRepository;
     private ConnectorTriggerRuntime connectorTriggerRuntime;
-    private BatchImportConnectorTriggerJob job;
+    private ConnectorTriggerJob job;
 
     @BeforeEach
     void setUp() {
@@ -38,11 +39,12 @@ class BatchImportConnectorTriggerJobTest {
         scheduleStateRepository = mock(ConnectorScheduleStateRepository.class);
         when(scheduleStateRepository.claimTrigger(any(), any(), any())).thenReturn(true);
         connectorTriggerRuntime = mock(ConnectorTriggerRuntime.class);
-        job = new BatchImportConnectorTriggerJob(
+        job = new ConnectorTriggerJob(
                 connectorInstanceRepository,
                 scheduleStateRepository,
                 connectorTriggerRuntime,
-                new TenantProperties(TENANT));
+                new TenantProperties(TENANT),
+                InboundConnectorProperties.defaults());
     }
 
     @Test
@@ -52,7 +54,7 @@ class BatchImportConnectorTriggerJobTest {
         when(scheduleStateRepository.findLastTriggeredAt(instance.id()))
                 .thenReturn(Optional.of(Instant.parse("2026-09-01T11:59:00Z")));
 
-        job.process(NOW);
+        job.processBatchImport(NOW);
 
         verify(connectorTriggerRuntime).onIncomingEvent(instance, Map.of());
         verify(scheduleStateRepository).claimTrigger(eq(instance.id()), any(), eq(NOW));
@@ -65,7 +67,7 @@ class BatchImportConnectorTriggerJobTest {
         when(scheduleStateRepository.findLastTriggeredAt(instance.id()))
                 .thenReturn(Optional.of(Instant.parse("2026-09-01T11:59:00Z")));
 
-        job.process(NOW);
+        job.processBatchImport(NOW);
 
         verify(connectorTriggerRuntime, never()).onIncomingEvent(any(), any());
         verify(scheduleStateRepository, never()).claimTrigger(eq(instance.id()), any(), any());
@@ -78,7 +80,7 @@ class BatchImportConnectorTriggerJobTest {
                 Map.of("cronExpression", "0 * * * * *", "processKey", "p", "dossierTypeCode", "T"));
         when(connectorInstanceRepository.listByTenantId(TENANT)).thenReturn(List.of(instance));
 
-        job.process(NOW);
+        job.processBatchImport(NOW);
 
         verify(connectorTriggerRuntime, never()).onIncomingEvent(any(), any());
     }
@@ -90,7 +92,7 @@ class BatchImportConnectorTriggerJobTest {
                 Map.of("cronExpression", "0 * * * * *", "processKey", "p", "dossierTypeCode", "T"));
         when(connectorInstanceRepository.listByTenantId(TENANT)).thenReturn(List.of(schedulerInstance));
 
-        job.process(NOW);
+        job.processBatchImport(NOW);
 
         verify(connectorTriggerRuntime, never()).onIncomingEvent(any(), any());
     }
@@ -101,7 +103,7 @@ class BatchImportConnectorTriggerJobTest {
         when(connectorInstanceRepository.listByTenantId(TENANT)).thenReturn(List.of(instance));
         when(scheduleStateRepository.findLastTriggeredAt(instance.id())).thenReturn(Optional.empty());
 
-        job.process(NOW);
+        job.processBatchImport(NOW);
 
         verify(connectorTriggerRuntime).onIncomingEvent(instance, Map.of());
         verify(scheduleStateRepository).claimTrigger(eq(instance.id()), any(), eq(NOW));
@@ -115,7 +117,7 @@ class BatchImportConnectorTriggerJobTest {
         when(connectorInstanceRepository.listByTenantId(TENANT)).thenReturn(List.of(instance));
         when(scheduleStateRepository.findLastTriggeredAt(instance.id())).thenReturn(Optional.empty());
 
-        job.process(NOW);
+        job.processBatchImport(NOW);
 
         verify(scheduleStateRepository).claimTrigger(eq(instance.id()), any(), eq(NOW));
     }
@@ -130,7 +132,7 @@ class BatchImportConnectorTriggerJobTest {
         when(scheduleStateRepository.findLastTriggeredAt(any())).thenReturn(Optional.empty());
         doThrow(new RuntimeException("sftp down")).when(connectorTriggerRuntime).onIncomingEvent(failing, Map.of());
 
-        job.process(NOW);
+        job.processBatchImport(NOW);
 
         verify(connectorTriggerRuntime).onIncomingEvent(healthy, Map.of());
         verify(scheduleStateRepository).claimTrigger(eq(healthy.id()), any(), eq(NOW));
@@ -141,7 +143,7 @@ class BatchImportConnectorTriggerJobTest {
     void poll_delegatesToProcess() {
         when(connectorInstanceRepository.listByTenantId(TENANT)).thenReturn(List.of());
 
-        job.poll();
+        job.pollBatchImport();
 
         verify(connectorInstanceRepository).listByTenantId(TENANT);
     }
@@ -169,7 +171,7 @@ class BatchImportConnectorTriggerJobTest {
                 .thenReturn(Optional.of(Instant.parse("2026-09-01T11:59:00Z")));
         when(scheduleStateRepository.claimTrigger(any(), any(), any())).thenReturn(false);
 
-        job.process(NOW);
+        job.processBatchImport(NOW);
 
         verify(connectorTriggerRuntime, never()).onIncomingEvent(any(), any());
         verify(scheduleStateRepository, never()).releaseTrigger(any(), any(), any());
@@ -183,7 +185,7 @@ class BatchImportConnectorTriggerJobTest {
         when(scheduleStateRepository.findLastTriggeredAt(instance.id())).thenReturn(Optional.of(last));
         org.mockito.Mockito.doThrow(new RuntimeException("boom")).when(connectorTriggerRuntime).onIncomingEvent(any(), any());
 
-        job.process(NOW);
+        job.processBatchImport(NOW);
 
         var order = org.mockito.Mockito.inOrder(scheduleStateRepository, connectorTriggerRuntime);
         order.verify(scheduleStateRepository).claimTrigger(instance.id(), last, NOW);

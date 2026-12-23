@@ -10,6 +10,7 @@ import {
   isTextFieldEntryEdited,
 } from '@bpmn-io/properties-panel'
 import { useEffect, useState } from '@bpmn-io/properties-panel/preact/hooks'
+import { loadingEntry } from './loadingEntry'
 import { useService } from 'bpmn-js-properties-panel'
 import { is } from 'bpmn-js/lib/util/ModelUtil'
 import type { Element as BpmnElement } from 'bpmn-js/lib/model/Types'
@@ -163,6 +164,7 @@ function referenceEntry(block: BuildingBlock, param: BlockParameter) {
         alive = false
       }
     }, [element.id, instanceId])
+    if (options === undefined) return loadingEntry(element, `block-${param.name}`, param.label, value, description)
     // Source non listable ou indisponible : saisie libre, l'existence est vérifiée au déploiement.
     if (!options) {
       const hint =

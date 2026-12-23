@@ -408,17 +408,24 @@ test('E2E-FORM-4 BPMN editor sets flowable:formKey on a userTask, round-trips on
     }
     await route.fulfill({ status: 204, body: '' })
   })
+  // Les formulaires proposés viennent de cette liste : elle est retenue pour observer le panneau pendant le
+  // chargement (le champ changeait alors de nature, et le test échouait selon la vitesse de la machine).
+  let releaseSchemas = () => {}
+  const schemasHeld = new Promise<void>((resolve) => {
+    releaseSchemas = resolve
+  })
+  await page.route('**/api/task-question-schemas*', async (route) => {
+    await schemasHeld
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(envelope([])) })
+  })
   await openApp(page)
   await openBpmnEditor(page)
 
   await page.locator('[data-element-id="wait"]').click()
   const formKeyInput = page.getByLabel('Formulaire de la tâche')
-  await expect(formKeyInput).toBeVisible()
+  await expect(formKeyInput).toBeDisabled()
+  releaseSchemas()
   await formKeyInput.selectOption('document-generation')
-  // The properties panel text entry debounces its commit to the moddle model
-  // (useService('debounceInput'), DEFAULT_DEBOUNCE_TIME = 600ms, same wiring as
-  // delegateExpression/expression/scope) -- give it time to flush before saveXML().
-  await page.waitForTimeout(1000)
 
   await page.getByRole('button', { name: 'Enregistrer le brouillon' }).click()
   // Le PUT part après le clic : attendre qu'il soit intercepté (même motif que E2E-PORTAL-4 dans

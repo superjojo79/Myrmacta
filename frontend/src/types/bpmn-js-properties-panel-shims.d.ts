@@ -45,6 +45,7 @@ declare module '@bpmn-io/properties-panel' {
     id: string
     label: string
     description?: string
+    disabled?: boolean
     getValue: () => string
     setValue: (value: string) => void
     getOptions: () => Array<{ value: string; label: string }>

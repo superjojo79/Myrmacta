@@ -63,6 +63,7 @@ interface Entry {
   getValue: () => string
   setValue: (value: string) => void
   getOptions: () => ValueOption[]
+  disabled?: boolean
 }
 type Component = (props: { element: unknown }) => Entry | null
 interface Group {
@@ -138,13 +139,16 @@ describe.each([
   ['flowable:candidateGroups', 'userGroups', 'Groupe qui traite la tâche', 'bpmn:UserTask'],
   ['flowable:formKey', 'formKeys', 'Formulaire de la tâche', 'bpmn:UserTask'],
 ])('%s choisi dans une liste (§181)', (attribute, source, label, type) => {
-  it('saisie libre pendant le chargement, puis la liste ; lit, écrit et retire l’attribut', async () => {
+  it('liste désactivée pendant le chargement, puis la liste ; lit, écrit et retire l’attribut', async () => {
     const el = element(type, { [attribute]: 'A' })
     const { before, after } = await render(component(FlowablePropertiesProvider, el, attribute), el)
 
     expect(resolve).toHaveBeenCalledWith(source, { processKey: 'credit' })
     expect(hooks.deps[0]).toEqual(['Task_1'])
-    expect(before).toMatchObject({ kind: 'text', id: attribute, label })
+    // Jamais un champ de saisie pendant le chargement : la frappe serait perdue à l'arrivée de la liste.
+    expect(before).toMatchObject({ kind: 'select', id: attribute, label, disabled: true })
+    expect(before!.getValue()).toBe('A')
+    expect(before!.getOptions()).toEqual([{ value: 'A', label: 'A (chargement…)' }])
     expect(after).toMatchObject({ kind: 'select', id: attribute, label })
     expect(after!.getValue()).toBe('A')
     expect(after!.getOptions()).toEqual([{ value: '', label: '— non renseigné —' }, ...options])
@@ -185,7 +189,8 @@ describe('table de décision de la section avancée (§181)', () => {
     const entry = component(FlowablePropertiesProvider, el, 'flowable:decisionTableReferenceKey')
     const { before, after } = await render(entry, el)
     expect(resolve).toHaveBeenCalledWith('dmnTables', { processKey: 'credit' })
-    expect(before).toMatchObject({ kind: 'text', label: 'Clé de la table de décision' })
+    expect(before).toMatchObject({ kind: 'select', label: 'Clé de la table de décision', disabled: true })
+    expect(before!.getOptions()).toEqual([{ value: '', label: 'Chargement…' }])
     expect(after).toMatchObject({ kind: 'select', id: 'flowable:decisionTableReferenceKey', label: 'Clé de la table de décision' })
     expect(after!.getValue()).toBe('')
     after!.setValue('A')
@@ -255,8 +260,9 @@ describe('entrées du panneau « Brique » : listes, bornes et signataires', () 
   it('une référence : saisie libre et explication sans liste, liste avec la valeur inconnue sinon', async () => {
     const el = task('documentGenerationTask', { 'flowable:documentType': 'Z' })
     const { before, after } = await render(entryOf(el, 'block-documentType'), el)
-    expect(before).toMatchObject({ kind: 'text', id: 'block-documentType' })
-    expect(before!.description).toContain('Liste indisponible : saisie libre, existence vérifiée au déploiement.')
+    expect(before).toMatchObject({ kind: 'select', id: 'block-documentType', label: 'documentType', disabled: true })
+    expect(before!.description).not.toContain('Liste indisponible')
+    expect(before!.getOptions()).toEqual([{ value: 'Z', label: 'Z (chargement…)' }])
     expect(before!.getValue()).toBe('Z')
     expect(resolve).toHaveBeenCalledWith('documentTemplates', { processKey: 'credit', instanceId: '' })
     expect(hooks.deps[0]).toEqual(['Task_1', ''])
@@ -275,6 +281,14 @@ describe('entrées du panneau « Brique » : listes, bornes et signataires', () 
       const { after } = await render(entryOf(el, 'block-documentType'), el)
       expect(after!.getOptions()).toEqual([{ value: '', label: '— non renseigné —' }, ...options])
     }
+  })
+
+  it('une référence sans liste reste en saisie libre et le dit', async () => {
+    resolve.mockResolvedValue(null)
+    const el = task('documentGenerationTask', { 'flowable:documentType': 'Z' })
+    const { after } = await render(entryOf(el, 'block-documentType'), el)
+    expect(after).toMatchObject({ kind: 'text', id: 'block-documentType' })
+    expect(after!.description).toContain('Liste indisponible : saisie libre, existence vérifiée au déploiement.')
   })
 
   it('les statuts et les opérations expliquent pourquoi la saisie est libre', async () => {

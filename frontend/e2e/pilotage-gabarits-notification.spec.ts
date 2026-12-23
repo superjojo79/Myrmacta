@@ -25,7 +25,9 @@ test('E2E-NT-1 create a notification template, preview it, then activate it', as
   const form = page.getByTestId('nt-form')
   await form.getByLabel('Clé du gabarit').fill('accuse-reception')
   await form.getByLabel('Libellé').fill('Accusé de réception')
-  await form.getByLabel('Objet').fill('Accusé : [[${dossier.reference}]]')
+  await form.getByLabel('Objet').fill('Accusé : ')
+  await form.getByTestId('nt-insert-subject').selectOption('[[${dossier.reference}]]')
+  await expect(form.getByLabel('Objet')).toHaveValue('Accusé : [[${dossier.reference}]]')
   await form.getByLabel('Corps texte').fill('Votre dossier [[${dossier.reference}]] est reçu.')
   await form.getByLabel('Corps HTML (facultatif)').fill('<p>Dossier <b>[[${dossier.reference}]]</b></p>')
 

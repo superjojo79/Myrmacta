@@ -210,6 +210,9 @@ public interface BrowserPushPort {
   (D-NOTIF-TPL-MODEL). Avec un corps HTML, `SmtpEmailAdapter` produit un message multipart (`multipart/mixed`, qui contient
   un `multipart/alternative` texte et HTML), sinon le texte seul ; `Auto-Submitted: auto-generated` est toujours posé. Le HTML rendu part dans l'outbox (`htmlBody`, absent des
   anciennes lignes, qui restent lisibles et partent en texte seul). Sans `notificationTemplate`, la brique ne change pas.
+- **Aide à la saisie.** L'écran propose, sous l'objet et chaque corps, un menu « Insérer… » : clés de `dossier`, champs non
+  sensibles (hors groupes répétables) d'un type de dossier choisi pour l'aide seulement (le gabarit n'y est pas lié), et
+  `variables.*` déclarées dans le modèle d'exemple.
 - **Gestion.** API REST `/api/notification-templates` (`TENANT_ADMIN` seul : liste, détail, `resolve`, création, mise à jour
   d'un brouillon, activation, archivage, nouvelle version, aperçu), écran `/admin/notification-templates`, outils MCP
   `define_notification_template` (brouillon seulement, contrôle avant écriture, `dryRun`, corps jamais renvoyés),

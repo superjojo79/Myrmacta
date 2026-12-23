@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import ExpressionInput, { type SuggestionGroup } from './ExpressionInput.vue'
+import ExpressionInput from './ExpressionInput.vue'
+import type { SuggestionGroup } from '@/components/expression/suggestions'
 import { parseFieldMapping, serializeFieldMapping, type MappingRow } from './fieldMapping'
 
 /**

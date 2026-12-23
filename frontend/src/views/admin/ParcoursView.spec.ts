@@ -60,7 +60,7 @@ describe('ParcoursView (LC5)', () => {
     importXML.mockResolvedValue(undefined)
   })
 
-  it('§179 : propose la langue et la variante du modèle choisi, et les champs du type comme destinataire', async () => {
+  it('§181 : propose la langue et la variante du modèle choisi, et les champs du type comme destinataire', async () => {
     const template = (templateKey: string, locale: string | null, variantKey: string | null, status = 'ACTIVE') =>
       ({ templateKey, locale, variantKey, status }) as never
     vi.mocked(admin.listDocumentTemplates).mockResolvedValue({

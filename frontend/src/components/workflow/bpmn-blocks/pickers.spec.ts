@@ -129,7 +129,7 @@ beforeEach(() => {
 describe.each([
   ['flowable:candidateGroups', 'userGroups', 'Groupe qui traite la tâche', 'bpmn:UserTask'],
   ['flowable:formKey', 'formKeys', 'Formulaire de la tâche', 'bpmn:UserTask'],
-])('%s choisi dans une liste (§179)', (attribute, source, label, type) => {
+])('%s choisi dans une liste (§181)', (attribute, source, label, type) => {
   it('saisie libre pendant le chargement, puis la liste ; lit, écrit et retire l’attribut', async () => {
     const el = element(type, { [attribute]: 'A' })
     const { before, after } = await render(component(FlowablePropertiesProvider, el, attribute), el)
@@ -171,7 +171,7 @@ describe.each([
   })
 })
 
-describe('table de décision de la section avancée (§179)', () => {
+describe('table de décision de la section avancée (§181)', () => {
   it('se choisit dans la liste des tables déployées', async () => {
     const el = element('bpmn:ServiceTask')
     const entry = component(FlowablePropertiesProvider, el, 'flowable:decisionTableReferenceKey')
@@ -185,7 +185,7 @@ describe('table de décision de la section avancée (§179)', () => {
   })
 })
 
-describe('qui traite (§179)', () => {
+describe('qui traite (§181)', () => {
   it('a son propre groupe, ouvert', () => {
     const found = groups(FlowablePropertiesProvider, element('bpmn:UserTask')).find((g) => g.id === 'flowable-assignment')!
     expect(found).toMatchObject({ label: 'Qui traite', shouldOpen: true })
@@ -193,7 +193,7 @@ describe('qui traite (§179)', () => {
   })
 })
 
-describe('champ du dossier comme source (§179)', () => {
+describe('champ du dossier comme source (§181)', () => {
   const signing = () =>
     element(
       'bpmn:ServiceTask',

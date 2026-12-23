@@ -141,7 +141,7 @@ describe('connectorOperations (TODO §158)', () => {
 })
 
 
-describe('resolveValueSource : sources des listes de l’éditeur (§179)', () => {
+describe('resolveValueSource : sources des listes de l’éditeur (§181)', () => {
   beforeEach(() => vi.mocked(axios.get).mockReset())
 
   it('les groupes viennent de la liste ouverte à tous', async () => {

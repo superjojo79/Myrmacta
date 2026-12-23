@@ -113,7 +113,7 @@ describe('FlowablePropertiesProvider', () => {
     ])
   })
 
-  it('§179 : no group choice on an external task, unless one is already written (so it can be removed)', () => {
+  it('§181 : no group choice on an external task, unless one is already written (so it can be removed)', () => {
     const panel = fakePropertiesPanel()
     new (FlowablePropertiesProvider as unknown as new (p: unknown) => void)(panel)
     const provider = panel.registered[0]!.provider as {

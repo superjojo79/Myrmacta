@@ -91,7 +91,7 @@ restreint** (`flowablePropertiesProvider.ts`) — décision **D-EDIT-SCOPE**. Se
 |---|---|
 | `serviceTask` | `flowable:async` (case à cocher), `flowable:delegateExpression`, `flowable:expression` |
 | `signal` | `flowable:scope` |
-| `userTask` | `flowable:formKey` (§3bis, TODO §52) et `flowable:candidateGroups` (§6a, TODO §179), choisis dans des listes |
+| `userTask` | `flowable:formKey` (§3bis, TODO §52) et `flowable:candidateGroups` (§6a, TODO §181), choisis dans des listes |
 
 > **Briques métier (TODO §73).** Pour les onze cas d'usage courants, la palette de l'éditeur propose
 > un groupe **« Briques métier »** et le panneau affiche des champs typés (listes alimentées par

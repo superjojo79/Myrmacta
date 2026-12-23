@@ -19,7 +19,7 @@ import { recognizeBlock } from '../bpmn-blocks/recognizeBlock'
 // attributes actually used elsewhere in this repository (see the .bpmn20.xml
 // process definitions under src/main/resources/processes/): `async`,
 // `delegateExpression`, `expression` on a serviceTask, `scope` on a signal,
-// `formKey` (TODO §52) and `candidateGroups` (TODO §179) on a userTask. Nothing else (no
+// `formKey` (TODO §52) and `candidateGroups` (TODO §181) on a userTask. Nothing else (no
 // assignee) — D-EDIT-SCOPE.
 //
 // Any other flowable:* attribute present in an imported diagram (e.g. one
@@ -308,7 +308,7 @@ function userTaskGroup(shouldOpen: boolean) {
   }
 }
 
-// §179 : une tâche externe (portalRecipient) n'a jamais de groupe.
+// §181 : une tâche externe (portalRecipient) n'a jamais de groupe.
 function assignmentGroup() {
   return {
     id: 'flowable-assignment',

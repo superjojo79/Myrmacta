@@ -188,7 +188,7 @@ describe('blockPropertiesProvider', () => {
   })
 })
 
-describe('choix d’un champ du dossier comme source (§179)', () => {
+describe('choix d’un champ du dossier comme source (§181)', () => {
   const signing = () =>
     element(
       'bpmn:ServiceTask',

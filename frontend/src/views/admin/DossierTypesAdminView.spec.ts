@@ -77,7 +77,7 @@ describe('DossierTypesAdminView', () => {
     )
   })
 
-  it('§179 : propose les workflows, les types et les utilisateurs à la place des identifiants à saisir', async () => {
+  it('§181 : propose les workflows, les types et les utilisateurs à la place des identifiants à saisir', async () => {
     vi.mocked(workflowApi.listAllWorkflowTypeConfigs).mockResolvedValue([{ workflowKey: 'wf', label: 'Validation' } as never])
     vi.mocked(api.listAllDossierTypes).mockResolvedValue([sampleType as never])
     vi.mocked(groupApi.listUserDirectory).mockResolvedValue([{ userId: 'u-1', displayName: 'Alice', email: null }])

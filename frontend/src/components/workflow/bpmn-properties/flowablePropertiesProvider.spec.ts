@@ -24,7 +24,8 @@ vi.mock('@bpmn-io/properties-panel', () => ({
 }))
 
 vi.mock('@bpmn-io/properties-panel/preact/hooks', () => ({
-  useState: (initial: unknown) => [initial, vi.fn()],
+  // Listes indisponibles (saisie libre) : l'état de chargement est couvert par bpmn-blocks/pickers.spec.ts.
+  useState: () => [null, vi.fn()],
   useEffect: vi.fn(),
 }))
 

@@ -88,6 +88,9 @@ requirements pour le détail) :
   humaine reste gérée au runtime (`TaskService.setAssignee`), pas
   déclarée en BPMN. Amendée : `formKey` (§52) puis `candidateGroups` (§181,
   un groupe choisi dans la liste) sont éditables sur une tâche humaine.
+  Tant qu'une liste du panneau se charge, le champ est une liste désactivée qui montre la valeur en place, jamais
+  un champ de saisie (la frappe serait perdue à l'arrivée de la liste) ; la saisie libre ne sert que si la liste est
+  indisponible ou vide.
 - **D-EDIT-SAVE** — brouillon **persisté côté backend** (écart par
   rapport à la recommandation initiale d'export fichier local). Élargit
   le scope à un nouveau composant backend (domaine, port, adaptateur,

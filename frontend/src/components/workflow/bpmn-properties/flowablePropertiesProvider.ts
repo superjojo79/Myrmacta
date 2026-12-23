@@ -11,6 +11,7 @@ import { useService } from 'bpmn-js-properties-panel'
 import { is } from 'bpmn-js/lib/util/ModelUtil'
 import type { Element as BpmnElement } from 'bpmn-js/lib/model/Types'
 import { getBlocks, getOpenProcessKey } from '../bpmn-blocks/blockCatalogHolder'
+import { loadingEntry } from '../bpmn-blocks/loadingEntry'
 import { resolveValueSourceCached } from '../bpmn-blocks/valueSourceResolver'
 import type { ValueOption } from '../bpmn-blocks/types'
 import { recognizeBlock } from '../bpmn-blocks/recognizeBlock'
@@ -87,9 +88,10 @@ function textFieldEntry(attribute: string, label: string) {
   }
 }
 
-/** Liste des valeurs existantes ; saisie libre tant qu'elle n'est pas disponible. */
+/** Liste des valeurs existantes ; saisie libre quand elle n'est pas disponible. */
 function pickerEntry(element: BpmnElement, id: string, label: string, options: ValueOption[] | null | undefined,
   getValue: () => string, setValue: (value: string | undefined) => void, debounce: Debounce) {
+  if (options === undefined) return loadingEntry(element, id, label, getValue())
   if (!options?.length) return TextFieldEntry({ element, id, label, getValue, setValue, debounce })
   return SelectEntry({
     element,

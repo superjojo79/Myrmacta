@@ -15,10 +15,10 @@ vi.mock('@bpmn-io/properties-panel', () => ({
   isSelectEntryEdited: vi.fn(),
   isCheckboxEntryEdited: vi.fn(),
 }))
-/** Options déjà chargées (listes des sélecteurs de champ) ; `undefined` : état initial de chaque entrée. */
-let loadedOptions: Array<{ value: string; label: string }> | undefined
+/** Options déjà chargées ; `null` : liste indisponible ; `undefined` : état initial de chaque entrée. */
+let loadedOptions: Array<{ value: string; label: string }> | null | undefined
 vi.mock('@bpmn-io/properties-panel/preact/hooks', () => ({
-  useState: (initial: unknown) => [loadedOptions ?? initial, vi.fn()],
+  useState: (initial: unknown) => [loadedOptions === undefined ? initial : loadedOptions, vi.fn()],
   useEffect: vi.fn(),
 }))
 
@@ -127,7 +127,9 @@ describe('blockPropertiesProvider', () => {
     const entry = groupsFor(el)[1].entries!.find((e) => e.id === 'block-connectorOperation')!
     vi.mocked(hooks.useEffect).mockClear()
 
+    loadedOptions = null
     const props = entry.component({ element: el }) as { id: string; getValue: () => string; description: string }
+    loadedOptions = undefined
 
     expect(props.id).toBe('block-connectorOperation')
     expect(props.getValue()).toBe('getUser')

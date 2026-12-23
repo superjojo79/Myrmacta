@@ -349,6 +349,9 @@ transaction ; le relais documenté dans
 [05-workflow-engine.md](05-workflow-engine.md) réserve le lien, démarre
 Flowable et confirme.
 
+**Transaction (§186, `D-TRIGGER-TX`).** Chaque événement est pris en charge entièrement ou pas du tout. Le webhook tient une
+transaction pour la requête entière ; un signal Flowable reste dans celle du process émetteur.
+
 ```java
 @Component
 @RequiredArgsConstructor

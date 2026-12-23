@@ -899,7 +899,8 @@ Un groupe représente un service (RH, comptabilité, juridique…). Ses membres 
   Chez Entra, la claim porte les identifiants (GUID) des groupes : c'est cette valeur qu'il faut saisir.
 - **Responsables** : un administrateur en désigne (20 au plus) parmi les utilisateurs connus. Un responsable confie une
   tâche du groupe à l'un de ses membres, à condition que l'un et l'autre puissent modifier le dossier. Il le fait depuis la
-  page du dossier ; une note y reste.
+  page du dossier ; une note y reste. Dans une interface applicative qui propose les tâches de l'équipe, il voit aussi les
+  tâches déjà prises par quelqu'un, les ouvre en lecture et les reprend ou les confie (§179).
 - **Qui reçoit une tâche de groupe :**
   - le groupe que la table de routage de la mail room a choisi (TODO §113), posé à l'exécution sur le process qu'elle
     démarre ;

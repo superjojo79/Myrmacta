@@ -203,7 +203,8 @@ class UiAppApiController {
 
     record TaskItem(String id, String name, UUID dossierId, String dossierReference, String dossierType, boolean claimed, boolean mine,
             Instant createdAt, Double slaRemainingHours, String formKey, String key, String workflowStatus,
-            Map<String, Object> dossierFields) {}
+            Map<String, Object> dossierFields,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String assigneeName) {}
 
     record TaskPageResponse(List<TaskItem> content, int page, int size, boolean hasMore) {}
 
@@ -211,7 +212,8 @@ class UiAppApiController {
 
     record AggregateResponse(BigDecimal total, List<GroupResponse> groups) {}
 
-    record TaskDetailResponse(String id, UUID dossierId, boolean claimed, boolean mine, List<FieldResponse> form) {}
+    record TaskDetailResponse(String id, UUID dossierId, boolean claimed, boolean mine, List<FieldResponse> form,
+            boolean readOnly, boolean canTakeOver, String assigneeName) {}
 
     // ---- accès ----
 
@@ -504,41 +506,71 @@ class UiAppApiController {
             @RequestParam(name = "page", required = false) Integer page,
             @RequestParam(name = "size", required = false) Integer size,
             Authentication authentication) {
-        return answer(id, authentication, "tasks", null, scope -> {
-            int pageSize = size == null ? 20 : size;
-            if (pageSize < 1 || pageSize > MAX_TASKS_PAGE_SIZE) {
-                throw new IllegalArgumentException("size");
-            }
-            var result = tasks.listMine(scope.actor(), PageQueryParser.parse(page, pageSize, null, ListSorts.MY_WORKFLOW_TASKS));
-            List<TaskItem> items = new ArrayList<>();
-            Map<String, DossierType> typesByCode = new java.util.HashMap<>();
-            for (MyWorkflowTask task : result.content()) {
-                try {
-                    Dossier dossier = dossiers.get(task.dossierId(), scope.actor());
-                    if (!scope.manifest().dossierTypes().contains(dossier.dossierTypeCode())) {
-                        continue;
-                    }
-                    DossierType type = typesByCode.get(dossier.dossierTypeCode());
-                    if (type == null) {
-                        type = types.getByCode(tenantProperties.id(), dossier.dossierTypeCode(), scope.actor());
-                        typesByCode.put(dossier.dossierTypeCode(), type);
-                    }
-                    // comme dans les listes : jamais un champ sensible, quel que soit le rôle
-                    Map<String, Object> dossierFields = new LinkedHashMap<>();
-                    for (FieldDefinition definition : type.fieldDefinitions()) {
-                        if (!definition.isSensitive() && dossier.fields().containsKey(definition.name())) {
-                            dossierFields.put(definition.name(), dossier.fields().get(definition.name()));
-                        }
-                    }
-                    items.add(new TaskItem(task.taskId(), task.name(), task.dossierId(), task.dossierReference(), dossier.dossierTypeCode(),
-                            task.assigneeId() != null, scope.actor().userId().equals(task.assigneeId()), task.createdAt(), task.slaRemainingHours(), task.formKey(),
-                            task.taskDefinitionKey(), task.workflowStatus(), dossierFields));
-                } catch (DossierNotFoundException | be.myrmacta.domain.dossier.model.AccessDeniedException e) {
-                    // la tâche d'un dossier que l'utilisateur ne peut pas lire n'est pas montrée
+        return answer(id, authentication, "tasks", null,
+                scope -> taskPage(scope, page, size, false));
+    }
+
+    /**
+     * §179 — les tâches de l'équipe d'un responsable de groupe (§177), prises ou libres, bornées comme {@code /tasks}. Qui ne répond
+     * d'aucun groupe reçoit une liste vide. Seule cette liste nomme la personne qui tient une tâche.
+     */
+    @GetMapping("/app/{id}/api/team-tasks")
+    ResponseEntity<?> teamTasks(
+            @PathVariable("id") String id,
+            @RequestParam(name = "page", required = false) Integer page,
+            @RequestParam(name = "size", required = false) Integer size,
+            Authentication authentication) {
+        return answer(id, authentication, "team-tasks", null, scope -> taskPage(scope, page, size, true));
+    }
+
+    /** Le nom affiché d'une personne ; faute de nom connu il vaut son adresse e-mail : on rend alors l'identifiant. */
+    private static String publicName(String userId, String displayName) {
+        return displayName == null || displayName.contains("@") ? userId : displayName;
+    }
+
+    private Map<String, String> directoryNames() {
+        Map<String, String> names = new java.util.HashMap<>();
+        groups.directory().forEach(user -> names.put(user.userId(), publicName(user.userId(), user.displayName())));
+        return names;
+    }
+
+    private ResponseEntity<?> taskPage(Scope scope, Integer page, Integer size, boolean team) {
+        int pageSize = size == null ? 20 : size;
+        if (pageSize < 1 || pageSize > MAX_TASKS_PAGE_SIZE) {
+            throw new IllegalArgumentException("size");
+        }
+        var query = PageQueryParser.parse(page, pageSize, null, ListSorts.MY_WORKFLOW_TASKS);
+        var result = team ? tasks.listTeam(scope.actor(), query) : tasks.listMine(scope.actor(), query);
+        Map<String, String> names = team && !result.content().isEmpty() ? directoryNames() : Map.of();
+        List<TaskItem> items = new ArrayList<>();
+        Map<String, DossierType> typesByCode = new java.util.HashMap<>();
+        for (MyWorkflowTask task : result.content()) {
+            try {
+                Dossier dossier = dossiers.get(task.dossierId(), scope.actor());
+                if (!scope.manifest().dossierTypes().contains(dossier.dossierTypeCode())) {
+                    continue;
                 }
+                DossierType type = typesByCode.get(dossier.dossierTypeCode());
+                if (type == null) {
+                    type = types.getByCode(tenantProperties.id(), dossier.dossierTypeCode(), scope.actor());
+                    typesByCode.put(dossier.dossierTypeCode(), type);
+                }
+                // comme dans les listes : jamais un champ sensible, quel que soit le rôle
+                Map<String, Object> dossierFields = new LinkedHashMap<>();
+                for (FieldDefinition definition : type.fieldDefinitions()) {
+                    if (!definition.isSensitive() && dossier.fields().containsKey(definition.name())) {
+                        dossierFields.put(definition.name(), dossier.fields().get(definition.name()));
+                    }
+                }
+                items.add(new TaskItem(task.taskId(), task.name(), task.dossierId(), task.dossierReference(), dossier.dossierTypeCode(),
+                        task.assigneeId() != null, scope.actor().userId().equals(task.assigneeId()), task.createdAt(), task.slaRemainingHours(), task.formKey(),
+                        task.taskDefinitionKey(), task.workflowStatus(), dossierFields,
+                        team && task.assigneeId() != null ? names.getOrDefault(task.assigneeId(), task.assigneeId()) : null));
+            } catch (DossierNotFoundException | be.myrmacta.domain.dossier.model.AccessDeniedException e) {
+                // la tâche d'un dossier que l'utilisateur ne peut pas lire n'est pas montrée
             }
-            return ok(new TaskPageResponse(items, result.page(), result.size(), result.page() + 1 < result.totalPages()));
-        });
+        }
+        return ok(new TaskPageResponse(items, result.page(), result.size(), result.page() + 1 < result.totalPages()));
     }
 
     /**
@@ -546,6 +578,10 @@ class UiAppApiController {
      * (type déclaré, droit d'édition du dossier, tâche libre ou assignée à l'utilisateur, administrateurs exceptés) ; sinon le même
      * 404. {@code form} est vide pour une tâche sans formulaire et {@code null} pour un formulaire que cette façade ne sait pas
      * décrire ; aucune valeur saisie n'est renvoyée.
+     *
+     * <p>§179 — le responsable d'un groupe de la tâche (§177) qui peut modifier le dossier ouvre aussi la tâche prise par un
+     * collègue, en lecture seule : sans formulaire ({@code readOnly}), avec le nom de la personne et {@code canTakeOver} s'il
+     * peut se la confier. La clôture, elle, reste refusée.
      */
     @GetMapping("/app/{id}/api/tasks/{taskId}")
     ResponseEntity<?> task(@PathVariable("id") String id, @PathVariable("taskId") String taskId, Authentication authentication) {
@@ -554,7 +590,14 @@ class UiAppApiController {
             SecurityAuditLog.uiAppApi(scope.viewer().userId(), id, "task-target", "attempt", dossier.id());
             accessGuard.requireEditable(dossier.id(), scope.actor());
             String assignee = engine.findAssigneeByTaskId(taskId).orElse(null);
-            TaskAssignmentGuard.assertActorMayAct(assignee, scope.actor());
+            try {
+                TaskAssignmentGuard.assertActorMayAct(assignee, scope.actor());
+            } catch (be.myrmacta.domain.dossier.model.AccessDeniedException refused) {
+                if (!tasks.supervises(scope.actor(), taskId)) {
+                    throw refused;
+                }
+                return ok(supervised(scope, dossier, taskId, assignee));
+            }
             String formKey = engine.findFormKeyByTaskId(taskId).orElse(null);
             List<FieldResponse> form = formKey == null || formKey.isBlank() ? List.of() : null;
             Optional<String> schemaKey = TaskQuestionFormKeys.schemaKeyOf(formKey);
@@ -567,8 +610,17 @@ class UiAppApiController {
                 }
             }
             return ok(new TaskDetailResponse(taskId, dossier.id(), assignee != null && !assignee.isBlank(),
-                    scope.actor().userId().equals(assignee), form));
+                    scope.actor().userId().equals(assignee), form, false, false, null));
         });
+    }
+
+    private TaskDetailResponse supervised(Scope scope, Dossier dossier, String taskId, String assignee) {
+        UUID linkId = workflows.latest(dossier.id()).map(be.myrmacta.domain.dossier.model.DossierWorkflowLink::id)
+                .orElseThrow(() -> new WorkflowTaskNotFoundException("task"));
+        boolean canTakeOver = assignableUsers.listAssignableUsers(linkId, taskId, scope.actor()).stream()
+                .anyMatch(user -> user.userId().equals(scope.actor().userId()));
+        return new TaskDetailResponse(taskId, dossier.id(), true, false, List.of(), true, canTakeOver,
+                directoryNames().getOrDefault(assignee, assignee));
     }
 
     static final int WRITE_RATE_PER_MINUTE = 60;
@@ -839,9 +891,7 @@ class UiAppApiController {
     ResponseEntity<?> assignable(@PathVariable("id") String id, @PathVariable("taskId") String taskId, Authentication authentication) {
         return answer(id, authentication, "task-assignable", null, scope -> ok(assignableUsers
                 .listAssignableUsers(linkOfTask(scope, taskId), taskId, scope.actor()).stream()
-                // faute de nom connu, le nom affiché vaut l'adresse e-mail : on rend alors l'identifiant
-                .map(user -> new AssignableUser(user.userId(),
-                        user.displayName() == null || user.displayName().contains("@") ? user.userId() : user.displayName()))
+                .map(user -> new AssignableUser(user.userId(), publicName(user.userId(), user.displayName())))
                 .toList()));
     }
 

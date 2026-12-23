@@ -15,6 +15,7 @@ import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
 import be.myrmacta.domain.dossier.port.out.DossierWorkflowLinkRepository;
 import be.myrmacta.domain.shared.PageQuery;
 import be.myrmacta.domain.shared.PageResult;
+import be.myrmacta.domain.user.model.UserGroup;
 import be.myrmacta.domain.workflow.model.MyWorkflowTask;
 import be.myrmacta.domain.workflow.port.out.WorkflowEnginePort;
 import be.myrmacta.domain.user.port.in.UserGroupsUseCase;
@@ -213,6 +214,65 @@ class ListMyTasksUseCaseImplTest {
         when(inboxPort.findActiveForUser(eq(SUB), eq(Set.of()), eq(query))).thenReturn(PageResult.of(List.of(), 0, 20, 0));
 
         assertThat(useCase().listMine(AccessContext.user(SUB, Set.of()), query).content()).isEmpty();
+    }
+
+    /** §179 — tâches de l'équipe : les groupes dont l'utilisateur est responsable, prises ou libres, sur des dossiers modifiables. */
+    @Test
+    void team_listsTakenAndFreeTasksOfTheGroupsHeAnswersFor_onlyOnDossiersHeCanEdit() {
+        Instant created = Instant.parse("2026-10-31T10:00:00Z");
+        UUID editable = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        UUID readOnly = UUID.fromString("33333333-3333-3333-3333-333333333333");
+        PageQuery query = PageQuery.of(0, 20);
+        var actor = AccessContext.user(SUB, Set.of("DOSSIER_MANAGER"));
+        when(groups.list()).thenReturn(List.of(group("COMPTABILITE", SUB), group("DIRECTION", "quelquun"), group("RH", SUB)));
+        when(inboxPort.findActiveForGroups(eq(Set.of("COMPTABILITE", "RH")), eq(query))).thenReturn(PageResult.of(
+                List.of(
+                        new WorkflowTaskInboxPort.ActiveTaskSnapshot("taken", "Instruction", "bob", created, "pi-1"),
+                        new WorkflowTaskInboxPort.ActiveTaskSnapshot("free", "Trier le courrier", null, created, "pi-2"),
+                        new WorkflowTaskInboxPort.ActiveTaskSnapshot("hidden", "Trier le courrier", "bob", created, "pi-3"),
+                        new WorkflowTaskInboxPort.ActiveTaskSnapshot("hidden-free", "Trier le courrier", null, created, "pi-3")),
+                0, 20, 4));
+        when(workflowEnginePort.findDossierIdVariable("pi-1")).thenReturn(Optional.of(editable.toString()));
+        when(workflowEnginePort.findDossierIdVariable("pi-2")).thenReturn(Optional.of(editable.toString()));
+        when(workflowEnginePort.findDossierIdVariable("pi-3")).thenReturn(Optional.of(readOnly.toString()));
+        when(linkRepository.findByProcessInstanceId(eq(TENANT), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(Optional.of(link(UUID.randomUUID(), editable)));
+        when(dossierRepository.findById(editable)).thenReturn(Optional.of(dossier(editable)));
+        Dossier other = dossier(readOnly);
+        when(dossierRepository.findById(readOnly)).thenReturn(Optional.of(other));
+        when(accessPolicy.canEdit(dossier(editable), actor)).thenReturn(true);
+        when(accessPolicy.canEdit(other, actor)).thenReturn(false);
+
+        PageResult<MyWorkflowTask> result = useCase().listTeam(actor, query);
+
+        assertThat(result.content()).extracting(MyWorkflowTask::taskId).containsExactly("taken", "free");
+        assertThat(result.content().get(0).assigneeId()).isEqualTo("bob");
+    }
+
+    /** Qui ne répond d'aucun groupe n'interroge même pas le moteur, administrateur compris. */
+    @Test
+    void team_isEmptyForSomeoneWhoAnswersForNoGroup() {
+        when(groups.list()).thenReturn(List.of(group("COMPTABILITE", "quelquun")));
+        var admin = AccessContext.user(SUB, Set.of("TENANT_ADMIN"));
+
+        assertThat(useCase().listTeam(admin, PageQuery.of(0, 20)).content()).isEmpty();
+        assertThat(useCase().supervises(admin, "task-1")).isFalse();
+        org.mockito.Mockito.verifyNoInteractions(inboxPort);
+    }
+
+    @Test
+    void team_supervisesOnlyATaskCandidateToOneOfItsGroups() {
+        when(groups.list()).thenReturn(List.of(group("COMPTABILITE", SUB)));
+        when(inboxPort.isCandidate(org.mockito.ArgumentMatchers.anyString(), eq(Set.of("COMPTABILITE"))))
+                .thenAnswer(call -> "task-1".equals(call.getArgument(0)));
+        var actor = AccessContext.user(SUB, Set.of());
+
+        assertThat(useCase().supervises(actor, "task-1")).isTrue();
+        assertThat(useCase().supervises(actor, "task-2")).isFalse();
+    }
+
+    private static UserGroup group(String code, String responsible) {
+        return new UserGroup(TENANT, code, code, null, Set.of(), Set.of(responsible));
     }
 
     private ListMyTasksUseCaseImpl useCase() {

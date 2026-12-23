@@ -92,6 +92,34 @@ class ConnectorTriggerRuntimeImplTest {
         assertThat(payload.getValue().connectorInstanceId()).isEqualTo(instance.id());
     }
 
+    /** TODO §186 (D-TRIGGER-TX) — une unité de travail par événement, qui contient toutes les écritures de cet événement. */
+    @Test
+    void eachEventIsRecordedInItsOwnUnitOfWork() {
+        List<String> journal = new java.util.ArrayList<>();
+        var transactional = new ConnectorTriggerRuntimeImpl(catalog, createDossier, getDossier, outboxRepository, null, null,
+                java.time.Clock.systemUTC(), action -> {
+                    journal.add("begin");
+                    action.run();
+                    journal.add("commit");
+                });
+        var instance = instance();
+        when(catalog.get("http-rest")).thenReturn(triggerDefinition);
+        var event = new WorkflowTriggerEvent("p", "SINISTRE", Map.of(), Map.of(), null);
+        when(triggerConnector.onEvent(eq(instance), any())).thenReturn(List.of(event, event));
+        when(createDossier.create(any(), any())).thenAnswer(call -> {
+            journal.add("dossier");
+            return dossier(UUID.randomUUID());
+        });
+        org.mockito.Mockito.doAnswer(call -> {
+            journal.add("outbox");
+            return null;
+        }).when(outboxRepository).savePending(any());
+
+        transactional.onIncomingEvent(instance, Map.of());
+
+        assertThat(journal).containsExactly("begin", "dossier", "outbox", "commit", "begin", "dossier", "outbox", "commit");
+    }
+
     /** TODO §129 (D-TRIGGER-LABEL) — le libellé vient de l'objet du courrier, pas de trigger:<uuid>. */
     @Test
     void createdDossierLabelComesFromObjet_createdByStaysTriggerUuid() {

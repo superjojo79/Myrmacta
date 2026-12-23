@@ -11,7 +11,7 @@ import BpmnCanvas from '@/components/workflow/BpmnCanvas.vue'
 import { fixLink } from '../readinessLinks'
 import { readProcess, type TypeProcess } from './useProcess'
 
-/** §186 — étape 4 : relecture, publication du processus puis activation du type, seulement si rien d'autre ne bloque. */
+/** §187 — étape 4 : relecture, publication du processus puis activation du type, seulement si rien d'autre ne bloque. */
 const props = defineProps<{ type: DossierType }>()
 const emit = defineEmits<{ saved: [DossierType] }>()
 const { t } = useI18n()

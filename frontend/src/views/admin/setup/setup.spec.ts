@@ -83,7 +83,7 @@ beforeEach(() => {
   vi.mocked(schemas.listTaskQuestionSchemas).mockResolvedValue({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 })
 })
 
-describe('§186 — clés proposées', () => {
+describe('§187 — clés proposées', () => {
   it('derives codes and keys from a label, accents removed', () => {
     expect(codeFrom('Demande de congé (été) !')).toBe('DEMANDE_DE_CONGE_ETE')
     expect(codeFrom('2026 x')).toBe('')
@@ -102,7 +102,7 @@ describe('§186 — clés proposées', () => {
   })
 })
 
-describe('§186 — assistant de mise en service', () => {
+describe('§187 — assistant de mise en service', () => {
   it('creates the type inactive, with a generated key, then moves to the people', async () => {
     vi.mocked(dossierTypes.createDossierType).mockResolvedValue(conge)
     const { wrapper, router } = await open('/admin/setup')

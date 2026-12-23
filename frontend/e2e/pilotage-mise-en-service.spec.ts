@@ -1,4 +1,4 @@
-// E2E « pilotage » — §186 : assistant de mise en service, d'un type qui n'existe pas à un type actif.
+// E2E « pilotage » — §187 : assistant de mise en service, d'un type qui n'existe pas à un type actif.
 import { expect, test } from '@playwright/test'
 import { mockSession, openApp } from './support/pilotage'
 

@@ -1,4 +1,4 @@
-/** §186 — codes et clés proposés à partir d'un libellé : l'administrateur ne les saisit jamais. */
+/** §187 — codes et clés proposés à partir d'un libellé : l'administrateur ne les saisit jamais. */
 function words(label: string): string[] {
   return label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^A-Za-z0-9]+/).filter(Boolean)
 }

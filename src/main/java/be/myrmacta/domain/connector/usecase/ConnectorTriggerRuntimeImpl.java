@@ -17,6 +17,7 @@ import be.myrmacta.domain.dossier.port.in.CreateDossierUseCase;
 import be.myrmacta.domain.dossier.port.in.GetDossierUseCase;
 import be.myrmacta.domain.mailroom.model.MailIndexEntry;
 import be.myrmacta.domain.mailroom.port.out.MailMessageIndex;
+import be.myrmacta.domain.reporting.UnitOfWork;
 import be.myrmacta.domain.workflow.model.TriggerOutboxPayload;
 import be.myrmacta.domain.workflow.port.out.OutboxRepository;
 import java.time.Clock;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class ConnectorTriggerRuntimeImpl implements ConnectorTriggerRuntime {
 
@@ -36,6 +38,7 @@ public final class ConnectorTriggerRuntimeImpl implements ConnectorTriggerRuntim
     private final AttachInboundFilesUseCase attachInboundFiles;
     private final MailMessageIndex mailIndex;
     private final Clock clock;
+    private final UnitOfWork unitOfWork;
 
     /** Sans rattachement de pièces jointes : un événement qui en porte est refusé (jamais ignoré en silence). */
     public ConnectorTriggerRuntimeImpl(
@@ -64,6 +67,19 @@ public final class ConnectorTriggerRuntimeImpl implements ConnectorTriggerRuntim
             AttachInboundFilesUseCase attachInboundFiles,
             MailMessageIndex mailIndex,
             Clock clock) {
+        this(catalog, createDossier, getDossier, outboxRepository, attachInboundFiles, mailIndex, clock, Runnable::run);
+    }
+
+    /** TODO §186 (D-TRIGGER-TX) — chaque événement est traité dans une unité de travail : tout est écrit, ou rien. */
+    public ConnectorTriggerRuntimeImpl(
+            ConnectorCatalog catalog,
+            CreateDossierUseCase createDossier,
+            GetDossierUseCase getDossier,
+            OutboxRepository outboxRepository,
+            AttachInboundFilesUseCase attachInboundFiles,
+            MailMessageIndex mailIndex,
+            Clock clock,
+            UnitOfWork unitOfWork) {
         this.catalog = catalog;
         this.createDossier = createDossier;
         this.getDossier = getDossier;
@@ -71,6 +87,7 @@ public final class ConnectorTriggerRuntimeImpl implements ConnectorTriggerRuntim
         this.attachInboundFiles = attachInboundFiles;
         this.mailIndex = mailIndex;
         this.clock = clock;
+        this.unitOfWork = Objects.requireNonNull(unitOfWork, "unitOfWork");
     }
 
     @Override
@@ -116,6 +133,12 @@ public final class ConnectorTriggerRuntimeImpl implements ConnectorTriggerRuntim
     }
 
     private Delivery handle(ConnectorInstanceData instance, WorkflowTriggerEvent event) {
+        AtomicReference<Delivery> delivery = new AtomicReference<>();
+        unitOfWork.run(() -> delivery.set(record(instance, event)));
+        return delivery.get();
+    }
+
+    private Delivery record(ConnectorInstanceData instance, WorkflowTriggerEvent event) {
         if (!event.attachments().isEmpty() && attachInboundFiles == null) {
             throw new ConnectorValidationException("attachments are not supported by this trigger runtime");
         }
@@ -135,7 +158,8 @@ public final class ConnectorTriggerRuntimeImpl implements ConnectorTriggerRuntim
                 if (storageFailure instanceof UnerasedAttachmentException unerased) {
                     orphanedRefs.add(unerased.storageRef());
                 }
-                // Panne de stockage : le dossier existe déjà ; on ne le laisse pas sans processus, les pièces sont signalées perdues.
+                // Panne de stockage : on garde la demande et son processus, les pièces sont signalées perdues. Une panne de la base,
+                // elle, annule toute l'unité de travail.
                 rejected = event.attachments().size();
             }
             if (rejected > 0) {

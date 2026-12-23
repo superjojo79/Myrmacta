@@ -23,12 +23,12 @@ const fields = ref<Record<string, unknown>>({})
 const error = ref<string | null>(null)
 const serverErrors = ref<FieldError[]>([])
 const submitting = ref(false)
-/** §186 — dossier d'essai créé mais pas démarré : on le montre au lieu d'en créer un second. */
+/** §187 — dossier d'essai créé mais pas démarré : on le montre au lieu d'en créer un second. */
 const unstarted = ref<string | null>(null)
 
 const selectedType = () => types.value.find((t) => t.code === dossierTypeCode.value) ?? null
 
-/** §186 — venu de l'assistant : le dossier d'essai est ouvert et son workflow démarré sans autre geste. */
+/** §187 — venu de l'assistant : le dossier d'essai est ouvert et son workflow démarré sans autre geste. */
 const isTrial = () => route?.query.trial === '1' && route.query.type === dossierTypeCode.value
 
 async function startTrial(created: { id: string; version: number }, workflowKey: string): Promise<boolean> {
@@ -65,7 +65,7 @@ watch(dossierTypeCode, () => {
 
 onMounted(async () => {
   types.value = (await listAllDossierTypes()).filter((t) => t.active)
-  // §186 : l'assistant mène ici avec le type qu'il vient de mettre en service.
+  // §187 : l'assistant mène ici avec le type qu'il vient de mettre en service.
   const wanted = types.value.find((type) => type.code === route?.query.type) ?? types.value[0]
   if (wanted) dossierTypeCode.value = wanted.code
 })

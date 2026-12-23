@@ -1,6 +1,10 @@
 package be.myrmacta.infrastructure.config;
 
 import be.myrmacta.domain.connector.port.in.CallbackConnectorRuntime;
+import be.myrmacta.domain.reporting.UnitOfWork;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import be.myrmacta.domain.connector.port.in.ConnectorTriggerRuntime;
 import be.myrmacta.domain.connector.port.in.ExecuteConnectorUseCase;
 import be.myrmacta.domain.connector.port.in.ManageConnectorInstanceUseCase;
@@ -44,9 +48,25 @@ public class ConnectorConfig {
             GetDossierUseCase getDossier,
             OutboxRepository outboxRepository,
             AttachInboundFilesUseCase attachInboundFiles,
-            be.myrmacta.domain.mailroom.port.out.MailMessageIndex mailIndex) {
+            be.myrmacta.domain.mailroom.port.out.MailMessageIndex mailIndex,
+            PlatformTransactionManager transactionManager) {
         return new ConnectorTriggerRuntimeImpl(catalog, createDossier, getDossier, outboxRepository, attachInboundFiles, mailIndex,
-                java.time.Clock.systemUTC());
+                java.time.Clock.systemUTC(), joinOrBegin(new TransactionTemplate(transactionManager)));
+    }
+
+    /**
+     * TODO §186 (D-TRIGGER-TX) — ouvre une transaction par événement, sauf si l'appelant en tient déjà une (webhook, Kafka,
+     * process émetteur d'un signal) : l'action s'y exécute alors telle quelle, sans la marquer « rollback-only » pour une erreur
+     * que l'appelant a le droit d'attraper.
+     */
+    private static UnitOfWork joinOrBegin(TransactionTemplate transaction) {
+        return action -> {
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                action.run();
+            } else {
+                transaction.executeWithoutResult(status -> action.run());
+            }
+        };
     }
 
     /** TODO §87 (D3c) — pièces jointes d'un e-mail entrant : mêmes contrôles que l'upload interne (types, contenu, antivirus). */

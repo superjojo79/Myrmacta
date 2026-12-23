@@ -11,7 +11,7 @@ import { validatePieceTypes } from '@/dossier/validatePieceTypes'
 import { codeFrom } from './keys'
 import { freeProcessKey } from './processKey'
 
-/** §186 — étape 1 : le dossier. Le type est créé inactif et le reste jusqu'à la mise en service. */
+/** §187 — étape 1 : le dossier. Le type est créé inactif et le reste jusqu'à la mise en service. */
 const props = defineProps<{ type: DossierType | null }>()
 const emit = defineEmits<{ saved: [DossierType] }>()
 const { t } = useI18n()

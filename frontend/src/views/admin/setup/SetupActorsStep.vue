@@ -7,7 +7,7 @@ import { toProblemDetail } from '@/api/http'
 import type { DossierPermission, DossierType } from '@/api/types'
 import { codeFrom, firstFree } from './keys'
 
-/** §186 — étape 2 : les groupes qui traitent (EDIT) et qui consultent (VIEW), créés et peuplés sur place. */
+/** §187 — étape 2 : les groupes qui traitent (EDIT) et qui consultent (VIEW), créés et peuplés sur place. */
 const props = defineProps<{ type: DossierType }>()
 const emit = defineEmits<{ next: [] }>()
 const { t } = useI18n()

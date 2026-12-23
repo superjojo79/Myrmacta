@@ -236,7 +236,7 @@ describe('CreateDossierView', () => {
     return { wrapper, push }
   }
 
-  it('§186 : un dossier d’essai est ouvert puis son workflow démarré', async () => {
+  it('§187 : un dossier d’essai est ouvert puis son workflow démarré', async () => {
     const { wrapper, push } = await submitFrom('/dossiers/new?type=CLAIM&trial=1')
     expect(wrapper.find('[data-testid="trial-hint"]').exists()).toBe(true)
     expect(dossiersApi.updateDossierStatus).toHaveBeenCalledWith('d9', 'OUVERT', 3)
@@ -244,7 +244,7 @@ describe('CreateDossierView', () => {
     expect(push).toHaveBeenCalledWith('/dossiers/d9')
   })
 
-  it('§186 : un démarrage refusé montre le dossier créé et ne permet pas d’en créer un second', async () => {
+  it('§187 : un démarrage refusé montre le dossier créé et ne permet pas d’en créer un second', async () => {
     vi.mocked(dossiersApi.startDossierWorkflow).mockRejectedValue({
       isAxiosError: true, response: { status: 409, data: { detail: 'statut non autorisé' } },
     })
@@ -255,7 +255,7 @@ describe('CreateDossierView', () => {
     expect(push).not.toHaveBeenCalled()
   })
 
-  it('§186 : hors essai, la création ne démarre rien', async () => {
+  it('§187 : hors essai, la création ne démarre rien', async () => {
     await submitFrom('/dossiers/new?type=CLAIM')
     expect(dossiersApi.updateDossierStatus).not.toHaveBeenCalled()
     expect(dossiersApi.startDossierWorkflow).not.toHaveBeenCalled()

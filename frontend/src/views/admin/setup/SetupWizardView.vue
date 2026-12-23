@@ -11,7 +11,7 @@ import SetupLaunchStep from './SetupLaunchStep.vue'
 import SetupStepsStep from './SetupStepsStep.vue'
 
 /**
- * §186 — assistant de mise en service (ossature). Il n'a pas d'état propre : on le reprend par l'adresse du type, et chaque
+ * §187 — assistant de mise en service (ossature). Il n'a pas d'état propre : on le reprend par l'adresse du type, et chaque
  * étape relit ce qui existe. Il n'écrit que par les API des écrans existants.
  */
 const STEPS = ['dossier', 'actors', 'steps', 'launch'] as const

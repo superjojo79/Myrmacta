@@ -1,4 +1,4 @@
-# §186 — Assistant de mise en service : l'ossature
+# §187 — Assistant de mise en service : l'ossature
 
 > **Statut :** clos · point de premier niveau · [registre](README.md)
 

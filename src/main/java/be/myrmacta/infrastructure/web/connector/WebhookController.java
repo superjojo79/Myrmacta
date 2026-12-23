@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -39,6 +41,7 @@ class WebhookController {
     private final WebhookRequestRateLimiter rateLimiter;
     private final WebhookPreAuthRateLimiter preAuthRateLimiter;
     private final List<WebhookAuthenticator> authenticators;
+    private final TransactionTemplate transaction;
 
     WebhookController(
             TenantProperties tenantProperties,
@@ -49,7 +52,8 @@ class WebhookController {
             ObjectMapper objectMapper,
             WebhookRequestRateLimiter rateLimiter,
             WebhookPreAuthRateLimiter preAuthRateLimiter,
-            List<WebhookAuthenticator> authenticators) {
+            List<WebhookAuthenticator> authenticators,
+            PlatformTransactionManager transactionManager) {
         this.tenantProperties = tenantProperties;
         this.instances = instances;
         this.idempotencyStore = idempotencyStore;
@@ -59,6 +63,7 @@ class WebhookController {
         this.rateLimiter = rateLimiter;
         this.preAuthRateLimiter = preAuthRateLimiter;
         this.authenticators = List.copyOf(authenticators);
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
     @PostMapping("/{instanceId}")
@@ -107,7 +112,10 @@ class WebhookController {
                     Object payload;
                     try {
                         payload = readPayload(body);
-                        triggerRuntime.onIncomingEvent(instance, payload);
+                        // TODO §186 : une requête à plusieurs éléments est prise en charge entièrement ou pas du tout,
+                        // pour que la nouvelle tentative de l'émetteur ne crée pas de doublon.
+                        Object received = payload;
+                        transaction.executeWithoutResult(status -> triggerRuntime.onIncomingEvent(instance, received));
                     } catch (RuntimeException ex) {
                         Integer failureStatus = deterministicFailureStatus(ex);
                         if (failureStatus != null) {

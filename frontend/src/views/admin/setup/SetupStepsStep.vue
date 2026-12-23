@@ -15,7 +15,7 @@ import { validateFieldDefinitions } from '@/dossier/validateFieldDefinitions'
 import { camelFrom, firstFree } from './keys'
 import { readProcess } from './useProcess'
 
-/** §186 — étape 3 : les étapes, avec l'éditeur du concepteur de parcours et la création de formulaire sur place. */
+/** §187 — étape 3 : les étapes, avec l'éditeur du concepteur de parcours et la création de formulaire sur place. */
 const props = defineProps<{ type: DossierType }>()
 const emit = defineEmits<{ next: [] }>()
 const { t } = useI18n()

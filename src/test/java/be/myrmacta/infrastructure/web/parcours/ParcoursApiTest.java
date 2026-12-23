@@ -136,7 +136,7 @@ class ParcoursApiTest {
                 .andReturn().getResponse().getContentAsString();
         mockMvc.perform(get("/api/parcours/{key}", key).with(admin()))
                 .andExpect(jsonPath("$.lastCompiledSha256").isString());
-        // §186 : l'assistant publie exactement le brouillon qu'il vient d'écrire.
+        // §187 : l'assistant publie exactement le brouillon qu'il vient d'écrire.
         String updatedAt = com.jayway.jsonpath.JsonPath.read(compiled, "$.draftUpdatedAt");
         mockMvc.perform(post("/api/admin/drafts/BPMN/{key}/publish", key).with(admin()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"expectedUpdatedAt\":\"" + updatedAt + "\"}"))

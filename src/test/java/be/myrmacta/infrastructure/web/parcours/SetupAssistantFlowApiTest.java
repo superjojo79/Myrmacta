@@ -34,7 +34,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Registre §186 — les appels de l'assistant de mise en service, dans l'ordre et par la vraie chaîne HTTP : un type part de
+ * Registre §187 — les appels de l'assistant de mise en service, dans l'ordre et par la vraie chaîne HTTP : un type part de
  * zéro, rien ne bloque à la fin, et son premier dossier est traité par un non-administrateur.
  */
 @SpringBootTest

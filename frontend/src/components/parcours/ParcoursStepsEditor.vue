@@ -17,7 +17,7 @@ import { loadDecisionOutputs } from '@/components/expression/variables'
 import { DOSSIER_STATUSES } from './definition'
 
 /**
- * Étapes d'un parcours : partagées entre le concepteur de parcours (§88) et l'assistant de mise en service (§186).
+ * Étapes d'un parcours : partagées entre le concepteur de parcours (§88) et l'assistant de mise en service (§187).
  * {@code defaultGroup} préremplit le groupe d'une nouvelle étape.
  */
 const props = defineProps<{ selectedType: DossierType | null; defaultGroup?: string | null }>()

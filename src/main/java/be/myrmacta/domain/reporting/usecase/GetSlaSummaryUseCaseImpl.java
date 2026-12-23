@@ -1,8 +1,8 @@
 package be.myrmacta.domain.reporting.usecase;
 
+import be.myrmacta.domain.dossier.DossierTypeRights;
 import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.DossierType;
-import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
 import be.myrmacta.domain.reporting.SlaReportAccess;
 import be.myrmacta.domain.reporting.model.DossierSlaRow;
@@ -24,17 +24,17 @@ public final class GetSlaSummaryUseCaseImpl implements GetSlaSummaryUseCase {
 
     private final SlaReportQueryPort queryPort;
     private final DossierTypeRepository typeRepository;
-    private final DossierTypeAclRepository aclRepository;
+    private final DossierTypeRights rights;
     private final Clock clock;
 
     public GetSlaSummaryUseCaseImpl(
             SlaReportQueryPort queryPort,
             DossierTypeRepository typeRepository,
-            DossierTypeAclRepository aclRepository,
+            DossierTypeRights rights,
             Clock clock) {
         this.queryPort = Objects.requireNonNull(queryPort, "queryPort");
         this.typeRepository = Objects.requireNonNull(typeRepository, "typeRepository");
-        this.aclRepository = Objects.requireNonNull(aclRepository, "aclRepository");
+        this.rights = Objects.requireNonNull(rights, "rights");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -47,7 +47,7 @@ public final class GetSlaSummaryUseCaseImpl implements GetSlaSummaryUseCase {
         SlaPeriod period = SlaPeriod.resolve(query.from(), query.to(), now);
 
         Set<String> typeFilter =
-                SlaReportAccess.typeFilter(SlaReportAccess.allowedTypeCodes(aclRepository, query.tenantId(), ctx),
+                SlaReportAccess.typeFilter(SlaReportAccess.allowedTypeCodes(rights, query.tenantId(), ctx),
                         query.dossierTypeCode());
         if (typeFilter != null && typeFilter.isEmpty()) {
             return new SlaSummary(period.from(), period.to(), groupBy, List.of());

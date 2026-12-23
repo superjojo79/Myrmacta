@@ -1,5 +1,6 @@
 package be.myrmacta.domain.dossier.usecase;
 
+import be.myrmacta.domain.dossier.DossierTypeRightsFixtures;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -51,7 +52,7 @@ class AggregateDossiersUseCaseImplTest {
         port = mock(DossierSearchPort.class);
         acl = mock(DossierTypeAclRepository.class);
         types = mock(DossierTypeRepository.class);
-        useCase = new SearchDossiersUseCaseImpl(port, acl, types);
+        useCase = new SearchDossiersUseCaseImpl(port, DossierTypeRightsFixtures.personalOnly(acl), types);
         when(types.findByCode(TENANT, "FAC")).thenReturn(Optional.of(new DossierType(UUID.randomUUID(), TENANT, "FAC", "Facture",
                 "wf", true, true,
                 List.of(field("choix", FieldType.SELECT, false), field("oui", FieldType.BOOLEAN, false),

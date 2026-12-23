@@ -34,7 +34,8 @@ import org.springframework.stereotype.Component;
 /**
  * Alimente l'annuaire local (D-ASSIGN-DIR) à chaque connexion OIDC, puis redirige comme le
  * gestionnaire par défaut d'{@code oauth2Login}. Un échec d'enregistrement ne bloque jamais la
- * connexion : l'annuaire n'est qu'une aide à la saisie des assignés.
+ * connexion. Les groupes d'IdP inscrits ici comptent aussi pour les droits sur les types de dossier (§180) : après un
+ * échec, ceux de la connexion précédente restent en vigueur.
  *
  * <p>TODO §104 (A6) — ce gestionnaire s'exécute avant que {@code TenantResolutionFilter} ne voie l'utilisateur : il
  * applique donc lui-même {@link TenantMembership}. Un utilisateur refusé (compte créé par un fournisseur d'identité, pas

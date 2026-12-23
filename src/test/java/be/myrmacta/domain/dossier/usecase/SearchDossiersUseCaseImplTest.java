@@ -1,5 +1,6 @@
 package be.myrmacta.domain.dossier.usecase;
 
+import be.myrmacta.domain.dossier.DossierTypeRightsFixtures;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -44,7 +45,7 @@ class SearchDossiersUseCaseImplTest {
         searchPort = org.mockito.Mockito.mock(DossierSearchPort.class);
         aclRepository = org.mockito.Mockito.mock(DossierTypeAclRepository.class);
         typeRepository = org.mockito.Mockito.mock(DossierTypeRepository.class);
-        useCase = new SearchDossiersUseCaseImpl(searchPort, aclRepository, typeRepository);
+        useCase = new SearchDossiersUseCaseImpl(searchPort, DossierTypeRightsFixtures.personalOnly(aclRepository), typeRepository);
     }
 
     @Test

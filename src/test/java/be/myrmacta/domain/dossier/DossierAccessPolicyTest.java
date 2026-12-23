@@ -30,7 +30,7 @@ class DossierAccessPolicyTest {
     @BeforeEach
     void setUp() {
         acl = new FakeAclRepository();
-        policy = new DossierAccessPolicy(acl);
+        policy = new DossierAccessPolicy(DossierTypeRightsFixtures.personalOnly(acl));
     }
 
     @Test

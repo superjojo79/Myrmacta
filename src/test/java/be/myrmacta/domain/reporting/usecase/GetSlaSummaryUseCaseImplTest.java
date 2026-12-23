@@ -1,5 +1,6 @@
 package be.myrmacta.domain.reporting.usecase;
 
+import be.myrmacta.domain.dossier.DossierTypeRightsFixtures;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,7 +53,7 @@ class GetSlaSummaryUseCaseImplTest {
     @BeforeEach
     void setUp() {
         useCase = new GetSlaSummaryUseCaseImpl(
-                queryPort, typeRepository, aclRepository, Clock.fixed(NOW, ZoneOffset.UTC));
+                queryPort, typeRepository, DossierTypeRightsFixtures.personalOnly(aclRepository), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test

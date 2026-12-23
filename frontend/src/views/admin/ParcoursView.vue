@@ -27,7 +27,8 @@ import type { DocumentTemplate, DossierType, FieldDefinition } from '@/api/types
 import ReferenceSelect from '@/components/common/ReferenceSelect.vue'
 import { listDocumentTemplates } from '@/api/admin'
 import BpmnCanvas from '@/components/workflow/BpmnCanvas.vue'
-import ExpressionInput, { type SuggestionGroup } from '@/components/parcours/ExpressionInput.vue'
+import ExpressionInput from '@/components/parcours/ExpressionInput.vue'
+import { languageGroups, type SuggestionGroup } from '@/components/expression/suggestions'
 import FieldMappingEditor from '@/components/parcours/FieldMappingEditor.vue'
 
 /**
@@ -159,16 +160,7 @@ const suggestions = computed<SuggestionGroup[]>(() => [
       { value: 'connectorResult.status', label: t('admin.parcours.expr.connectorStatus') },
     ],
   },
-  {
-    label: t('admin.parcours.expr.operators'),
-    items: [
-      ['=', 'eq'], ['!=', 'ne'], ['>', 'gt'], ['<', 'lt'], ['and', 'and'], ['or', 'or'], ['&', 'concat'], ['? :', 'ternary'], ['in', 'in'],
-    ].map(([value, k]) => ({ value, label: `${value} — ${t(`admin.parcours.expr.ops.${k}`)}` })),
-  },
-  {
-    label: t('admin.parcours.expr.functions'),
-    items: ['$round()', '$sum()', '$count()', '$string()', '$number()', '$uppercase()', '$contains()', '$exists()'].map((f) => ({ value: f, label: f })),
-  },
+  ...languageGroups(t),
 ])
 
 /** Paramètres qui désignent quelque chose d'existant, proposé d'après les choix déjà faits (modèle, type de dossier). */

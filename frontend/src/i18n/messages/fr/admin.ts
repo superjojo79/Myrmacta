@@ -214,6 +214,16 @@ export default {
     previewTitle: 'Aperçu',
     model: 'Modèle d’exemple (JSON)',
     htmlTitle: 'Aperçu du corps HTML',
+    insert: {
+      dossierType: 'Proposer les champs du type de dossier',
+      noType: 'Aucun',
+      hint: 'Une valeur absente au moment de l’envoi fait échouer la notification.',
+      fields: 'Champs du dossier',
+      variables: 'Variables du modèle d’exemple',
+      intoSubject: 'Insérer une variable dans le sujet du message',
+      intoTextBody: 'Insérer une variable dans la version en texte brut',
+      intoHtmlBody: 'Insérer une variable dans la version mise en forme',
+    },
     errors: {
       load: 'Chargement impossible',
       loadOne: 'Chargement du gabarit impossible',

@@ -212,6 +212,7 @@ export default {
       'Écrit seulement par « Enregistrer des valeurs dans le dossier » ; jamais saisi à la création ni dans un formulaire',
     rules: 'Règles (calcul, visibilité, obligation conditionnelle)',
     rulesHint: 'Expressions JSONata sur les champs simples non sensibles : {example}.',
+    ruleFields: 'Champs de ce type',
     formula: 'Calcul (champ calculé, lecture seule, recalculé à chaque enregistrement)',
     visibleWhen: 'Visible si',
     requiredWhen: 'Obligatoire si',

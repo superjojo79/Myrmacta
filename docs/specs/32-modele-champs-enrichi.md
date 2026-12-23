@@ -78,3 +78,9 @@ Format du contrat = format du domaine (P5).
 
 `docs/guides/GUIDE-UTILISATEUR.md` (Admin → Types), `docs/guides/GUIDE-CONCEPTION-BPMN.md` (référencement des champs),
 `04-dossiers.md`, `17-schema-champs-dynamiques.md`, `openapi/` (golden).
+
+## Implémentation — aide à la saisie des règles
+
+Calcul, « Visible si » et « Obligatoire si » ont un menu « Insérer… » (champs lisibles, `now`, opérateurs, fonctions) et la
+validation à blanc de l'expression. Les champs proposés suivent `DossierFieldRules.validateDefinitions` : ni sensible ni
+calculé, pas le champ en cours, et pas un champ conditionnel pour les deux règles conditionnelles.

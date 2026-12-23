@@ -379,4 +379,24 @@ describe('FieldDefinitionDefsEditor — structured types (TODO §76, D1)', () =>
       expect(wrapper.find('[data-testid="field-def-unique"]').exists()).toBe(false)
     })
   })
+
+  it('inserts a readable field into a rule from the "Insert" menu', async () => {
+    const wrapper = mount(FieldDefinitionDefsEditor, {
+      props: {
+        modelValue: [
+          { name: 'country', label: 'Country', type: 'STRING', required: false },
+          { name: 'vat', label: 'VAT', type: 'STRING', required: false },
+        ] as FieldDefinition[],
+      },
+    })
+    const row = wrapper.findAll('[data-testid="field-def-row"]')[1]!
+
+    const menu = row.get('[data-testid="field-def-visible-when-insert"]')
+    expect(menu.findAll('option').map((o) => o.element.value)).toContain('dossier.fields.country')
+    expect(menu.findAll('option').map((o) => o.element.value)).not.toContain('dossier.fields.vat')
+    await menu.setValue('dossier.fields.country')
+
+    const emitted = wrapper.emitted('update:modelValue')?.at(-1)?.[0] as FieldDefinition[]
+    expect(emitted[1]!.visibleWhen).toBe('dossier.fields.country')
+  })
 })

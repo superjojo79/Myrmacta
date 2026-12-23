@@ -1,5 +1,6 @@
 package be.myrmacta.domain.signature.usecase;
 
+import be.myrmacta.domain.dossier.DossierTypeRightsFixtures;
 import static be.myrmacta.domain.signature.SignatureFixtures.NOW;
 import static be.myrmacta.domain.signature.SignatureFixtures.TENANT;
 import static be.myrmacta.domain.signature.SignatureFixtures.external;
@@ -88,7 +89,7 @@ class ManageSignatureUseCaseImplTest {
     private ManageSignatureUseCaseImpl enforcing() {
         when(acl.find(TENANT, "SINISTRE", "viewer")).thenReturn(Optional.of(
                 new DossierTypeAclEntry(TENANT, "SINISTRE", "viewer", DossierPermission.VIEW)));
-        return useCase(new DossierAccessPolicy(acl), outcomes);
+        return useCase(new DossierAccessPolicy(DossierTypeRightsFixtures.personalOnly(acl)), outcomes);
     }
 
     private void invited(java.time.Instant at) {

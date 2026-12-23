@@ -129,3 +129,5 @@ databaseChangeLog:
       file: db/changelog/changes/064-ebox-failure-index.yaml
   - include:
       file: db/changelog/changes/065-user-group-responsible.yaml
+  - include:
+      file: db/changelog/changes/066-dossier-type-group-acl.yaml

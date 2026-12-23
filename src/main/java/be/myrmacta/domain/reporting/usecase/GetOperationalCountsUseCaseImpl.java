@@ -1,7 +1,7 @@
 package be.myrmacta.domain.reporting.usecase;
 
+import be.myrmacta.domain.dossier.DossierTypeRights;
 import be.myrmacta.domain.dossier.model.AccessContext;
-import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
 import be.myrmacta.domain.reporting.SlaReportAccess;
 import be.myrmacta.domain.reporting.model.OperationalCounts;
 import be.myrmacta.domain.reporting.port.in.GetOperationalCountsUseCase;
@@ -11,12 +11,12 @@ import java.util.Objects;
 public final class GetOperationalCountsUseCaseImpl implements GetOperationalCountsUseCase {
 
     private final OperationalCountsPort countsPort;
-    private final DossierTypeAclRepository aclRepository;
+    private final DossierTypeRights rights;
 
     public GetOperationalCountsUseCaseImpl(
-            OperationalCountsPort countsPort, DossierTypeAclRepository aclRepository) {
+            OperationalCountsPort countsPort, DossierTypeRights rights) {
         this.countsPort = Objects.requireNonNull(countsPort, "countsPort");
-        this.aclRepository = Objects.requireNonNull(aclRepository, "aclRepository");
+        this.rights = Objects.requireNonNull(rights, "rights");
     }
 
     @Override
@@ -28,7 +28,7 @@ public final class GetOperationalCountsUseCaseImpl implements GetOperationalCoun
         // tenant-wide by design (see FlowableOperationalCountsAdapter) and are never filtered
         // by dossier type, so a DOSSIER_MANAGER sees them regardless of which types they hold
         // a VIEW grant on.
-        SlaReportAccess.allowedTypeCodes(aclRepository, tenantId, ctx);
+        SlaReportAccess.allowedTypeCodes(rights, tenantId, ctx);
         return countsPort.current(tenantId);
     }
 }

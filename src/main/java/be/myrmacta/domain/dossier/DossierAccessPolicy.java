@@ -4,16 +4,14 @@ import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.AccessDeniedException;
 import be.myrmacta.domain.dossier.model.Dossier;
 import be.myrmacta.domain.dossier.model.DossierPermission;
-import be.myrmacta.domain.dossier.model.DossierTypeAclEntry;
-import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
 import java.util.Objects;
 
 public final class DossierAccessPolicy {
 
-    private final DossierTypeAclRepository aclRepository;
+    private final DossierTypeRights rights;
 
-    public DossierAccessPolicy(DossierTypeAclRepository aclRepository) {
-        this.aclRepository = Objects.requireNonNull(aclRepository, "aclRepository");
+    public DossierAccessPolicy(DossierTypeRights rights) {
+        this.rights = Objects.requireNonNull(rights, "rights");
     }
 
     public void assertCanViewType(String tenantId, String dossierTypeCode, AccessContext ctx) {
@@ -81,9 +79,7 @@ public final class DossierAccessPolicy {
                 if (user.hasRole("TENANT_ADMIN") || user.hasRole("WORKFLOW_ADMIN") || user.hasRole("API_SERVICE")) {
                     yield true;
                 }
-                DossierTypeAclEntry entry =
-                        aclRepository.find(tenantId, dossierTypeCode, user.userId()).orElse(null);
-                yield entry != null && entry.permission().implies(required);
+                yield rights.allows(tenantId, dossierTypeCode, user.userId(), required);
             }
         };
     }

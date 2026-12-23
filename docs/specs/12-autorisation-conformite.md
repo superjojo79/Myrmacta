@@ -36,7 +36,7 @@ sont connus.
 | Couche | Mécanisme | Exemple |
 |---|---|---|
 | REST — niveau méthode | `@PreAuthorize("hasRole('WORKFLOW_ADMIN')")` sur les contrôleurs | Réassignation de tâche, déploiement de processus |
-| Use case — niveau type | `DossierAccessPolicy` + table `dossier_type_acl` (décision n° 20) | Accès à tout dossier d'un `DossierType` selon VIEW/EDIT |
+| Use case — niveau type | `DossierAccessPolicy` + tables `dossier_type_acl` (décision n° 20) et `dossier_type_group_acl` ([§180](../decisions/180-acces-aux-types-de-dossier-par-groupe.md)) | Accès à tout dossier d'un `DossierType` selon VIEW/EDIT |
 | Visualisation workflow | Port dédié déjà identifié | `WorkflowParticipantPort` — complémentaire ; l'ACL de type gouverne l'accès à la fiche dossier |
 
 ### Décision n° 20 — contrôle d'accès au niveau type de dossier (A2 + B2 + C1)

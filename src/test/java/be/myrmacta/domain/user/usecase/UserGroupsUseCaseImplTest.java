@@ -132,6 +132,12 @@ class UserGroupsUseCaseImplTest {
         assertThat(useCase.groupsOf("alice")).containsExactly("RH");
         assertThat(useCase.groupsOf("bob")).containsExactlyInAnyOrder("RH", "COMPTABILITE");
         assertThat(useCase.groupsOf("stranger")).isEmpty();
+        assertThat(useCase.belongsToAny("alice", Set.of("RH", "ABSENT"))).isTrue();
+        assertThat(useCase.belongsToAny("bob", Set.of("COMPTABILITE"))).isTrue();
+        assertThat(useCase.belongsToAny("alice", Set.of("COMPTABILITE"))).isFalse();
+        assertThat(useCase.belongsToAny("alice", Set.of())).isFalse();
+        assertThat(useCase.belongsToAny(" ", Set.of("RH"))).isFalse();
+        assertThat(useCase.belongsToAny(null, Set.of("RH"))).isFalse();
     }
 
     @Test

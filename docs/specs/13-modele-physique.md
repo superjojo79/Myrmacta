@@ -227,6 +227,9 @@ ce projet ; jusque-là, la répartition tenant/`platform` se résume à
   (`tenant_id, dossier_type_code, subject_user_id`) garantit une seule
   entrée ACL par (tenant, type de dossier, sujet) — pas de doublon de
   permission pour le même utilisateur sur le même type.
+- **`dossier_type_group_acl`** ([§180](../decisions/180-acces-aux-types-de-dossier-par-groupe.md)) — droit d'un groupe
+  sur un type, unique par (`tenant_id, dossier_type_code, group_code`), supprimé en cascade avec le groupe
+  (`user_group`). Les droits effectifs d'un utilisateur sont l'union avec `dossier_type_acl`.
 - **`tenant_connector_dek`** (décision n° 4, [06-connecteurs.md](06-connecteurs.md)) —
   chiffrement en enveloppe : une DEK (Data Encryption Key) par tenant,
   chiffrée par la KEK externe, stockée sous forme wrappée

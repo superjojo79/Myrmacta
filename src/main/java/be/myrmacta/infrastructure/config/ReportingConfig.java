@@ -1,8 +1,8 @@
 package be.myrmacta.infrastructure.config;
 
+import be.myrmacta.domain.dossier.DossierTypeRights;
 import be.myrmacta.domain.document.port.out.DocumentStoragePort;
 import be.myrmacta.domain.dossier.TenantAdminGuard;
-import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
 import be.myrmacta.domain.dossier.port.out.DossierWorkflowLinkRepository;
 import be.myrmacta.domain.notification.port.in.SendNotificationUseCase;
@@ -45,18 +45,18 @@ public class ReportingConfig {
     GetSlaReportUseCase getSlaReportUseCase(
             SlaReportQueryPort queryPort,
             DossierTypeRepository typeRepository,
-            DossierTypeAclRepository aclRepository,
+            DossierTypeRights rights,
             TenantSlaSettingsRepository slaSettingsRepository) {
         return new GetSlaReportUseCaseImpl(
-                queryPort, typeRepository, aclRepository, slaSettingsRepository, Clock.systemUTC());
+                queryPort, typeRepository, rights, slaSettingsRepository, Clock.systemUTC());
     }
 
     @Bean
     GetSlaSummaryUseCase getSlaSummaryUseCase(
             SlaReportQueryPort queryPort,
             DossierTypeRepository typeRepository,
-            DossierTypeAclRepository aclRepository) {
-        return new GetSlaSummaryUseCaseImpl(queryPort, typeRepository, aclRepository, Clock.systemUTC());
+            DossierTypeRights rights) {
+        return new GetSlaSummaryUseCaseImpl(queryPort, typeRepository, rights, Clock.systemUTC());
     }
 
     @Bean
@@ -112,21 +112,21 @@ public class ReportingConfig {
 
     @Bean
     GetOperationalCountsUseCase getOperationalCountsUseCase(
-            OperationalCountsPort countsPort, DossierTypeAclRepository aclRepository) {
-        return new GetOperationalCountsUseCaseImpl(countsPort, aclRepository);
+            OperationalCountsPort countsPort, DossierTypeRights rights) {
+        return new GetOperationalCountsUseCaseImpl(countsPort, rights);
     }
 
     @Bean
     ListBiExportsUseCase listBiExportsUseCase(
-            BiExportFileRepository fileRepository, DossierTypeAclRepository aclRepository) {
-        return new ListBiExportsUseCaseImpl(fileRepository, aclRepository);
+            BiExportFileRepository fileRepository, DossierTypeRights rights) {
+        return new ListBiExportsUseCaseImpl(fileRepository, rights);
     }
 
     @Bean
     DownloadBiExportUseCase downloadBiExportUseCase(
             BiExportFileRepository fileRepository,
-            DossierTypeAclRepository aclRepository,
+            DossierTypeRights rights,
             DocumentStoragePort storagePort) {
-        return new DownloadBiExportUseCaseImpl(fileRepository, aclRepository, storagePort);
+        return new DownloadBiExportUseCaseImpl(fileRepository, rights, storagePort);
     }
 }

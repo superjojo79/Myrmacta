@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { ref, watch } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import {
   activateNotificationTemplate,
   archiveNotificationTemplate,
@@ -14,6 +14,11 @@ import {
   type RenderedNotification,
 } from '@/api/notificationTemplates'
 import { toProblemDetail } from '@/api/http'
+import { listAllDossierTypes } from '@/api/dossierTypes'
+import type { DossierType } from '@/api/types'
+import VariableInsert from '@/components/expression/VariableInsert.vue'
+import type { SuggestionGroup } from '@/components/expression/suggestions'
+import { buildVariableCatalog, isIdentifier } from '@/templateEditor/variableCatalog'
 import AdminPager from '@/components/admin/AdminPager.vue'
 import { useAdminListQuery } from '@/composables/useAdminListQuery'
 
@@ -42,6 +47,53 @@ const SAMPLE_MODEL = '{\n  "dossier": { "reference": "DOS-1", "fields": {} },\n 
 const modelText = ref(SAMPLE_MODEL)
 const modelError = ref<string | null>(null)
 const preview = ref<RenderedNotification | null>(null)
+
+// Aide à la saisie : un gabarit n'est lié à aucun type, on en choisit un pour voir ses champs.
+const dossierTypes = ref<DossierType[]>([])
+const typeCode = ref('')
+const subjectInput = useTemplateRef<HTMLInputElement>('subjectInput')
+const textInput = useTemplateRef<HTMLTextAreaElement>('textInput')
+const htmlInput = useTemplateRef<HTMLTextAreaElement>('htmlInput')
+
+onMounted(async () => {
+  try {
+    dossierTypes.value = await listAllDossierTypes()
+  } catch {
+    dossierTypes.value = []
+  }
+})
+
+/** Variables du modèle d'exemple : c'est là qu'on déclare celles du processus, que l'écran ne peut pas deviner. */
+const sampleVariables = computed(() => {
+  try {
+    const parsed = JSON.parse(modelText.value) as { variables?: unknown } | null
+    return buildVariableCatalog({ variables: parsed?.variables ?? {} }).scalars
+  } catch {
+    return []
+  }
+})
+
+const variableGroups = computed<SuggestionGroup[]>(() => {
+  const item = (path: string, label: string) => ({ value: `[[\${${path}}]]`, label })
+  const fields = dossierTypes.value.find((d) => d.code === typeCode.value)?.fieldDefinitions ?? []
+  return [
+    {
+      label: t('admin.parcours.expr.dossier'),
+      items: ['reference', 'label', 'type', 'status'].map((k) => item(`dossier.${k}`, t(`admin.parcours.expr.dossierKeys.${k}`))),
+    },
+    {
+      label: t('admin.notificationTemplates.insert.fields'),
+      // Un champ sensible n'est jamais exposé ; un groupe répétable ne s'écrit pas d'un seul `[[…]]`.
+      items: fields
+        .filter((f) => !f.sensitive && f.type !== 'REPEATABLE_GROUP' && isIdentifier(f.name))
+        .map((f) => item(`dossier.fields.${f.name}`, `${f.label} (${f.name})`)),
+    },
+    {
+      label: t('admin.notificationTemplates.insert.variables'),
+      items: sampleVariables.value.map((path) => item(path, path)),
+    },
+  ]
+})
 
 /** 400 (contenu refusé : la règle violée est nommée) et 409 (état ou doublon) restent lisibles, avec le détail du serveur. */
 function describeError(err: unknown, fallbackKey: string): string {
@@ -196,17 +248,31 @@ async function previewStored(template: NotificationTemplate) {
           <input v-model="form.label" required />
         </label>
         <label>
-          {{ t('admin.notificationTemplates.fields.subject') }}
-          <input v-model="form.subject" required />
+          {{ t('admin.notificationTemplates.insert.dossierType') }}
+          <select v-model="typeCode" data-testid="nt-dossier-type">
+            <option value="">{{ t('admin.notificationTemplates.insert.noType') }}</option>
+            <option v-for="d in dossierTypes" :key="d.code" :value="d.code">{{ d.label }}</option>
+          </select>
         </label>
+        <p class="hint">{{ t('admin.notificationTemplates.insert.hint') }}</p>
+        <label>
+          {{ t('admin.notificationTemplates.fields.subject') }}
+          <input ref="subjectInput" v-model="form.subject" required />
+        </label>
+        <VariableInsert v-model="form.subject" exact :groups="variableGroups" :target="() => subjectInput" testid="nt-insert-subject"
+          :label="t('admin.notificationTemplates.insert.intoSubject')" />
         <label>
           {{ t('admin.notificationTemplates.fields.textBody') }}
-          <textarea v-model="form.textBody" rows="6" required />
+          <textarea ref="textInput" v-model="form.textBody" rows="6" required />
         </label>
+        <VariableInsert v-model="form.textBody" exact :groups="variableGroups" :target="() => textInput" testid="nt-insert-textBody"
+          :label="t('admin.notificationTemplates.insert.intoTextBody')" />
         <label>
           {{ t('admin.notificationTemplates.fields.htmlBody') }}
-          <textarea v-model="form.htmlBody" rows="6" />
+          <textarea ref="htmlInput" v-model="form.htmlBody" rows="6" />
         </label>
+        <VariableInsert v-model="form.htmlBody" exact :groups="variableGroups" :target="() => htmlInput" testid="nt-insert-htmlBody"
+          :label="t('admin.notificationTemplates.insert.intoHtmlBody')" />
         <div class="actions">
           <button type="submit" data-testid="nt-save">
             {{ editingId ? t('admin.notificationTemplates.save') : t('admin.notificationTemplates.create') }}

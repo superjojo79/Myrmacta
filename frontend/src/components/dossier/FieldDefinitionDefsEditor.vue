@@ -2,6 +2,8 @@
 import { useI18n } from 'vue-i18n'
 import { computed, ref, useId, watch } from 'vue'
 import type { FieldDefinition, FieldType } from '@/api/types'
+import ExpressionInput from '@/components/parcours/ExpressionInput.vue'
+import { languageGroups, ruleFieldItems, type FieldRule, type SuggestionGroup } from '@/components/expression/suggestions'
 
 // TODO §76 (D1) : `mode` choisit les types proposés — `fields` (champs de dossier : tous), `task` (questions de tâche :
 // les six types historiques, le serveur refuse les types structurés), `subfields` (colonnes d'un groupe répétable).
@@ -143,6 +145,20 @@ function onDrop(index: number) {
 /** Sections déjà utilisées : proposées à la saisie du groupe (une faute de frappe créerait une section de plus). */
 const knownGroups = computed(() => [...new Set(rows.value.map((row) => (row.group ?? '').trim()).filter((g) => g !== ''))])
 const groupListId = `groups-${Math.random().toString(36).slice(2, 8)}`
+
+const RULES: { key: FieldRule; testid: string; placeholder: string }[] = [
+  { key: 'formula', testid: 'field-def-formula', placeholder: 'dossier.fields.ht * (1 + dossier.fields.taux)' },
+  { key: 'visibleWhen', testid: 'field-def-visible-when', placeholder: "dossier.fields.pays = 'FR'" },
+  { key: 'requiredWhen', testid: 'field-def-required-when', placeholder: 'dossier.fields.montant > 1000' },
+]
+
+function ruleSuggestions(index: number, rule: FieldRule): SuggestionGroup[] {
+  return [
+    { label: t('dossier.defsEditor.ruleFields'), items: ruleFieldItems(rows.value, index, rule) },
+    { label: t('admin.parcours.expr.dossier'), items: [{ value: 'now', label: t('admin.parcours.expr.now') }] },
+    ...languageGroups(t),
+  ]
+}
 
 function parseOptions(raw: string): string[] {
   return raw
@@ -324,33 +340,17 @@ function parseOptions(raw: string): string[] {
         <i18n-t keypath="dossier.defsEditor.rulesHint" tag="p" class="field-def-editor__hint">
           <template #example><code>dossier.fields.nom_du_champ</code></template>
         </i18n-t>
-        <label>
-          {{ t('dossier.defsEditor.formula') }}
-          <input
-            :value="def.formula ?? ''"
-            data-testid="field-def-formula"
-            placeholder="dossier.fields.ht * (1 + dossier.fields.taux)"
-            @input="updateRow(index, { formula: ($event.target as HTMLInputElement).value || null })"
+        <div v-for="rule in RULES" :key="rule.key" class="field-def-editor__rule">
+          <span>{{ t(`dossier.defsEditor.${rule.key}`) }}</span>
+          <ExpressionInput
+            :model-value="def[rule.key] ?? ''"
+            :suggestions="ruleSuggestions(index, rule.key)"
+            :testid="rule.testid"
+            :placeholder="rule.placeholder"
+            :aria-label="t(`dossier.defsEditor.${rule.key}`)"
+            @update:model-value="(v) => updateRow(index, { [rule.key]: v || null })"
           />
-        </label>
-        <label>
-          {{ t('dossier.defsEditor.visibleWhen') }}
-          <input
-            :value="def.visibleWhen ?? ''"
-            data-testid="field-def-visible-when"
-            placeholder="dossier.fields.pays = 'FR'"
-            @input="updateRow(index, { visibleWhen: ($event.target as HTMLInputElement).value || null })"
-          />
-        </label>
-        <label>
-          {{ t('dossier.defsEditor.requiredWhen') }}
-          <input
-            :value="def.requiredWhen ?? ''"
-            data-testid="field-def-required-when"
-            placeholder="dossier.fields.montant > 1000"
-            @input="updateRow(index, { requiredWhen: ($event.target as HTMLInputElement).value || null })"
-          />
-        </label>
+        </div>
       </details>
       <template v-if="def.type === 'REPEATABLE_GROUP'">
         <label>

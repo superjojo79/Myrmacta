@@ -16,6 +16,7 @@ import type { Element as BpmnElement } from 'bpmn-js/lib/model/Types'
 import { diagnoseParameter, priorityHint, type DiagnosticContext } from './blockDiagnostics'
 import { getBlocks, getOpenProcessKey } from './blockCatalogHolder'
 import { diagnosticContext } from './blockContext'
+import { insertEntry } from './blockInsertEntry'
 import {
   readSigners,
   readValue,
@@ -53,9 +54,15 @@ function useBlockServices(): BlockEditorServices {
   }
 }
 
+// Ces textes ne sont jamais évalués à l'exécution : pas de menu d'insertion, et on le dit.
+const LITERAL_TEXTS = new Set(['notificationSubject', 'notificationBody'])
+
 /** Message d'aide d'un paramètre : aide du catalogue, rappel de priorité, puis avertissements. */
 function describe(param: BlockParameter, warnings: string[]): string {
-  const parts = [param.help, priorityHint(param), ...warnings.map((w) => `⚠ ${w}`)].filter(Boolean)
+  const asIs = LITERAL_TEXTS.has(param.name)
+    ? 'Envoyé tel quel, sans remplacement : pour des variables, utilisez « Gabarit (e-mail) ».'
+    : null
+  const parts = [param.help, asIs, priorityHint(param), ...warnings.map((w) => `⚠ ${w}`)].filter(Boolean)
   return parts.join(' ')
 }
 
@@ -193,6 +200,48 @@ function referenceEntry(block: BuildingBlock, param: BlockParameter) {
   }
 }
 
+// --- Insertion de variables ------------------------------------------------------------------------------------
+
+/** Paramètres qui peuvent recevoir une variable ; le menu reste absent s'il n'a rien à proposer. */
+const INSERTABLE = new Set([
+  'formula', 'connectorRequest', 'overlayInput', 'fieldMapping', 'searchCriteria', 'precheckRules', 'precheckFields',
+  'notificationTo', 'notificationVariant', 'notificationLocale', 'eboxEnvoiLangue',
+])
+
+function insertable(param: BlockParameter): boolean {
+  return INSERTABLE.has(param.name) || param.type === 'SOURCE_REF'
+}
+
+function variableEntry(block: BuildingBlock, param: BlockParameter) {
+  return function BlockInsert(props: EntryProps) {
+    const services = useBlockServices()
+    const bo = (element: BpmnElement) => element.businessObject as unknown as Moddled
+    return insertEntry(props, {
+      fieldId: `block-${param.name}`,
+      parameter: param,
+      read: (element) => readValue(bo(element), block, param),
+      write: (element, value) => writeValue(services, element, bo(element), block, param, value),
+    })
+  }
+}
+
+function signerVariableEntry(index: number) {
+  return function SignerInsert(props: EntryProps) {
+    const services = useBlockServices()
+    const signers = (element: BpmnElement) => readSigners(element.businessObject as unknown as Moddled)
+    return insertEntry(props, {
+      fieldId: `block-signer-${index}-source`,
+      parameter: { name: 'source', type: 'SIGNERS' },
+      read: (element) => signers(element)[index]?.source ?? '',
+      write: (element, value) =>
+        writeSigners(services, element, element.businessObject as unknown as Moddled,
+          signers(element).map((s, i) => (i === index ? { ...s, source: value } : s))),
+    })
+  }
+}
+
+const neverEdited = () => false
+
 // --- Champ du dossier comme source (SOURCE_REF) ----------------------------------------------------------------
 
 /** Raccourci au-dessus du champ libre : choisir un champ du dossier écrit `dossierField:<nom>`. Sans champ connu, rien. */
@@ -323,11 +372,16 @@ function signersGroup(element: BpmnElement, services: BlockEditorServices | null
       label: s.name || s.source || `Signataire ${index + 1}`,
       entries: [
         { id: `block-signer-${index}-field`, component: signerSourcePicker(index), isEdited: isSelectEntryEdited },
-        ...(['source', 'kind', 'required', 'name'] as const).map((field) => ({
-          id: `block-signer-${index}-${field}`,
-          component: signerEntries(index, field),
-          isEdited: field === 'required' ? isCheckboxEntryEdited : field === 'kind' ? isSelectEntryEdited : isTextFieldEntryEdited,
-        })),
+        ...(['source', 'kind', 'required', 'name'] as const).flatMap((field) => [
+          {
+            id: `block-signer-${index}-${field}`,
+            component: signerEntries(index, field),
+            isEdited: field === 'required' ? isCheckboxEntryEdited : field === 'kind' ? isSelectEntryEdited : isTextFieldEntryEdited,
+          },
+          ...(field === 'source'
+            ? [{ id: `block-signer-${index}-source-insert`, component: signerVariableEntry(index), isEdited: neverEdited }]
+            : []),
+        ]),
       ],
       remove: () => {
         if (!services) return
@@ -373,6 +427,9 @@ export function blockEntries(block: BuildingBlock) {
           component: textEntry(block, param),
           isEdited: param.multiline ? isTextAreaEntryEdited : isTextFieldEntryEdited,
         })
+    }
+    if (insertable(param)) {
+      entries.push({ id: `block-${param.name}-insert`, component: variableEntry(block, param), isEdited: neverEdited })
     }
   }
   return entries

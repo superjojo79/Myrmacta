@@ -1,5 +1,11 @@
 package be.myrmacta.infrastructure.config;
 
+import be.myrmacta.domain.user.port.out.UserGroupRepository;
+import be.myrmacta.domain.dossier.usecase.ManageDossierTypeGroupAccessUseCaseImpl;
+import be.myrmacta.domain.dossier.port.in.ManageDossierTypeGroupAccessUseCase;
+import be.myrmacta.domain.user.port.in.UserGroupsUseCase;
+import be.myrmacta.domain.dossier.port.out.DossierTypeGroupAclRepository;
+import be.myrmacta.domain.dossier.DossierTypeRights;
 import java.time.Clock;
 import be.myrmacta.domain.dossier.usecase.ClassifyDossierAttachmentUseCaseImpl;
 import be.myrmacta.domain.dossier.port.in.ClassifyDossierAttachmentUseCase;
@@ -115,8 +121,16 @@ public class DossierConfig {
     }
 
     @Bean
-    DossierAccessPolicy dossierAccessPolicy(DossierTypeAclRepository aclRepository) {
-        return new DossierAccessPolicy(aclRepository);
+    DossierTypeRights dossierTypeRights(
+            DossierTypeAclRepository aclRepository,
+            DossierTypeGroupAclRepository groupAclRepository,
+            UserGroupsUseCase userGroups) {
+        return new DossierTypeRights(aclRepository, groupAclRepository, userGroups);
+    }
+
+    @Bean
+    DossierAccessPolicy dossierAccessPolicy(DossierTypeRights rights) {
+        return new DossierAccessPolicy(rights);
     }
 
     /** TODO §80 : champs calculés, visibilité et obligation conditionnelles, évalués par le moteur d'expressions borné (LC2). */
@@ -163,8 +177,8 @@ public class DossierConfig {
     @Bean
     ListDossierTypesUseCase listDossierTypesUseCase(
             DossierTypeRepository typeRepository,
-            DossierTypeAclRepository aclRepository) {
-        return new ListDossierTypesUseCaseImpl(typeRepository, aclRepository);
+            DossierTypeRights rights) {
+        return new ListDossierTypesUseCaseImpl(typeRepository, rights);
     }
 
     @Bean
@@ -173,6 +187,17 @@ public class DossierConfig {
             DossierTypeAclRepository aclRepository,
             TenantAdminGuard tenantAdminGuard) {
         return new GrantDossierTypeAccessUseCaseImpl(typeRepository, aclRepository, tenantAdminGuard);
+    }
+
+    @Bean
+    ManageDossierTypeGroupAccessUseCase manageDossierTypeGroupAccessUseCase(
+            TenantProperties tenantProperties,
+            DossierTypeRepository typeRepository,
+            DossierTypeGroupAclRepository groupAclRepository,
+            UserGroupRepository userGroupRepository,
+            TenantAdminGuard tenantAdminGuard) {
+        return new ManageDossierTypeGroupAccessUseCaseImpl(
+                tenantProperties.id(), typeRepository, groupAclRepository, userGroupRepository, tenantAdminGuard);
     }
 
     @Bean
@@ -204,9 +229,9 @@ public class DossierConfig {
     @Bean
     SearchDossiersUseCase searchDossiersUseCase(
             DossierSearchPort dossierSearchPort,
-            DossierTypeAclRepository aclRepository,
+            DossierTypeRights rights,
             DossierTypeRepository typeRepository) {
-        return new SearchDossiersUseCaseImpl(dossierSearchPort, aclRepository, typeRepository);
+        return new SearchDossiersUseCaseImpl(dossierSearchPort, rights, typeRepository);
     }
 
     /** TODO §102 (issue #184, lot B) — brique « Rechercher des dossiers ». */

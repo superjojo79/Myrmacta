@@ -14,6 +14,7 @@ import { getRetentionSettings, upsertRetentionSettings } from '@/api/retentionSe
 import TenantCalendarPanel from '@/components/admin/TenantCalendarPanel.vue'
 import { getSlaSettings, upsertSlaSettings } from '@/api/slaSettings'
 import { listNotificationWebhooks, type NotificationWebhook } from '@/api/notificationWebhooks'
+import DossierTypeGroupAccess from './DossierTypeGroupAccess.vue'
 import type { DossierPermission, DossierType, FieldDefinition, PieceType, SchemaDuplicate } from '@/api/types'
 import { schemaDuplicatesOf, toProblemDetail } from '@/api/http'
 import AdminPager from '@/components/admin/AdminPager.vue'
@@ -572,6 +573,7 @@ const { t } = useI18n()
       <button type="submit">{{ t('admin.types.grant') }}</button>
       <button type="button" @click="revoke">{{ t('admin.types.revoke') }}</button>
     </form>
+    <DossierTypeGroupAccess :types="types" />
   </section>
 </template>
 

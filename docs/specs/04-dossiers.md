@@ -791,7 +791,8 @@ public class StartChainedWorkflowTask extends DossierAwareTask {
 
 L'ACL porte sur le **`DossierType`**, pas sur l'instance. Un grant `VIEW` /
 `EDIT` sur un type s'applique à tous les dossiers de ce type. Pour un
-appelant `User`, `DossierAccessPolicy` consulte `dossier_type_acl` ;
+appelant `User`, `DossierAccessPolicy` consulte les droits effectifs : ceux de l'utilisateur (`dossier_type_acl`)
+et ceux de ses groupes (`dossier_type_group_acl`, [§180](../decisions/180-acces-aux-types-de-dossier-par-groupe.md)) ;
 `TENANT_ADMIN` / `WORKFLOW_ADMIN` contournent. Les appels système
 (`DossierAwareTask`, relais outbox, résolution trigger) passent
 `AccessContext.system(...)`. Détail dans

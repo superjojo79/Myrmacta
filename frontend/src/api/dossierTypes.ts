@@ -84,6 +84,28 @@ export async function revokeDossierTypeAcl(code: string, userId: string): Promis
   await axios.delete(`/api/dossier-types/${code}/acl/${userId}`)
 }
 
+export interface DossierTypeGroupAccess {
+  groupCode: string
+  permission: DossierPermission
+}
+
+export async function listDossierTypeGroupAccess(code: string): Promise<DossierTypeGroupAccess[]> {
+  const { data } = await axios.get<DossierTypeGroupAccess[]>(`/api/dossier-types/${code}/group-acl`)
+  return data
+}
+
+export async function grantDossierTypeGroupAccess(
+  code: string,
+  groupCode: string,
+  permission: DossierPermission,
+): Promise<void> {
+  await axios.post(`/api/dossier-types/${code}/group-acl`, { groupCode, permission })
+}
+
+export async function revokeDossierTypeGroupAccess(code: string, groupCode: string): Promise<void> {
+  await axios.delete(`/api/dossier-types/${code}/group-acl/${encodeURIComponent(groupCode)}`)
+}
+
 /** TODO §113 (D-MAILROOM-REPLY-WORKFLOW) — workflow « réponse » d'un type : ce qui démarre quand une réponse rejoint un dossier. */
 export type ReplyWorkflowMode = 'SUR_DOSSIER' | 'DOSSIER_ENFANT'
 

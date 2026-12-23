@@ -1,5 +1,6 @@
 package be.myrmacta.domain.dossier.usecase;
 
+import be.myrmacta.domain.dossier.DossierTypeRightsFixtures;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -31,7 +32,7 @@ class ListDossierTypesUseCaseImplTest {
     void setUp() {
         typeRepository = new FakeTypeRepository();
         aclRepository = new FakeAclRepository();
-        useCase = new ListDossierTypesUseCaseImpl(typeRepository, aclRepository);
+        useCase = new ListDossierTypesUseCaseImpl(typeRepository, DossierTypeRightsFixtures.personalOnly(aclRepository));
         typeRepository.save(type("VIEWABLE"));
         typeRepository.save(type("EDITABLE"));
         typeRepository.save(type("HIDDEN"));

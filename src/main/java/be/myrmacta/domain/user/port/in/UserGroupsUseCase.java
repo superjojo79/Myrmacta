@@ -36,6 +36,9 @@ public interface UserGroupsUseCase {
     /** Codes des groupes dont l'utilisateur est membre, listé ou par un groupe de son jeton. */
     Set<String> groupsOf(String userId);
 
+    /** Vrai si l'utilisateur est membre d'au moins un de ces groupes ; ne lit que ceux-là. */
+    boolean belongsToAny(String userId, Set<String> codes);
+
     /**
      * TODO §115 (D-DEADLINE-ESCALATE) — membres effectifs d'un groupe : membres listés, plus les utilisateurs de l'annuaire dont la
      * dernière connexion portait le groupe de l'IdP repris (D-GROUP-SOURCE).

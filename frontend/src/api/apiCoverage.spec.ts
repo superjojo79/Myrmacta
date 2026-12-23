@@ -15,6 +15,9 @@ import {
   createDossierType,
   getDossierType,
   grantDossierTypeAcl,
+  grantDossierTypeGroupAccess,
+  listDossierTypeGroupAccess,
+  revokeDossierTypeGroupAccess,
   listDossierTypes,
   revokeDossierTypeAcl,
   updateDossierType,
@@ -83,6 +86,9 @@ describe('api coverage', () => {
     await updateDossierType('C', { label: 'X' })
     await grantDossierTypeAcl('C', 'u', 'EDIT')
     await revokeDossierTypeAcl('C', 'u')
+    await listDossierTypeGroupAccess('C')
+    await grantDossierTypeGroupAccess('C', 'RH', 'EDIT')
+    await revokeDossierTypeGroupAccess('C', 'RH')
     expect(axios.delete).toHaveBeenCalled()
   })
 

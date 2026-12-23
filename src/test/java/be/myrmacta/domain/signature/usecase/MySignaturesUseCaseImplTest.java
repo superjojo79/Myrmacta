@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import be.myrmacta.domain.document.port.out.DocumentStoragePort;
 import be.myrmacta.domain.dossier.DossierAccessPolicy;
+import be.myrmacta.domain.dossier.DossierTypeRightsFixtures;
 import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.Dossier;
 import be.myrmacta.domain.dossier.model.DossierElement;
@@ -71,7 +72,7 @@ class MySignaturesUseCaseImplTest {
         when(dossiers.findById(request.dossierId())).thenReturn(Optional.of(new Dossier(request.dossierId(), TENANT,
                 "DOS-1", "SINISTRE", "Dossier", DossierStatus.OUVERT, Map.of(), null, 0L, "test", NOW, null, null,
                 null, null, null)));
-        useCase = new MySignaturesUseCaseImpl(TENANT, repository, dossiers, new DossierAccessPolicy(mock(DossierTypeAclRepository.class)),
+        useCase = new MySignaturesUseCaseImpl(TENANT, repository, dossiers, new DossierAccessPolicy(DossierTypeRightsFixtures.personalOnly(mock(DossierTypeAclRepository.class))),
                 elements, storage, decide,
                 port, Clock.fixed(NOW, ZoneOffset.UTC),
                 mock(be.myrmacta.domain.signature.port.out.SignedUploadRepository.class),

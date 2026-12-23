@@ -1,13 +1,10 @@
 package be.myrmacta.domain.reporting;
 
+import be.myrmacta.domain.dossier.DossierTypeRights;
 import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.AccessDeniedException;
-import be.myrmacta.domain.dossier.model.DossierPermission;
-import be.myrmacta.domain.dossier.model.DossierTypeAclEntry;
-import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 public final class SlaReportAccess {
 
@@ -17,8 +14,8 @@ public final class SlaReportAccess {
      * {@code null} = unrestricted (TA/WA/system). Empty = no visible types.
      */
     public static Set<String> allowedTypeCodes(
-            DossierTypeAclRepository aclRepository, String tenantId, AccessContext ctx) {
-        Objects.requireNonNull(aclRepository, "aclRepository");
+            DossierTypeRights rights, String tenantId, AccessContext ctx) {
+        Objects.requireNonNull(rights, "rights");
         Objects.requireNonNull(tenantId, "tenantId");
         Objects.requireNonNull(ctx, "ctx");
         return switch (ctx) {
@@ -34,10 +31,7 @@ public final class SlaReportAccess {
                 if (!user.hasRole("DOSSIER_MANAGER")) {
                     throw new AccessDeniedException("Access denied for SLA reports");
                 }
-                yield aclRepository.findBySubject(tenantId, user.userId()).stream()
-                        .filter(entry -> entry.permission().implies(DossierPermission.VIEW))
-                        .map(DossierTypeAclEntry::dossierTypeCode)
-                        .collect(Collectors.toSet());
+                yield rights.viewableTypes(tenantId, user.userId());
             }
         };
     }

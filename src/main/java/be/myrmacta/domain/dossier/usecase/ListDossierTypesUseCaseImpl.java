@@ -1,29 +1,26 @@
 package be.myrmacta.domain.dossier.usecase;
 
+import be.myrmacta.domain.dossier.DossierTypeRights;
 import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.AccessDeniedException;
-import be.myrmacta.domain.dossier.model.DossierPermission;
 import be.myrmacta.domain.dossier.model.DossierType;
-import be.myrmacta.domain.dossier.model.DossierTypeAclEntry;
 import be.myrmacta.domain.dossier.port.in.ListDossierTypesUseCase;
-import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
 import be.myrmacta.domain.shared.PageQuery;
 import be.myrmacta.domain.shared.PageResult;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 public final class ListDossierTypesUseCaseImpl implements ListDossierTypesUseCase {
 
     private final DossierTypeRepository typeRepository;
-    private final DossierTypeAclRepository aclRepository;
+    private final DossierTypeRights rights;
 
     public ListDossierTypesUseCaseImpl(
             DossierTypeRepository typeRepository,
-            DossierTypeAclRepository aclRepository) {
+            DossierTypeRights rights) {
         this.typeRepository = Objects.requireNonNull(typeRepository, "typeRepository");
-        this.aclRepository = Objects.requireNonNull(aclRepository, "aclRepository");
+        this.rights = Objects.requireNonNull(rights, "rights");
     }
 
     @Override
@@ -47,10 +44,7 @@ public final class ListDossierTypesUseCaseImpl implements ListDossierTypesUseCas
             return typeRepository.page(tenantId, null, query);
         }
 
-        Set<String> visibleCodes = aclRepository.findBySubject(tenantId, user.userId()).stream()
-                .filter(entry -> entry.permission().implies(DossierPermission.VIEW))
-                .map(DossierTypeAclEntry::dossierTypeCode)
-                .collect(Collectors.toSet());
+        Set<String> visibleCodes = rights.viewableTypes(tenantId, user.userId());
         return typeRepository.page(tenantId, visibleCodes, query);
     }
 }

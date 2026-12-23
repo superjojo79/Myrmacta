@@ -228,6 +228,12 @@ La section du bas de l'écran gère les **droits d'accès (ACL)** par type de do
 `userId` à une permission `VIEW` (lecture seule) ou `EDIT` (modification), boutons
 **Accorder**/**Révoquer**.
 
+**Accès des groupes à un type** (même écran) : choisir un type, un groupe et `VIEW` ou `EDIT`. Chaque membre du groupe
+reçoit ce droit, en plus de ses droits personnels : un agent traite alors les tâches du groupe sans droit à son nom. Retirer
+un membre listé lui retire l'accès à sa requête suivante. Pour un membre venu d'un **groupe d'IdP**, le retrait ne prend
+effet qu'à sa **connexion suivante** : pour couper l'accès sans attendre, retirer le droit au groupe ou désactiver le compte
+dans l'IdP. Supprimer le groupe retire ses droits.
+
 ------
 
 ## 2. Créer un dossier
@@ -888,6 +894,7 @@ de version ou de version active) s'affiche sous la forme « Action impossible da
 ### Groupes d'utilisateurs (Admin → Groupes, `TENANT_ADMIN`) — TODO §114
 
 Un groupe représente un service (RH, comptabilité, juridique…). Ses membres voient ses tâches libres dans **Tâches**.
+Un groupe peut aussi recevoir un droit sur un type de dossier (§1) : y ajouter un membre lui ouvre alors ces dossiers.
 
 - **Créer** : un **code** (2 à 64 caractères : majuscules, chiffres, `_`, commençant par une lettre, par exemple
   `COMPTABILITE`), un **libellé**, et facultativement un **groupe d'IdP repris**.

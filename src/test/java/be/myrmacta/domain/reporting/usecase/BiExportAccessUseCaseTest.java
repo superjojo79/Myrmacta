@@ -1,5 +1,6 @@
 package be.myrmacta.domain.reporting.usecase;
 
+import be.myrmacta.domain.dossier.DossierTypeRightsFixtures;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -36,7 +37,7 @@ class BiExportAccessUseCaseTest {
     void list_adminSeesEveryFile_managerIsFilteredByView() {
         BiExportFileRepository files = mock(BiExportFileRepository.class);
         DossierTypeAclRepository acl = mock(DossierTypeAclRepository.class);
-        ListBiExportsUseCaseImpl useCase = new ListBiExportsUseCaseImpl(files, acl);
+        ListBiExportsUseCaseImpl useCase = new ListBiExportsUseCaseImpl(files, DossierTypeRightsFixtures.personalOnly(acl));
         when(files.page(eq(TENANT), any(), any())).thenReturn(PageResult.empty(0, 20));
 
         useCase.list(TENANT, AccessContext.user("admin", Set.of("TENANT_ADMIN")), PageQuery.defaults());
@@ -54,7 +55,7 @@ class BiExportAccessUseCaseTest {
         BiExportFileRepository files = mock(BiExportFileRepository.class);
         DossierTypeAclRepository acl = mock(DossierTypeAclRepository.class);
         DocumentStoragePort storage = mock(DocumentStoragePort.class);
-        DownloadBiExportUseCaseImpl useCase = new DownloadBiExportUseCaseImpl(files, acl, storage);
+        DownloadBiExportUseCaseImpl useCase = new DownloadBiExportUseCaseImpl(files, DossierTypeRightsFixtures.personalOnly(acl), storage);
         UUID id = UUID.randomUUID();
         BiExportFile hidden = file(id, BiExportKind.DOSSIERS, "SECRET");
         when(files.findById(TENANT, id)).thenReturn(Optional.of(hidden));

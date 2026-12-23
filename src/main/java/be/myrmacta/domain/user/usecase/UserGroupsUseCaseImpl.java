@@ -141,6 +141,16 @@ public final class UserGroupsUseCaseImpl implements UserGroupsUseCase {
     }
 
     @Override
+    public boolean belongsToAny(String userId, Set<String> codes) {
+        if (userId == null || userId.isBlank() || codes.isEmpty()) {
+            return false;
+        }
+        Set<String> idpGroups = users.findById(tenantId, userId).map(KnownUser::idpGroups).orElse(Set.of());
+        return codes.stream()
+                .anyMatch(code -> groups.findByCode(tenantId, code).map(g -> g.includes(userId, idpGroups)).orElse(false));
+    }
+
+    @Override
     public Set<String> membersOf(String code) {
         UserGroup group = get(code);
         Set<String> result = new LinkedHashSet<>(group.memberIds());

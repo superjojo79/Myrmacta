@@ -42,7 +42,7 @@ function insert(event: Event) {
 
 <template>
   <select class="variable-insert" :aria-label="label ?? t('admin.parcours.expr.insert')" :data-testid="testid" @change="insert">
-    <option value="">{{ t('admin.parcours.expr.insert') }}</option>
+    <option value="">{{ label ?? t('admin.parcours.expr.insert') }}</option>
     <optgroup v-for="g in groups.filter((x) => x.items.length)" :key="g.label" :label="g.label">
       <option v-for="s in g.items" :key="s.value" :value="s.value">{{ s.label }}</option>
     </optgroup>

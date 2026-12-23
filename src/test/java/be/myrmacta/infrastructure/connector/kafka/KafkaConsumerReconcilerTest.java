@@ -1,6 +1,7 @@
 package be.myrmacta.infrastructure.connector.kafka;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -16,8 +17,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.sql.SQLException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionOperations;
 import tools.jackson.databind.json.JsonMapper;
 
 class KafkaConsumerReconcilerTest {
@@ -163,7 +173,7 @@ class KafkaConsumerReconcilerTest {
     }
 
     @Test
-    void message_triggerRuntimeThrows_isSkipped_doesNotPropagate() {
+    void message_businessFailure_isSkipped_doesNotPropagate() {
         var instance = kafkaInstance();
         when(connectorInstanceRepository.listByTenantId(TENANT)).thenReturn(List.of(instance));
         reconciler.reconcile();
@@ -176,6 +186,65 @@ class KafkaConsumerReconcilerTest {
         // onIncomingEvent was invoked and threw internally — the assertion is that deliver()
         // itself did not propagate that exception (reaching this line proves it).
         verify(connectorTriggerRuntime).onIncomingEvent(any(), any());
+    }
+
+    static java.util.stream.Stream<RuntimeException> transientFailures() {
+        return java.util.stream.Stream.of(
+                new DataAccessResourceFailureException("connection refused"),
+                new QueryTimeoutException("lock timeout"),
+                new CannotCreateTransactionException("pool exhausted"),
+                // PostgreSQL qui s'arrête : SQLState 57P01, sans traduction Spring « transitoire »
+                new IllegalStateException("wrapped", new SQLException("terminating connection", "57P01")),
+                new IllegalStateException("wrapped", new SQLException("connection lost", "08006")));
+    }
+
+    @ParameterizedTest
+    @MethodSource("transientFailures")
+    void message_transientFailure_propagatesSoTheOffsetIsNotCommitted(RuntimeException failure) {
+        var instance = kafkaInstance();
+        when(connectorInstanceRepository.listByTenantId(TENANT)).thenReturn(List.of(instance));
+        reconciler.reconcile();
+        org.mockito.Mockito.doThrow(failure).when(connectorTriggerRuntime).onIncomingEvent(any(), any());
+
+        assertThatThrownBy(() -> consumerFactory.deliver(instance.id(), "{}")).isSameAs(failure);
+    }
+
+    @Test
+    void message_permanentDatabaseRejection_isSkipped_soThePartitionIsNotBlocked() {
+        var instance = kafkaInstance();
+        when(connectorInstanceRepository.listByTenantId(TENANT)).thenReturn(List.of(instance));
+        reconciler.reconcile();
+        org.mockito.Mockito.doThrow(new DataIntegrityViolationException("value too long", new SQLException("x", "22001")))
+                .when(connectorTriggerRuntime)
+                .onIncomingEvent(any(), any());
+
+        consumerFactory.deliver(instance.id(), "{}");
+
+        verify(connectorTriggerRuntime).onIncomingEvent(any(), any());
+    }
+
+    @Test
+    void message_isProcessedInsideOneTransaction_soARetryNeverDuplicatesTheDossier() {
+        var trace = new ArrayList<String>();
+        TransactionOperations transactions = new TransactionOperations() {
+            @Override
+            public <T> T execute(TransactionCallback<T> action) {
+                trace.add("begin");
+                T result = action.doInTransaction(null);
+                trace.add("commit");
+                return result;
+            }
+        };
+        org.mockito.Mockito.doAnswer(call -> trace.add("event")).when(connectorTriggerRuntime).onIncomingEvent(any(), any());
+        var transactional = new KafkaConsumerReconciler(connectorInstanceRepository, connectorTriggerRuntime,
+                new TenantProperties(TENANT), consumerFactory, JsonMapper.builder().build(), transactions);
+        var instance = kafkaInstance();
+        when(connectorInstanceRepository.listByTenantId(TENANT)).thenReturn(List.of(instance));
+        transactional.reconcile();
+
+        consumerFactory.deliver(instance.id(), "{}");
+
+        assertThat(trace).containsExactly("begin", "event", "commit");
     }
 
     private static ConnectorInstanceData kafkaInstance() {

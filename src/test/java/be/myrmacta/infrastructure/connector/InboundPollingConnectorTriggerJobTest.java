@@ -31,7 +31,7 @@ class InboundPollingConnectorTriggerJobTest {
     private ConnectorInstanceRepository instances;
     private ConnectorScheduleStateRepository state;
     private ConnectorTriggerRuntime runtime;
-    private InboundPollingConnectorTriggerJob job;
+    private ConnectorTriggerJob job;
 
     @BeforeEach
     void setUp() {
@@ -39,7 +39,7 @@ class InboundPollingConnectorTriggerJobTest {
         state = mock(ConnectorScheduleStateRepository.class);
         when(state.claimTrigger(any(), any(), any())).thenReturn(true);
         runtime = mock(ConnectorTriggerRuntime.class);
-        job = new InboundPollingConnectorTriggerJob(instances, state, runtime, new TenantProperties(TENANT), InboundConnectorProperties.defaults());
+        job = new ConnectorTriggerJob(instances, state, runtime, new TenantProperties(TENANT), InboundConnectorProperties.defaults());
     }
 
     private static ConnectorInstanceData instance(String type, boolean enabled, Object pollSeconds) {
@@ -56,7 +56,7 @@ class InboundPollingConnectorTriggerJobTest {
         when(instances.listByTenantId(TENANT)).thenReturn(List.of(imap, graph, bus, other));
         when(state.findLastTriggeredAt(any())).thenReturn(Optional.empty());
 
-        job.process(NOW);
+        job.processInbound(NOW);
 
         verify(runtime).onIncomingEvent(imap, Map.of());
         verify(runtime).onIncomingEvent(graph, Map.of());
@@ -74,7 +74,7 @@ class InboundPollingConnectorTriggerJobTest {
         when(state.findLastTriggeredAt(notYet.id())).thenReturn(Optional.of(NOW.minusSeconds(61)));
         when(state.findLastTriggeredAt(tooFast.id())).thenReturn(Optional.of(NOW.minusSeconds(20)));
 
-        job.process(NOW);
+        job.processInbound(NOW);
 
         verify(runtime).onIncomingEvent(due, Map.of());
         verify(runtime, never()).onIncomingEvent(eq(notYet), any());
@@ -89,7 +89,7 @@ class InboundPollingConnectorTriggerJobTest {
         when(state.findLastTriggeredAt(any())).thenReturn(Optional.empty());
         when(state.claimTrigger(eq(contended.id()), any(), any())).thenReturn(false);
 
-        job.process(NOW);
+        job.processInbound(NOW);
 
         verify(runtime, never()).onIncomingEvent(any(), any());
     }
@@ -102,7 +102,7 @@ class InboundPollingConnectorTriggerJobTest {
         when(state.findLastTriggeredAt(any())).thenReturn(Optional.empty());
         doThrow(new IllegalStateException("mailbox access failed")).when(runtime).onIncomingEvent(eq(broken), any());
 
-        job.process(NOW);
+        job.processInbound(NOW);
 
         // Revue D3c/D3d (M4) : le créneau n'est pas rendu, la prochaine tentative attend l'intervalle de l'instance.
         verify(state, never()).releaseTrigger(any(), any(), any());

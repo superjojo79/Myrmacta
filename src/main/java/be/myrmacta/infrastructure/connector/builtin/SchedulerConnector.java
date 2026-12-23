@@ -15,7 +15,7 @@ import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Component;
 
 /**
- * Cron-based TRIGGER connector — {@link SchedulerConnectorTriggerJob} decides when to invoke
+ * Cron-based TRIGGER connector — {@link ConnectorTriggerJob} decides when to invoke
  * {@link #onEvent}, this class only turns its own config into a {@link WorkflowTriggerEvent}
  * (ignores {@code rawPayload} entirely, unlike webhook/signal-based trigger connectors).
  */

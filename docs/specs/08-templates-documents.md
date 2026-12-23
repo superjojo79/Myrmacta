@@ -285,3 +285,10 @@ d'environnement. Il n'y a pas de plafond d'octets du HTML produit. Un fragment `
 à l'activation et au rendu, entités HTML comprises ; une ligne de soulignés `________` ne l'est pas. L'analyseur
 d'expressions n'est pas un `StandardExpressionParser`. Un entier hors de la plage `int` passé à un utilitaire échoue
 (« numeric argument out of range ») au lieu d'être tronqué. `TemplateNotFoundException` ne cite que la clé du template.
+
+## Implémentation — variables proposées dans l'éditeur de modèles
+
+L'écran des modèles propose les champs du type de dossier choisi sous `dossierFields.<nom>` (contexte réel du rendu en
+process : variables à plat, pas `dossier.fields.x`), dans les deux modes de l'éditeur. Exclus : champs sensibles (ils
+finiraient en clair dans le PDF ; `dossierFields` les contient pourtant, le menu ne protège pas d'une saisie manuelle) et
+fichiers. Le choix du type n'est pas enregistré avec le modèle.

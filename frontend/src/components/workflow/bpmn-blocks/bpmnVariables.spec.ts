@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TEST_BLOCKS, param } from './testCatalog'
 import {
   applyInsert,
+  diagramDecisionKeys,
   diagramVariables,
   insertGroups,
   loadVariableData,
@@ -175,5 +176,25 @@ describe('chargement', () => {
 
   it('sans process ouvert, pas de champ', async () => {
     expect((await loadVariableData(null)).fields).toEqual([])
+  })
+})
+
+describe('tables DMN du diagramme', () => {
+  const dmn = (field: Record<string, unknown>, type = 'dmn') =>
+    bo('bpmn:ServiceTask', { 'flowable:type': type, extensionElements: { values: [{ name: 'decisionTableReferenceKey', ...field }] } })
+
+  it('lit la clé, en élément enfant comme en attribut, des seules tâches DMN', () => {
+    const elements = [
+      dmn({ $children: [{ $type: 'flowable:string', $body: ' routage ' }] }),
+      dmn({ stringValue: 'score' }),
+      dmn({ stringValue: 'ignoree' }, 'mail'),
+      dmn({}),
+      bo('bpmn:ServiceTask', { 'flowable:type': 'dmn' }),
+    ]
+    expect(diagramDecisionKeys(elements)).toEqual(['routage', 'score'])
+  })
+
+  it('ajoute les sorties de ces tables aux variables', () => {
+    expect(diagramVariables([dmn({ stringValue: 'score' })], blocks, {}, { score: ['note', 'pas valide'] })).toEqual(['note'])
   })
 })

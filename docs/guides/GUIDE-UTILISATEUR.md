@@ -422,6 +422,10 @@ principe que l'éditeur BPMN, avec l'éditeur `dmn-js` :
    panel de propriétés custom Myrmacta ici, le `.dmn` est du DMN 1.3 standard. Un fichier ou une
    table déjà déployée encore en DMN 1.1 est convertie à l'ouverture (TODO §130) ; l'enregistrement
    et le déploiement stockent du 1.3.
+   **Ajouter une entrée pour une variable…** crée une colonne d'entrée à partir d'une réponse de formulaire (nom, libellé
+   et type repris ; la colonne vide d'une table neuve est réutilisée). Une entrée ne peut être qu'un nom de variable :
+   un champ du dossier n'est pas lisible directement, il faut d'abord le copier dans une variable (brique « Évaluer une
+   expression »).
 3. Bouton **Enregistrer le brouillon** — même mécanique qu'en BPMN (un brouillon par clé de
    décision, pas d'historique, pas d'autosave).
 4. Bouton **Déployer** — revalidation côté serveur (schéma DMN + allowlist JUEL sur chaque
@@ -790,13 +794,21 @@ est rejeté même avec une nouvelle `Idempotency-Key`.
 Un panneau d'**aperçu en direct** affiche le rendu du HTML au fur et à mesure de la saisie.
 
 **Éditeur visuel.** Barre d'outils : gras, italique, souligné, titres, listes, alignement, tableaux, ligne horizontale,
-**saut de page**. Quatre insertions guidées, alimentées par les *variables d'exemple* de l'aperçu : une **variable**
+**saut de page**. Quatre insertions guidées, alimentées par les *variables d'exemple* de l'aperçu et par les champs du
+**type de dossier** choisi en tête d'écran (aide à la saisie, non enregistrée avec le modèle) : une **variable**
 (`client.nom`), un **bloc conditionnel** (si / sauf / égal à une valeur), un **bloc répété** sur une liste, une **ligne de
 tableau répétée**. Le HTML produit est du Thymeleaf standard, accepté par la liste blanche d'expressions inchangée. Le bouton
 *Source HTML* donne accès au texte brut. **Un template écrit à la main que l'éditeur ne saurait pas réécrire sans rien
 perdre** (balise ou attribut non pris en charge, `th:if` et `th:each` combinés, en-tête de tableau `thead`, expression en
 ligne `[[…]]`…) **reste en mode source, intact**, avec la raison affichée. Les fragments (`th:replace`, `th:insert`,
 `th:include`) et l'interpolation non échappée (`th:utext`, `[( … )]`) sont refusés à l'activation.
+
+**Champs du dossier.** Un modèle les lit sous `dossierFields.<nom>`, avec leur valeur **au démarrage du processus**. Le
+menu **Insérer…** les propose en mode visuel comme en mode source ; les champs sensibles et les fichiers n'y figurent pas,
+un montant ou une référence externe est proposé par ses parties (`.amount`, `.currency`…). Une valeur absente fait échouer
+le PDF : pour un champ marqué « facultatif », calculez d'abord une valeur par défaut (brique « Évaluer une expression »)
+et utilisez cette variable. **Ajouter les champs du type à l'exemple** complète les variables de l'aperçu sans écraser
+celles déjà saisies.
 
 **Depuis un agent (MCP).** `define_document_template` écrit le HTML en **brouillon** (jamais en ligne : si la dernière
 version est active, une nouvelle version brouillon est créée) et signale un éventuel problème de syntaxe ; `preview_document`
@@ -1258,7 +1270,7 @@ administrateur technique doit le configurer (`docs/guides/DEPLOIEMENT.md` §15).
   choisit au lieu de se saisir ; « Autre valeur… » rend la saisie libre quand c'est utile.
 - **Type de dossier** : en tête du parcours, choisissez le type de dossier sur lequel il porte. Ses champs sont alors proposés dans les formules et les correspondances ; l'écran
   signale si ce type démarre un autre workflow que ce parcours (clé de workflow du type ≠ clé du parcours). Le choix est enregistré avec le parcours mais n'entre pas dans le BPMN.
-- **Formules** (étape « Calculer une valeur ») : la liste **Insérer…** ajoute au curseur un champ du dossier, une variable du parcours (réponses des formulaires, résultats de calcul),
+- **Formules** (étape « Calculer une valeur ») : la liste **Insérer…** ajoute au curseur un champ du dossier, une variable du parcours (réponses des formulaires, résultats de calcul, sorties des tables DMN choisies),
   la réponse du dernier connecteur, un opérateur ou une fonction ; la formule est vérifiée pendant la frappe (mêmes règles qu'au déploiement). Les champs sensibles ne sont pas proposés :
   une expression ne les voit pas.
 - **Correspondances** (étape « Renseigner des champs du dossier ») : un tableau « champ du dossier ← valeur », une ligne par champ ; le champ se choisit parmi ceux du type (hors champs

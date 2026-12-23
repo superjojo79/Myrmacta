@@ -168,6 +168,8 @@ export default {
     errors: { load: 'Impossible de charger les brouillons', publish: 'Publication impossible', discard: 'Impossible d’écarter le brouillon' },
   },
   templates: {
+    dossierType: 'Type de dossier (pour proposer ses champs)',
+    noDossierType: '— aucun —',
     title: 'Templates documents',
     keyPlaceholder: 'templateKey',
     labelPlaceholder: 'libellé',
@@ -239,6 +241,7 @@ export default {
     },
   },
   preview: {
+    addFields: 'Ajouter les champs du type à l’exemple',
     aria: 'Aperçu du template',
     title: 'Aperçu',
     variables: 'Variables JSON',
@@ -547,6 +550,8 @@ export default {
     errors: { export: 'Export impossible', plan: 'Plan impossible', apply: 'Application impossible' },
   },
   dmnEditor: {
+    addInput: 'Ajouter une entrée pour une variable…',
+    inputHint: 'Les entrées sont les réponses des formulaires. Un champ du dossier n’est pas lisible par une table : copiez-le d’abord dans une variable (brique « Évaluer une expression »).',
     title: 'Éditeur de table de décision DMN',
     importFile: 'Importer un fichier local',
     loadExisting: 'Charger une table existante',
@@ -771,6 +776,9 @@ export default {
     },
   },
   tplEditor: {
+    optional: 'facultatif',
+    fieldsHint: 'Les champs du dossier sont lus avec leur valeur au démarrage du processus. Une valeur absente fait échouer le PDF : pour un champ « facultatif », calculez d’abord une valeur par défaut (brique « Évaluer une expression »).',
+    groups: { repeat: 'Élément répété', fields: 'Champs du dossier', sample: 'Variables de l’exemple' },
     visual: 'Éditeur visuel',
     source: 'Source HTML',
     sourceOnly: 'Ce template utilise des éléments que l’éditeur visuel ne sait pas écrire sans les altérer : il reste en mode source.',

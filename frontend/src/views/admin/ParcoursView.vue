@@ -29,6 +29,7 @@ import { listDocumentTemplates } from '@/api/admin'
 import BpmnCanvas from '@/components/workflow/BpmnCanvas.vue'
 import ExpressionInput from '@/components/parcours/ExpressionInput.vue'
 import { languageGroups, type SuggestionGroup } from '@/components/expression/suggestions'
+import { loadDecisionOutputs } from '@/components/expression/variables'
 import FieldMappingEditor from '@/components/parcours/FieldMappingEditor.vue'
 
 /**
@@ -127,7 +128,24 @@ const typeFields = computed(() => (selectedType.value?.fieldDefinitions ?? []).f
 /** Un champ calculé est recalculé à chaque enregistrement : y écrire ne servirait à rien. */
 const mappingTargets = computed(() => (selectedType.value ? typeFields.value.filter((f) => !f.formula) : null))
 
-/** Variables que le parcours produit : réponses des formulaires de ses étapes et résultats de ses calculs. */
+/** Sorties des tables DMN citées par les étapes, lues dans la table elle-même. */
+const tableOutputs = ref<Record<string, string[]>>({})
+const tableKeys = computed(() =>
+  definition.value.steps.flatMap((s) => (s.kind === 'DMN' && s.params.decisionTableReferenceKey ? [s.params.decisionTableReferenceKey] : [])),
+)
+watch(
+  () => tableKeys.value.join(' '),
+  async () => {
+    const missing = tableKeys.value.filter((k) => !tableOutputs.value[k])
+    if (missing.length) {
+      const found = await loadDecisionOutputs(missing)
+      tableOutputs.value = { ...tableOutputs.value, ...found }
+    }
+  },
+  { immediate: true },
+)
+
+/** Variables que le parcours produit : réponses des formulaires, résultats des calculs et sorties des tables DMN. */
 const knownVariables = computed(() => {
   const names = new Set<string>()
   for (const s of definition.value.steps) {
@@ -135,6 +153,7 @@ const knownVariables = computed(() => {
       for (const f of schemaFields.value[s.params.schemaKey] ?? []) names.add(f.name)
     }
     if (s.kind === 'EXPRESSION' && s.params.formulaResult?.trim()) names.add(s.params.formulaResult.trim())
+    if (s.kind === 'DMN') for (const name of tableOutputs.value[s.params.decisionTableReferenceKey ?? ''] ?? []) names.add(name)
   }
   return [...names].sort()
 })
@@ -209,6 +228,7 @@ async function loadOptions() {
 
 /** Types de dossier et champs des formulaires : de l'aide à la saisie, l'écran reste utilisable s'ils ne se chargent pas. */
 async function loadDesignContext() {
+  tableOutputs.value = await loadDecisionOutputs(tableKeys.value)
   try {
     dossierTypes.value = await listAllDossierTypes()
   } catch {

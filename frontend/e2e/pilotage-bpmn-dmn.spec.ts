@@ -1279,3 +1279,73 @@ test('E2E-UNIQUE-5 the dossier search block is in the palette and a bad criterio
   await importBpmn(page, invalid, 'voisins')
   await expect(page.locator('[data-element-id="voisins"].fb-block-warning')).toBeVisible()
 })
+
+test('E2E-EDIT-DMN-VAR form answers become input columns, the blank one first', async ({ page }) => {
+  await mockSession(page)
+  await page.route(/\/api\/task-question-schemas(?:\?|$)/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        content: [
+          {
+            id: 's1',
+            schemaKey: 'demande',
+            label: 'Demande',
+            fieldDefinitions: [
+              { name: 'montant', label: 'Montant', type: 'NUMBER', required: true },
+              { name: 'urgent', label: 'Urgent', type: 'BOOLEAN', required: true },
+            ],
+          },
+        ],
+        page: 0,
+        size: 100,
+        totalElements: 1,
+        totalPages: 1,
+      }),
+    }),
+  )
+  let saved = ''
+  await page.route('**/api/dmn-decision-drafts/Decision_1', async (route) => {
+    saved = (route.request().postDataJSON() as { xml: string } | null)?.xml ?? saved
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ decisionKey: 'Decision_1', xml: saved }) })
+  })
+  await openApp(page)
+  await openDmnEditor(page)
+
+  const menu = page.getByTestId('dmn-add-input')
+  await menu.selectOption({ label: 'Montant (montant)' })
+  await expect(page.locator('.tjs-table thead')).toContainText('Montant')
+  await menu.selectOption({ label: 'Urgent (urgent)' })
+  await expect(page.locator('.tjs-table thead')).toContainText('Urgent')
+
+  await page.getByRole('button', { name: 'Enregistrer le brouillon' }).click()
+  await expect.poll(() => saved).toContain('urgent')
+  // Deux colonnes, pas trois : la colonne vide de la table neuve a été réutilisée.
+  expect(saved.match(/<(?:\w+:)?input /g)).toHaveLength(2)
+  expect(saved).toMatch(/label="Montant"[\s\S]*?typeRef="double"[\s\S]*?>montant</)
+  expect(saved).toMatch(/label="Urgent"[\s\S]*?typeRef="boolean"[\s\S]*?>urgent</)
+})
+
+test('E2E-PALETTE-DMN-VAR the outputs of a decision table are offered to the following bricks', async ({ page }) => {
+  await mockBlockApis(page)
+  await page.route('**/api/dmn-decision-deployments/routage/xml', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/xml',
+      body: '<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"><decision id="routage"><decisionTable hitPolicy="FIRST"><output id="o" name="serviceCible"/></decisionTable></decision></definitions>',
+    }),
+  )
+  const xml = editableBpmn(
+    'otherWorkflow',
+    '<serviceTask id="decide" flowable:type="dmn"><extensionElements><flowable:field name="decisionTableReferenceKey"><flowable:string>routage</flowable:string></flowable:field></extensionElements></serviceTask>' +
+      '<serviceTask id="map" name="Enrichir" flowable:delegateExpression="${fieldMappingTask}" flowable:fieldMapping="ratio = 1"/>',
+    ['decide', 'map'],
+  )
+  await openApp(page)
+  await openBpmnEditor(page)
+  await importBpmn(page, xml, 'map')
+  await page.locator('[data-element-id="map"]').click()
+
+  await expect(page.getByLabel('Insérer une variable').locator('option', { hasText: 'serviceCible' })).toHaveCount(1)
+})

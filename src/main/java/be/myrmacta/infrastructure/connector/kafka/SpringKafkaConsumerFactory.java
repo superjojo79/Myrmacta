@@ -8,9 +8,12 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.KafkaMessageListenerContainer;
 import org.springframework.kafka.listener.MessageListener;
 import org.springframework.stereotype.Component;
+import org.springframework.util.backoff.BackOff;
+import org.springframework.util.backoff.ExponentialBackOff;
 
 /**
  * Real adapter for {@link KafkaConsumerFactory} — Spring Kafka {@link KafkaMessageListenerContainer},
@@ -22,15 +25,31 @@ class SpringKafkaConsumerFactory implements KafkaConsumerFactory {
 
     @Override
     public KafkaConsumerHandle start(ConnectorInstanceData instance, Consumer<String> onMessage) {
-        Map<String, Object> config = instance.config();
+        var container = createContainer(instance.config(), onMessage);
+        container.start();
+        return container::stop;
+    }
+
+    /**
+     * TODO §184 — Spring Kafka's default error handler skips a record after ten immediate attempts, which
+     * would lose a message during a database outage: retry with back-off, without a limit. Only transient
+     * failures reach it ({@code KafkaConsumerReconciler} skips the others itself).
+     */
+    static KafkaMessageListenerContainer<String, String> createContainer(Map<String, Object> config, Consumer<String> onMessage) {
         var consumerFactory =
                 new DefaultKafkaConsumerFactory<String, String>(buildConsumerProperties(config));
         var containerProperties = new ContainerProperties(String.valueOf(config.get("topic")));
         containerProperties.setMessageListener(
                 (MessageListener<String, String>) record -> onMessage.accept(record.value()));
         var container = new KafkaMessageListenerContainer<>(consumerFactory, containerProperties);
-        container.start();
-        return container::stop;
+        container.setCommonErrorHandler(new DefaultErrorHandler(retryBackOff()));
+        return container;
+    }
+
+    static BackOff retryBackOff() {
+        var backOff = new ExponentialBackOff(1_000, 2.0);
+        backOff.setMaxInterval(30_000);
+        return backOff;
     }
 
     /**

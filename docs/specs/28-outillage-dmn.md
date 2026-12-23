@@ -106,3 +106,11 @@ Détail :
 - Accès `TENANT_ADMIN` et `WORKFLOW_ADMIN` (403 pour `DOSSIER_MANAGER`, 401 anonyme), isolé par tenant.
 - L'existence de la clé reste vérifiée au déploiement. Si la liste est indisponible, le panneau retombe en saisie
   libre et l'éditeur reste utilisable (D-PALETTE-FALLBACK).
+
+## Implémentation — variables dans l'éditeur DMN et sorties des tables
+
+- « Ajouter une entrée pour une variable… » propose les réponses des formulaires, les seules variables dont le nom et le
+  type sont connus sans lire un process. Le nom doit respecter le contrôle de déploiement des entrées (identifiant ASCII
+  nu) : un champ du dossier (`dossierFields.x`) n'est donc pas lisible par une table.
+- Les menus de variables (concepteur de parcours, panneau « Brique ») lisent les sorties dans la table appelée : version
+  déployée, à défaut brouillon. Une table `COLLECT` n'en propose aucune (elle pose une liste sous l'id de la décision).

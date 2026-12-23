@@ -14,6 +14,9 @@ de configuration, et en ajouter une donnerait à `WORKFLOW_ADMIN` des droits de 
   l'horodatage du brouillon écrit (`draftUpdatedAt`), et seul ce brouillon est publié.
 - **Clé de processus générée**, jamais saisie, et différente de toute clé connue (types, parcours, configurations,
   brouillons, déploiements) : publier sur une clé existante remplacerait le processus d'un autre type.
+- **Le dossier d'essai démarre seul** (demande de l'auteur avant fusion) : ouvert depuis l'assistant
+  (`/dossiers/new?type=…&trial=1`), il passe à `OUVERT` et son workflow démarre, avec les droits de la personne et les
+  API ordinaires. Ces appels ne sont pas atomiques : un refus laisse le dossier créé, et l'écran y mène.
 - **L'éditeur d'étapes est partagé** avec le concepteur de parcours (§88).
 - **Corrigé au passage.** Publier un parcours recompilé effaçait les observateurs réglés sur le workflow : la
   compilation reprend désormais ceux de la configuration existante.

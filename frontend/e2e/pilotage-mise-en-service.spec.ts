@@ -78,4 +78,19 @@ test('E2E-SETUP-1 a dossier type goes from nothing to live without another scree
   await expect(page.getByTestId('setup-try')).toHaveAttribute('href', /\/dossiers\/new\?type=CONGE/)
   expect(written).toContain('POST /api/admin/drafts/BPMN/conge/publish')
   expect(written.indexOf('PATCH /api/dossier-types/CONGE')).toBeGreaterThan(written.indexOf('POST /api/admin/drafts/BPMN/conge/publish'))
+
+  // Le dossier d'essai est ouvert et son workflow démarré sans autre geste.
+  const dossier = { id: 'd9', tenantId: 't', reference: 'DOS-9', dossierTypeCode: 'CONGE', label: 'Essai', status: 'DRAFT', fields: {}, version: 0, canEdit: true }
+  const trial: string[] = []
+  await page.route(/\/api\/dossiers(\/d9\/(status|workflows))?$/, async (route) => {
+    const request = route.request()
+    if (request.method() === 'GET') return route.fallback()
+    trial.push(`${request.method()} ${new URL(request.url()).pathname}`)
+    return route.fulfill(json(dossier, request.method() === 'POST' ? 201 : 200))
+  })
+  await page.getByTestId('setup-try').click()
+  await expect(page.getByTestId('trial-hint')).toBeVisible()
+  await page.locator('#dossier-label').fill('Essai')
+  await page.getByRole('button', { name: 'Créer' }).click()
+  await expect.poll(() => trial).toEqual(['POST /api/dossiers', 'PATCH /api/dossiers/d9/status', 'POST /api/dossiers/d9/workflows'])
 })

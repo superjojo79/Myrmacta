@@ -78,8 +78,8 @@ Pour un type simple, l'assistant évite de passer par six écrans. Quatre étape
    place. Une tâche confiée à personne est signalée.
 4. **La mise en service** : relecture du diagramme, publication du processus, puis activation du type **seulement si le
    bilan ne signale aucun autre blocage**. Une confirmation est demandée avant de remplacer un processus publié
-   différent ou un brouillon en attente. Vient ensuite « Ouvrir un dossier d'essai » : le dossier créé se passe au
-   statut `OUVERT`, puis on démarre son workflow (§3).
+   différent ou un brouillon en attente. Vient ensuite « Ouvrir un dossier d'essai » : à la création, le dossier passe au
+   statut `OUVERT` et son workflow démarre. Si le démarrage est refusé, le dossier reste créé et l'écran y mène.
 
 L'assistant n'enregistre rien de propre : on le reprend à tout moment en choisissant le type dans la liste. Il ne modifie
 pas un processus qui ne vient pas d'un parcours (éditeur BPMN) ; il contrôle et active alors seulement le type. Les

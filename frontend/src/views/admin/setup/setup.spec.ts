@@ -212,7 +212,7 @@ describe('§186 — assistant de mise en service', () => {
     expect(parcours.compileParcours).toHaveBeenCalledWith('conge', false, false)
     expect(drafts.publishDraft).toHaveBeenCalledWith('BPMN', 'conge', '2026-12-23T10:00:00Z')
     expect(dossierTypes.updateDossierType).toHaveBeenCalledWith('CONGE', { active: true })
-    expect(wrapper.get('[data-testid="setup-try"]').attributes('href')).toBe('/dossiers/new?type=CONGE')
+    expect(wrapper.get('[data-testid="setup-try"]').attributes('href')).toBe('/dossiers/new?type=CONGE&trial=1')
   })
 
   it('keeps the type inactive while something else blocks', async () => {

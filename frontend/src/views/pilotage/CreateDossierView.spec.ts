@@ -215,4 +215,49 @@ describe('CreateDossierView', () => {
       vi.useRealTimers()
     }
   })
+
+  const created = {
+    id: 'd9', tenantId: 't', reference: 'DOS-9', dossierTypeCode: 'CLAIM', label: 'Essai', status: 'DRAFT' as const, fields: {},
+    currentWorkflowLinkId: null, version: 3, createdBy: 'u', createdAt: '', updatedBy: 'u', updatedAt: '', closedBy: null,
+    closedAt: null, canEdit: true,
+  }
+
+  async function submitFrom(url: string) {
+    vi.mocked(dossiersApi.createDossier).mockResolvedValue(created)
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push(url)
+    await router.isReady()
+    const push = vi.spyOn(router, 'push')
+    const wrapper = mount(CreateDossierView, { global: { plugins: [router] } })
+    await flushPromises()
+    await wrapper.get('#dossier-label').setValue('Essai')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    return { wrapper, push }
+  }
+
+  it('§186 : un dossier d’essai est ouvert puis son workflow démarré', async () => {
+    const { wrapper, push } = await submitFrom('/dossiers/new?type=CLAIM&trial=1')
+    expect(wrapper.find('[data-testid="trial-hint"]').exists()).toBe(true)
+    expect(dossiersApi.updateDossierStatus).toHaveBeenCalledWith('d9', 'OUVERT', 3)
+    expect(dossiersApi.startDossierWorkflow).toHaveBeenCalledWith('d9', 'wf', {}, expect.any(String))
+    expect(push).toHaveBeenCalledWith('/dossiers/d9')
+  })
+
+  it('§186 : un démarrage refusé montre le dossier créé et ne permet pas d’en créer un second', async () => {
+    vi.mocked(dossiersApi.startDossierWorkflow).mockRejectedValue({
+      isAxiosError: true, response: { status: 409, data: { detail: 'statut non autorisé' } },
+    })
+    const { wrapper, push } = await submitFrom('/dossiers/new?type=CLAIM&trial=1')
+    expect(wrapper.get('.create-dossier__error').text()).toContain('statut non autorisé')
+    expect(wrapper.get('[data-testid="trial-open"]').attributes('href')).toBe('/dossiers/d9')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('§186 : hors essai, la création ne démarre rien', async () => {
+    await submitFrom('/dossiers/new?type=CLAIM')
+    expect(dossiersApi.updateDossierStatus).not.toHaveBeenCalled()
+    expect(dossiersApi.startDossierWorkflow).not.toHaveBeenCalled()
+  })
 })

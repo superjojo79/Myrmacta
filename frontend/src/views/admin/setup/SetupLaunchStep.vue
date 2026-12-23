@@ -115,7 +115,7 @@ onMounted(() => load().catch(fail))
 
     <p v-if="inService" role="status" data-testid="setup-done">
       {{ t('admin.setup.launch.done') }}
-      <RouterLink :to="{ path: '/dossiers/new', query: { type: type.code } }" data-testid="setup-try">
+      <RouterLink :to="{ path: '/dossiers/new', query: { type: type.code, trial: '1' } }" data-testid="setup-try">
         {{ t('admin.setup.launch.try') }}
       </RouterLink>
     </p>

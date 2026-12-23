@@ -13,6 +13,7 @@ import be.myrmacta.domain.parcours.port.out.ParcoursRepository;
 import be.myrmacta.domain.workflow.model.InvalidBpmnException;
 import be.myrmacta.domain.workflow.model.ProposedWorkflowConfig;
 import be.myrmacta.domain.workflow.model.UnknownBlockReferenceException;
+import be.myrmacta.domain.workflow.model.UnknownDecisionKeyException;
 import be.myrmacta.domain.workflow.model.WorkflowTypeConfig;
 import be.myrmacta.domain.workflow.model.Provenance;
 import be.myrmacta.domain.workflow.palette.InactiveBlockReference;
@@ -80,7 +81,7 @@ public final class CompileParcoursUseCaseImpl implements CompileParcoursUseCase 
         CompiledParcours compiled = ParcoursCompiler.compile(key, label, definition, this::fieldsOf, this::typesOf);
         try {
             return new Preview(withInactive(compiled, propose.validateBpmn(actor, key, compiled.xml(), config(label, definition, List.of()))), null);
-        } catch (InvalidBpmnException | UnknownBlockReferenceException ex) {
+        } catch (InvalidBpmnException | UnknownBlockReferenceException | UnknownDecisionKeyException ex) {
             return new Preview(compiled, ex.getMessage());
         }
     }

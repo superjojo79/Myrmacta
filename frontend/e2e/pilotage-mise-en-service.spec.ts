@@ -71,11 +71,15 @@ test('E2E-SETUP-1 a dossier type goes from nothing to live without another scree
   await page.getByTestId('setup-existing-add').click()
   await page.getByTestId('setup-next').click()
 
-  // Documents et notifications sont facultatifs.
+  // Connexions, documents et notifications sont facultatifs.
+  await page.getByTestId('setup-next').click()
   await page.getByTestId('setup-next').click()
   await page.getByTestId('setup-next').click()
 
   await page.getByTestId('step-add').click()
+  await page.getByTestId('setup-next').click()
+
+  // Le suivi aussi.
   await page.getByTestId('setup-next').click()
 
   await page.getByTestId('setup-go').click()
@@ -98,4 +102,71 @@ test('E2E-SETUP-1 a dossier type goes from nothing to live without another scree
   await page.locator('#dossier-label').fill('Essai')
   await page.getByRole('button', { name: 'Créer' }).click()
   await expect.poll(() => trial).toEqual(['POST /api/dossiers', 'PATCH /api/dossiers/d9/status', 'POST /api/dossiers/d9/workflows'])
+})
+
+test('E2E-SETUP-2 a connection and a decision table are created from the steps', async ({ page }) => {
+  await mockSession(page)
+  const type = { id: 't9', tenantId: 't', code: 'CONGE', label: 'Congé', workflowKey: 'conge', active: false, fieldDefinitions: [] }
+  const emptyPage = { content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 }
+  let published = ''
+  let draftXml = ''
+
+  await page.route(/\/api\/(dossier-types|document-templates|notification-templates|parcours|user-groups|workflow-bpmn-deployments|admin\/drafts|task-question-schemas|connectors|connector-definitions|dmn-decision-)/, async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const method = request.method()
+    if (path === '/api/dossier-types') return route.fulfill(json({ ...emptyPage, content: [type] }))
+    if (path === '/api/dossier-types/CONGE/group-acl') return route.fulfill(json([]))
+    if (path === '/api/connector-definitions') {
+      return route.fulfill(json({ ...emptyPage, totalPages: 1, content: [{ type: 'http-rest', label: 'HTTP', configSchema: [
+        { name: 'authHeaderValue', label: 'Secret', type: 'PASSWORD', required: false },
+      ] }] }))
+    }
+    if (path === '/api/connectors' && method === 'POST') return route.fulfill(json({ id: 'c2', name: 'ERP', ...request.postDataJSON() }, 201))
+    if (path.startsWith('/api/dmn-decision-drafts/')) {
+      if (method === 'PUT') {
+        draftXml = request.postDataJSON().xml
+        return route.fulfill(json({ decisionKey: 'bareme', xml: draftXml, updatedAt: '2026-12-23T10:00:00Z', updatedBy: 'u' }))
+      }
+      return route.fulfill({ status: 204 })
+    }
+    if (path.startsWith('/api/dmn-decision-deployments')) return route.fulfill({ status: 204 })
+    if (path === '/api/admin/drafts/DMN/bareme/publish') {
+      published = 'bareme'
+      return route.fulfill(json({ id: 'p1', artifactKey: 'bareme' }))
+    }
+    if (path === '/api/workflow-bpmn-deployments/conge/xml') return route.fulfill({ status: 204 })
+    if (path === '/api/parcours/conge') return route.fulfill(json({ status: 404 }, 404))
+    if (path === '/api/user-groups') return route.fulfill(json([]))
+    if (path === '/api/task-question-schemas') {
+      return route.fulfill(json({ ...emptyPage, totalPages: 1, content: [{ id: 's1', schemaKey: 'demande', label: 'Demande',
+        fieldDefinitions: [{ name: 'montant', label: 'Montant', type: 'NUMBER', required: true }] }] }))
+    }
+    return route.fulfill(json(emptyPage))
+  })
+
+  await openApp(page)
+  await page.goto('/admin/setup/CONGE')
+  await page.getByTestId('setup-tab-steps').click()
+
+  await page.getByText('Créer une connexion', { exact: true }).click()
+  await page.getByTestId('setup-connection-name').fill('ERP')
+  await page.getByTestId('connector-config-field-authHeaderValue').fill('s3cr3t')
+  await page.getByTestId('setup-connection-create').click()
+  await expect(page.getByText('Connexion « ERP » créée.')).toBeVisible()
+  await expect(page.getByTestId('connector-config-field-authHeaderValue')).toHaveValue('')
+
+  await page.getByText('Créer une table de décision', { exact: true }).click()
+  await page.getByTestId('setup-decision-label').fill('Barème')
+  await page.getByTestId('setup-decision-start').click()
+  // La table s'ouvre dans le vrai éditeur, et le fichier produit ne porte que la clé générée.
+  await expect(page.getByTestId('setup-decisions').locator('.tjs-table, .dmn-decision-table-container').first()).toBeVisible()
+  await page.getByTestId('setup-decision-publish').click()
+  await expect(page.getByText('ajoutez au moins une règle')).toBeVisible()
+  await page.getByTestId('setup-decision-input').selectOption({ label: 'Montant (montant)' })
+  await page.locator('tfoot.add-rule').click()
+  await page.getByTestId('setup-decision-publish').click()
+  await expect(page.getByText('Table « bareme » publiée.')).toBeVisible()
+  expect(published).toBe('bareme')
+  expect(draftXml).toContain('id="bareme"')
 })

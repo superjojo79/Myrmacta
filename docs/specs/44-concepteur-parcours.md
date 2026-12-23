@@ -72,3 +72,6 @@ La compilation garde les observateurs de la configuration de workflow existante.
 L'étape « Notifier » de l'éditeur propose le destinataire (`notificationTo` : adresse, `dossierField:`, `variable:`), le
 gabarit, sa langue et sa variante, ou l'objet et le message (§188). Un gabarit impose le canal `EMAIL` seul. Les listes de
 modèles ajoutent à ceux en service ceux qui n'ont qu'un brouillon ; la publication exige toujours un modèle actif.
+
+Une connexion (`connectorInstanceId`) et une table de décision (`decisionTableReferenceKey`) se créent aussi depuis les
+étapes de l'assistant (§189). L'aperçu d'un parcours qui cite une table non publiée répond `problem`, sans erreur serveur.

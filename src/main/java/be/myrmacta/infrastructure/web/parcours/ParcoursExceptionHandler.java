@@ -7,6 +7,7 @@ import be.myrmacta.domain.parcours.model.ParcoursNotFoundException;
 import be.myrmacta.domain.workflow.model.DraftConflictException;
 import be.myrmacta.domain.workflow.model.InvalidBpmnException;
 import be.myrmacta.domain.workflow.model.UnknownBlockReferenceException;
+import be.myrmacta.domain.workflow.model.UnknownDecisionKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -38,7 +39,7 @@ class ParcoursExceptionHandler {
         return problem(HttpStatus.CONFLICT, "Conflict", ex.getMessage());
     }
 
-    @ExceptionHandler({ParcoursNotFoundException.class, UnknownBlockReferenceException.class})
+    @ExceptionHandler({ParcoursNotFoundException.class, UnknownBlockReferenceException.class, UnknownDecisionKeyException.class})
     ProblemDetail notFound(RuntimeException ex) {
         return problem(HttpStatus.NOT_FOUND, "Parcours not found", ex.getMessage());
     }

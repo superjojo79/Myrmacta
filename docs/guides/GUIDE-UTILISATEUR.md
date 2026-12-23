@@ -68,20 +68,27 @@ chose à faire sur une instance neuve, depuis **Admin → Types** (`/admin/dossi
 
 ### Assistant de mise en service (Admin → Mise en service)
 
-Pour un type simple, l'assistant évite de passer d'écran en écran. Six étapes, dont les 3 et 4 sont facultatives :
+Pour un type simple, l'assistant évite de passer d'écran en écran. Huit étapes, dont les 3, 4, 5 et 7 sont facultatives :
 
 1. **Le dossier** : libellé, champs, pièces attendues. Le code et la clé du processus sont proposés ; le type est créé
    **inactif**.
 2. **Les acteurs** : les groupes qui traitent et ceux qui consultent, créés et peuplés sur place. Au moins un groupe doit
    pouvoir traiter. Un groupe sert à tous les types qui lui sont ouverts : ses membres valent partout.
-3. **Les documents** : modèles créés en **brouillon**, avec les champs du type, une langue, une variante et un aperçu.
-4. **Les notifications** : gabarits d'e-mail créés en **brouillon**, avec les mêmes champs (hors champs sensibles) et un
+3. **Les connexions** : connecteurs vers les systèmes externes. Les secrets sont enregistrés chiffrés et ne sont plus
+   jamais affichés. Une connexion vaut pour toute l'instance et sa création est immédiate.
+4. **Les documents** : modèles créés en **brouillon**, avec les champs du type, une langue, une variante et un aperçu.
+5. **Les notifications** : gabarits d'e-mail créés en **brouillon**, avec les mêmes champs (hors champs sensibles) et un
    aperçu sur des valeurs d'exemple ; rien n'est envoyé.
-5. **Les étapes** : le même éditeur que le concepteur de parcours (§14). Un formulaire, un modèle de document ou un
-   gabarit manquant se crée sur place, sans perdre la saisie. L'étape « Notifier » prend un destinataire (adresse,
+6. **Les étapes** : le même éditeur que le concepteur de parcours (§14). Un formulaire, un modèle de document, un
+   gabarit, une connexion ou une table de décision manquants se créent sur place, sans perdre la saisie. L'étape « Notifier » prend un destinataire (adresse,
    champ du dossier ou variable) et soit un gabarit, soit un objet et un message. Une tâche confiée à personne est
    signalée.
-6. **La mise en service** : relecture du diagramme, activation des modèles, publication du processus, puis activation du
+   Une **table de décision** neuve est **publiée dès sa création** (le processus est refusé tant qu'elle ne l'est
+   pas) ; chaque entrée doit nommer une variable et la table avoir au moins une règle. Une table existante se modifie
+   dans l'éditeur DMN.
+7. **Le suivi** : échéance (champ date, rappel, groupe d'escalade), objectif de traitement et durée de conservation des
+   dossiers clos. Limiter la conservation demande une confirmation : les dossiers clos sont effacés au terme.
+8. **La mise en service** : relecture du diagramme, activation des modèles, publication du processus, puis activation du
    type **seulement si le bilan ne signale aucun autre blocage**. Un modèle nouveau est activé d'office. Un brouillon qui
    remplace un modèle en service, ou lui ajoute une langue ou une variante, n'est activé **que si vous le cochez** ;
    l'écran nomme les autres types touchés. La mise en service est refusée si une étape ne trouverait pas son modèle dans la langue et la
@@ -94,7 +101,8 @@ qui part le message, donc qui reçoit les champs que le gabarit cite.
 
 L'assistant n'enregistre rien de propre : on le reprend à tout moment en choisissant le type dans la liste. Il ne modifie
 pas un processus qui ne vient pas d'un parcours (éditeur BPMN) ; il contrôle et active alors seulement le type. Les
-connecteurs, tables de décision et réglages de suivi se créent encore dans leurs écrans.
+La requête ou l'opération de contrat d'un connecteur `http-rest` et les minuteurs posés sur une tâche (rappel,
+expiration) ne s'expriment pas dans un parcours : ils se règlent dans l'éditeur BPMN.
 
 ### Création manuelle
 

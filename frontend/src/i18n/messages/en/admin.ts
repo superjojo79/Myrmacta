@@ -216,6 +216,16 @@ const admin: typeof fr = {
     previewTitle: 'Preview',
     model: 'Sample model (JSON)',
     htmlTitle: 'HTML body preview',
+    insert: {
+      dossierType: 'Suggest the fields of dossier type',
+      noType: 'None',
+      hint: 'A value missing at sending time makes the notification fail.',
+      fields: 'Dossier fields',
+      variables: 'Variables of the sample model',
+      intoSubject: 'Insert a variable into the title line',
+      intoTextBody: 'Insert a variable into the plain-text version',
+      intoHtmlBody: 'Insert a variable into the rich version',
+    },
     errors: {
       load: 'Unable to load',
       loadOne: 'Unable to load the template',

@@ -6,8 +6,11 @@ import * as api from '@/api/notificationTemplates'
 import type { NotificationTemplate } from '@/api/notificationTemplates'
 import { routes } from '@/app/routes'
 import { asPage } from '@/api/page'
+import { listAllDossierTypes } from '@/api/dossierTypes'
+import type { DossierType } from '@/api/types'
 
 vi.mock('@/api/notificationTemplates')
+vi.mock('@/api/dossierTypes')
 
 function template(over: Partial<NotificationTemplate> = {}): NotificationTemplate {
   return {
@@ -46,6 +49,7 @@ const row = (wrapper: Awaited<ReturnType<typeof mountView>>, id: string) => wrap
 describe('NotificationTemplatesAdminView', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.mocked(listAllDossierTypes).mockResolvedValue([])
     vi.mocked(api.listNotificationTemplates).mockResolvedValue(asPage([template()]))
   })
 
@@ -211,5 +215,45 @@ describe('NotificationTemplatesAdminView', () => {
     vi.mocked(api.listNotificationTemplates).mockRejectedValue(new Error('boom'))
     const wrapper = await mountView()
     expect(wrapper.get('[data-testid="nt-error"]').text()).toBe('boom')
+  })
+
+  it('inserts variables of the chosen dossier type and of the sample model at the cursor', async () => {
+    vi.mocked(listAllDossierTypes).mockResolvedValue([
+      {
+        code: 'COURRIER',
+        label: 'Courrier',
+        fieldDefinitions: [
+          { name: 'objet', label: 'Objet', type: 'STRING', required: false },
+          { name: 'iban', label: 'IBAN', type: 'STRING', required: false, sensitive: true },
+        ],
+      } as DossierType,
+    ])
+    const wrapper = await mountView()
+    await row(wrapper, 'nt-dossier-type').setValue('COURRIER')
+    const textareas = wrapper.findAll('textarea')
+    await textareas.at(-1)!.setValue('{"variables": {"motif": "x"}}')
+
+    const inputs = wrapper.findAll('[data-testid="nt-form"] input')
+    const subjectInput = inputs[4]!
+    await subjectInput.setValue('Ref  reçue')
+    ;(subjectInput.element as HTMLInputElement).setSelectionRange(4, 4)
+    const menu = row(wrapper, 'nt-insert-subject')
+    const offered = menu.findAll('option').map((o) => o.element.value)
+    expect(offered).toContain('[[${dossier.fields.objet}]]')
+    expect(offered).toContain('[[${variables.motif}]]')
+    expect(offered).not.toContain('[[${dossier.fields.iban}]]')
+    await menu.setValue('[[${dossier.reference}]]')
+
+    expect((subjectInput.element as HTMLInputElement).value).toBe('Ref [[${dossier.reference}]] reçue')
+  })
+
+  it('stays usable when dossier types cannot be listed and the sample model is invalid', async () => {
+    vi.mocked(listAllDossierTypes).mockRejectedValue(new Error('403'))
+    const wrapper = await mountView()
+    await wrapper.findAll('textarea').at(-1)!.setValue('{')
+
+    await row(wrapper, 'nt-insert-textBody').setValue('[[${dossier.label}]]')
+
+    expect((wrapper.findAll('[data-testid="nt-form"] textarea')[0]!.element as HTMLTextAreaElement).value).toBe('[[${dossier.label}]]')
   })
 })

@@ -214,6 +214,7 @@ const dossier: typeof fr = {
       'Written only by “Map values into the dossier”; never entered at creation or in a form',
     rules: 'Rules (computation, visibility, conditional requirement)',
     rulesHint: 'JSONata expressions on simple, non-sensitive fields: {example}.',
+    ruleFields: 'Fields of this type',
     formula: 'Computation (computed field, read-only, recomputed on every save)',
     visibleWhen: 'Visible if',
     requiredWhen: 'Required if',

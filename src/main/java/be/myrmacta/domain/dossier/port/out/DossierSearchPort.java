@@ -50,10 +50,11 @@ public interface DossierSearchPort {
             Set<String> dossierTypeCodes,
             String referencePrefix,
             List<FieldPredicate> fieldPredicates,
-            DossierScope scope) {
+            DossierScope scope,
+            Order order) {
 
         public Filter(DossierStatus status, Set<String> dossierTypeCodes, String referencePrefix, List<FieldPredicate> fieldPredicates) {
-            this(status, dossierTypeCodes, referencePrefix, fieldPredicates, DossierScope.NONE);
+            this(status, dossierTypeCodes, referencePrefix, fieldPredicates, DossierScope.NONE, null);
         }
 
         /** Sans critère sur champ dynamique (le cas historique). */
@@ -73,11 +74,15 @@ public interface DossierSearchPort {
         }
 
         public Filter withFieldPredicates(List<FieldPredicate> predicates) {
-            return new Filter(status, dossierTypeCodes, referencePrefix, predicates, scope);
+            return new Filter(status, dossierTypeCodes, referencePrefix, predicates, scope, order);
         }
 
         public Filter withScope(DossierScope restriction) {
-            return new Filter(status, dossierTypeCodes, referencePrefix, fieldPredicates, restriction);
+            return new Filter(status, dossierTypeCodes, referencePrefix, fieldPredicates, restriction, order);
+        }
+
+        public Filter sortedBy(Order wanted) {
+            return new Filter(status, dossierTypeCodes, referencePrefix, fieldPredicates, scope, wanted);
         }
 
         public static Filter unrestricted(DossierStatus status, String referencePrefix) {
@@ -91,6 +96,20 @@ public interface DossierSearchPort {
                 throw new IllegalArgumentException("dossierTypeCodes must be non-empty");
             }
             return new Filter(status, dossierTypeCodes, referencePrefix);
+        }
+    }
+
+    /**
+     * §185 — un tri déjà validé ({@code field} : un champ cherchable et non sensible du type, pour {@code TEXT_FIELD} et
+     * {@code NUMBER_FIELD}). Les dossiers sans valeur viennent toujours en dernier.
+     */
+    record Order(Target target, String field, boolean ascending) {
+        public enum Target {
+            REFERENCE,
+            CREATED_AT,
+            STATUS,
+            TEXT_FIELD,
+            NUMBER_FIELD
         }
     }
 

@@ -201,6 +201,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 181 | [Des listes à la place des identifiants à saisir](181-listes-a-la-place-des-identifiants.md) | clos | — |
 | 182 | [Journal des droits accordés et retirés](182-journal-des-droits-accordes-et-retires.md) | clos | — |
 | 183 | [Bilan de mise en service d'un type de dossier](183-bilan-de-mise-en-service.md) | clos | — |
+| 185 | [Tri et filtre « contient » des listes d'une interface applicative](185-tri-et-contient-des-listes-d-une-interface-applicative.md) | clos | — |
 
 ## Sections de l'ancien registre
 

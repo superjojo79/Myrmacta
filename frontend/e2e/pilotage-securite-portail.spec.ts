@@ -317,6 +317,13 @@ test('E2E-SIG-10 internal signer waits when the provider link is not ready', asy
 
 test('E2E-PORTAL-4 BPMN editor marks a userTask as external, round-trips on save', async ({ page }) => {
   await mockSession(page)
+  await page.route('**/api/task-question-schemas*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ content: [{ schemaKey: 'avis', label: 'Avis' }], page: 0, size: 100, totalElements: 1, totalPages: 1 }),
+    }),
+  )
   await page.route('**/api/workflow-bpmn-deployments/otherWorkflow/xml', async (route) => {
     await route.fulfill({ status: 200, contentType: 'text/xml', body: BPMN_FOR_OTHER_WORKFLOW_WITH_FLOWABLE_NS })
   })
@@ -347,7 +354,7 @@ test('E2E-PORTAL-4 BPMN editor marks a userTask as external, round-trips on save
   await openBpmnEditor(page)
 
   await page.locator('[data-element-id="wait"]').click()
-  await page.getByLabel('Form key').fill('user-question:avis')
+  await page.getByLabel('Formulaire de la tâche').selectOption('user-question:avis')
   await page.getByLabel(/Tiers externe — adresse/).fill('dossierField:contactEmail')
   await page.getByLabel(/Tiers externe — validité du lien/).fill('10')
   await page.waitForTimeout(1000)

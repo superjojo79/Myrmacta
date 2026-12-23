@@ -6,6 +6,7 @@ import { ref, watch } from 'vue'
 import {
   createDossierType,
   listDossierTypes,
+  listAllDossierTypes,
   updateDossierType,
   grantDossierTypeAcl,
   revokeDossierTypeAcl,
@@ -16,6 +17,9 @@ import { getSlaSettings, upsertSlaSettings } from '@/api/slaSettings'
 import { listNotificationWebhooks, type NotificationWebhook } from '@/api/notificationWebhooks'
 import type { DossierPermission, DossierType, FieldDefinition, PieceType, SchemaDuplicate } from '@/api/types'
 import { schemaDuplicatesOf, toProblemDetail } from '@/api/http'
+import ReferenceSelect from '@/components/common/ReferenceSelect.vue'
+import { listAllWorkflowTypeConfigs } from '@/api/workflows'
+import { listUserDirectory } from '@/api/userGroups'
 import AdminPager from '@/components/admin/AdminPager.vue'
 import FormDesigner from '@/components/dossier/FormDesigner.vue'
 import DocumentTemplateKeysEditor from '@/components/dossier/DocumentTemplateKeysEditor.vue'
@@ -98,7 +102,30 @@ function retentionLabel(type: DossierType): string {
   return t('admin.types.retentionLabel.inherit')
 }
 
+type Options = { value: string; label: string }[] | null
+const workflowOptions = ref<Options>(null)
+const typeOptions = ref<Options>(null)
+const userOptions = ref<Options>(null)
+
+/** Listes d'aide à la saisie : un échec laisse le champ en saisie libre. */
+async function optionsOf<T>(load: () => Promise<T[]>, toOption: (item: T) => { value: string; label: string }): Promise<Options> {
+  try {
+    return (await load()).map(toOption)
+  } catch {
+    return null
+  }
+}
+
+async function loadReferences() {
+  ;[workflowOptions.value, typeOptions.value, userOptions.value] = await Promise.all([
+    optionsOf(listAllWorkflowTypeConfigs, (c) => ({ value: c.workflowKey, label: `${c.label} (${c.workflowKey})` })),
+    optionsOf(listAllDossierTypes, (d) => ({ value: d.code, label: `${d.label} (${d.code})` })),
+    optionsOf(listUserDirectory, (u) => ({ value: u.userId, label: `${u.displayName} (${u.userId})` })),
+  ])
+}
+
 async function refresh() {
+  void loadReferences()
   const result = await listDossierTypes({ page: page.value, size: size.value })
   types.value = result.content
   totalPages.value = result.totalPages
@@ -447,7 +474,14 @@ const { t } = useI18n()
     <form class="admin-form" data-testid="type-create-form" @submit.prevent="create">
       <input v-model="form.code" :placeholder="t('admin.types.codePlaceholder')" required />
       <input v-model="form.label" :placeholder="t('admin.types.labelPlaceholder')" required />
-      <input v-model="form.workflowKey" :placeholder="t('admin.types.workflowKeyPlaceholder')" required />
+      <ReferenceSelect
+        v-model="form.workflowKey"
+        :options="workflowOptions"
+        :placeholder="t('admin.types.workflowKeyPlaceholder')"
+        testid="type-workflow-key"
+        allow-custom
+        required
+      />
       <select v-model="form.retentionMode" data-testid="type-retention-mode">
         <option value="inherit">{{ t('admin.types.retentionInherit') }}</option>
         <option value="days">{{ t('admin.types.retentionDays') }}</option>
@@ -563,8 +597,15 @@ const { t } = useI18n()
 
     <h2>{{ t('admin.types.aclTitle') }}</h2>
     <form class="admin-form" data-testid="acl-form" @submit.prevent="grant">
-      <input v-model="acl.code" :placeholder="t('admin.types.aclCode')" required />
-      <input v-model="acl.subjectUserId" :placeholder="t('admin.types.aclUser')" required />
+      <ReferenceSelect v-model="acl.code" :options="typeOptions" :placeholder="t('admin.types.aclCode')" testid="acl-code" required />
+      <ReferenceSelect
+        v-model="acl.subjectUserId"
+        :options="userOptions"
+        :placeholder="t('admin.types.aclUser')"
+        testid="acl-user"
+        allow-custom
+        required
+      />
       <select v-model="acl.permission">
         <option value="VIEW">VIEW</option>
         <option value="EDIT">EDIT</option>

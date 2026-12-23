@@ -64,6 +64,26 @@ class ParcoursCompilerTest {
     }
 
     @Test
+    void aQuestionMayNameTheGroupThatHandlesIt() {
+        String xml = compile(definition(
+                step("q", Kind.QUESTION, Map.of("schemaKey", "avis", "candidateGroups", "SERVICE_JURIDIQUE")),
+                step("libre", Kind.QUESTION, Map.of("schemaKey", "avis")))).xml();
+
+        assertThat(xml).contains("flowable:candidateGroups=\"SERVICE_JURIDIQUE\"").containsOnlyOnce("candidateGroups");
+    }
+
+    @Test
+    void theGroupOfAQuestionIsOneGroupCodeAndAnExternalStepHasNone() {
+        for (String invalid : List.of("juridique", "A,B", "X", "A B")) {
+            assertThatThrownBy(() -> compile(definition(step("q", Kind.QUESTION, Map.of("schemaKey", "avis", "candidateGroups", invalid)))))
+                    .hasMessageContaining("step q").hasMessageContaining("candidateGroups");
+        }
+        assertThatThrownBy(() -> compile(definition(step("e", Kind.EXTERNAL,
+                Map.of("schemaKey", "avis", "portalRecipient", "variable:email", "candidateGroups", "SERVICE_JURIDIQUE")))))
+                .hasMessageContaining("does not apply");
+    }
+
+    @Test
     void theSameParcoursAlwaysCompilesToTheSameBytes() {
         assertThat(compile(fullExample()).xml()).isEqualTo(compile(fullExample()).xml());
         assertThat(compile(fullExample()).sha256()).isEqualTo(compile(fullExample()).sha256()).hasSize(64);

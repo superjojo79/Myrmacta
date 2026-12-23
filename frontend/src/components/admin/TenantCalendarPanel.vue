@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReferenceSelect from '@/components/common/ReferenceSelect.vue'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toProblemDetail } from '@/api/http'
@@ -67,6 +68,8 @@ async function save() {
     error.value = toProblemDetail(err).detail ?? t('admin.types.calendar.errors.save')
   }
 }
+/** Fuseaux connus du navigateur ; `UTC` n'y figure pas toujours. */
+const zoneOptions = ['UTC', ...Intl.supportedValuesOf('timeZone').filter((zone) => zone !== 'UTC')].map((zone) => ({ value: zone, label: zone }))
 </script>
 
 <template>
@@ -77,7 +80,7 @@ async function save() {
     <form class="admin-form" @submit.prevent="save">
       <label>
         {{ t('admin.types.calendar.zone') }}
-        <input v-model="zoneId" required maxlength="64" data-testid="calendar-zone" />
+        <ReferenceSelect v-model="zoneId" :options="zoneOptions" testid="calendar-zone" allow-custom required />
       </label>
       <label>
         {{ t('admin.types.calendar.weekend') }}

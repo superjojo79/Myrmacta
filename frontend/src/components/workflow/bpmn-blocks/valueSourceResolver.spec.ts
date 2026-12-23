@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetValueSourceCache, resolveValueSource, resolveValueSourceCached } from './valueSourceResolver'
+import { listAllDossierTypes } from '@/api/dossierTypes'
 
 vi.mock('axios')
 vi.mock('@/api/dossierTypes', () => ({
@@ -139,3 +140,39 @@ describe('connectorOperations (TODO §158)', () => {
   })
 })
 
+
+describe('resolveValueSource : sources des listes de l’éditeur (§179)', () => {
+  beforeEach(() => vi.mocked(axios.get).mockReset())
+
+  it('les groupes viennent de la liste ouverte à tous', async () => {
+    vi.mocked(axios.get).mockResolvedValue({ data: [{ code: 'RH', label: 'Ressources humaines' }] })
+    expect(await resolveValueSource('userGroups')).toEqual([{ value: 'RH', label: 'Ressources humaines (RH)' }])
+    expect(axios.get).toHaveBeenCalledWith('/api/user-group-options')
+  })
+
+  it('les formulaires de tâche : les deux formulaires fixes et les questions', async () => {
+    expect((await resolveValueSource('formKeys'))!.map((o) => o.value)).toEqual([
+      'dossier-fields',
+      'document-generation',
+      'user-question:demande',
+    ])
+  })
+
+  it('les champs du dossier sont ceux des types qui démarrent le process ouvert', async () => {
+    const field = (name: string, type = 'STRING') => ({ name, label: name.toUpperCase(), type })
+    vi.mocked(listAllDossierTypes).mockResolvedValue([
+      { code: 'A', label: 'A', workflowKey: 'credit', fieldDefinitions: [field('email'), field('lignes', 'REPEATABLE_GROUP')] },
+      { code: 'B', label: 'B', workflowKey: 'autre', fieldDefinitions: [field('autre')] },
+    ] as never)
+    expect(await resolveValueSource('dossierFields', { processKey: 'credit' })).toEqual([
+      { value: 'dossierField:email', label: 'EMAIL (email)' },
+    ])
+    expect(await resolveValueSource('dossierFields', { processKey: 'inconnu' })).toBeNull()
+    expect(await resolveValueSource('dossierFields')).toBeNull()
+  })
+})
+
+it('une réponse de références qui n’est pas une liste laisse la saisie libre', async () => {
+  vi.mocked(axios.get).mockResolvedValue({ data: '<!doctype html>' })
+  expect(await resolveValueSource('dmnTables')).toBeNull()
+})

@@ -382,7 +382,7 @@ export default {
     saveSla: 'Enregistrer l’objectif SLA',
     codePlaceholder: 'code',
     labelPlaceholder: 'libellé',
-    workflowKeyPlaceholder: 'workflowKey',
+    workflowKeyPlaceholder: 'Workflow',
     retentionInherit: 'Rétention : héritage',
     retentionDays: 'Rétention : jours',
     retentionNever: 'Rétention : NEVER',
@@ -407,8 +407,8 @@ export default {
     save: 'Enregistrer',
     retentionLabel: { never: 'NEVER', days: '{n} j', inherit: 'héritage' },
     aclTitle: 'ACL',
-    aclCode: 'code type',
-    aclUser: 'userId',
+    aclCode: 'Type de dossier',
+    aclUser: 'Utilisateur',
     grant: 'Accorder',
     revoke: 'Révoquer',
     errors: {
@@ -620,6 +620,7 @@ export default {
     dossierTypeUnknown: 'Le type de dossier « {code} » n’existe plus : ses champs ne peuvent pas être proposés.',
     dossierTypeMismatch: 'Le type « {type} » démarre le workflow « {workflow} », pas ce parcours (« {key} ») : pour l’utiliser, modifiez la clé de workflow du type ou celle du parcours.',
     paramHints: {
+      candidateGroups: 'Sans choix, la tâche revient au groupe destinataire du workflow, s’il y en a un.',
       formulaResult: 'Nom de la variable qui reçoit le résultat (lettres, chiffres, _) ; un aiguillage peut ensuite la comparer.',
       duration: 'Ex. PT24H (24 heures), P2D (2 jours), P1W (1 semaine).',
     },
@@ -671,6 +672,7 @@ export default {
     params: {
       schemaKey: 'Formulaire',
       portalRecipient: 'Destinataire (ex. dossierField:email)',
+      candidateGroups: 'Groupe qui traite',
       portalLinkTtlDays: 'Validité du lien (jours)',
       documentType: 'Modèle de document',
       documentLocale: 'Langue',

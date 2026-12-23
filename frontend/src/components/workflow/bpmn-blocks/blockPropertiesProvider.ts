@@ -193,6 +193,50 @@ function referenceEntry(block: BuildingBlock, param: BlockParameter) {
   }
 }
 
+// --- Champ du dossier comme source (SOURCE_REF) ----------------------------------------------------------------
+
+/** Raccourci au-dessus du champ libre : choisir un champ du dossier écrit `dossierField:<nom>`. Sans champ connu, rien. */
+function fieldPicker(id: string, read: (element: BpmnElement) => string, write: (element: BpmnElement, value: string) => void) {
+  return function DossierFieldPicker(props: EntryProps) {
+    const { element } = props
+    const [options, setOptions] = useState<ValueOption[] | null | undefined>(undefined)
+    useEffect(() => {
+      let alive = true
+      resolveValueSourceCached('dossierFields', { processKey: getOpenProcessKey() }).then((found) => {
+        if (alive) setOptions(found)
+      })
+      return () => {
+        alive = false
+      }
+    }, [element.id])
+    if (!options) return null
+    return SelectEntry({
+      element,
+      id,
+      label: 'Champ du dossier',
+      getValue: () => {
+        const value = read(element)
+        return options.some((o) => o.value === value) ? value : ''
+      },
+      setValue: (value: string) => {
+        if (value) write(element, value)
+      },
+      getOptions: () => [{ value: '', label: '— choisir un champ —' }, ...options],
+    })
+  }
+}
+
+function sourcePicker(block: BuildingBlock, param: BlockParameter) {
+  return function SourcePicker(props: EntryProps) {
+    const services = useBlockServices()
+    return fieldPicker(
+      `block-${param.name}-field`,
+      (element) => readValue(element.businessObject as unknown as Moddled, block, param),
+      (element, value) => writeValue(services, element, element.businessObject as unknown as Moddled, block, param, value),
+    )(props)
+  }
+}
+
 // --- Signataires (SIGNER_ELEMENTS) -----------------------------------------------------------------------------
 
 function signerEntries(index: number, field: keyof SignerValue) {
@@ -245,6 +289,20 @@ function signerEntries(index: number, field: keyof SignerValue) {
   }
 }
 
+function signerSourcePicker(index: number) {
+  return function SignerSourcePicker(props: EntryProps) {
+    const services = useBlockServices()
+    const signers = (element: BpmnElement) => readSigners(element.businessObject as unknown as Moddled)
+    return fieldPicker(
+      `block-signer-${index}-field`,
+      (element) => signers(element)[index]?.source ?? '',
+      (element, value) =>
+        writeSigners(services, element, element.businessObject as unknown as Moddled,
+          signers(element).map((s, i) => (i === index ? { ...s, source: value } : s))),
+    )(props)
+  }
+}
+
 function signersGroup(element: BpmnElement, services: BlockEditorServices | null) {
   const bo = element.businessObject as unknown as Moddled
   const signers = readSigners(bo)
@@ -263,11 +321,14 @@ function signersGroup(element: BpmnElement, services: BlockEditorServices | null
     items: signers.map((s, index) => ({
       id: `block-signer-${index}`,
       label: s.name || s.source || `Signataire ${index + 1}`,
-      entries: (['source', 'kind', 'required', 'name'] as const).map((field) => ({
-        id: `block-signer-${index}-${field}`,
-        component: signerEntries(index, field),
-        isEdited: field === 'required' ? isCheckboxEntryEdited : field === 'kind' ? isSelectEntryEdited : isTextFieldEntryEdited,
-      })),
+      entries: [
+        { id: `block-signer-${index}-field`, component: signerSourcePicker(index), isEdited: isSelectEntryEdited },
+        ...(['source', 'kind', 'required', 'name'] as const).map((field) => ({
+          id: `block-signer-${index}-${field}`,
+          component: signerEntries(index, field),
+          isEdited: field === 'required' ? isCheckboxEntryEdited : field === 'kind' ? isSelectEntryEdited : isTextFieldEntryEdited,
+        })),
+      ],
       remove: () => {
         if (!services) return
         writeSigners(services, element, bo, readSigners(bo).filter((_, i) => i !== index))
@@ -300,6 +361,9 @@ export function blockEntries(block: BuildingBlock) {
         entries.push({ id: `block-${param.name}`, component: referenceEntry(block, param), isEdited: isSelectEntryEdited })
         break
       default:
+        if (param.type === 'SOURCE_REF') {
+          entries.push({ id: `block-${param.name}-field`, component: sourcePicker(block, param), isEdited: isSelectEntryEdited })
+        }
         if (param.type === 'TEXT' && param.valueSource === 'connectorOperations') {
           entries.push({ id: `block-${param.name}`, component: referenceEntry(block, param), isEdited: isSelectEntryEdited })
           break

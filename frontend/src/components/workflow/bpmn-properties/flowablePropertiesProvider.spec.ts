@@ -17,8 +17,15 @@ vi.mock('bpmn-js-properties-panel', () => ({
 vi.mock('@bpmn-io/properties-panel', () => ({
   TextFieldEntry: vi.fn((props: unknown) => props),
   CheckboxEntry: vi.fn((props: unknown) => props),
+  SelectEntry: vi.fn((props: unknown) => props),
+  isSelectEntryEdited: vi.fn(),
   isTextFieldEntryEdited: vi.fn(),
   isCheckboxEntryEdited: vi.fn(),
+}))
+
+vi.mock('@bpmn-io/properties-panel/preact/hooks', () => ({
+  useState: (initial: unknown) => [initial, vi.fn()],
+  useEffect: vi.fn(),
 }))
 
 const { default: FlowablePropertiesProvider } = await import('./flowablePropertiesProvider')
@@ -95,7 +102,8 @@ describe('FlowablePropertiesProvider', () => {
     const element = fakeElement('bpmn:UserTask')
     const groups = provider.getGroups(element)([])
 
-    expect(groups).toHaveLength(1)
+    expect(groups).toHaveLength(2)
+    expect((groups[1] as { entries: Array<{ id: string }> }).entries.map((e) => e.id)).toEqual(['flowable:candidateGroups'])
     const entryIds = (groups[0] as { entries: Array<{ id: string }> }).entries.map((e) => e.id)
     expect(entryIds).toEqual([
       'flowable:formKey',
@@ -103,6 +111,19 @@ describe('FlowablePropertiesProvider', () => {
       'flowable:portalLinkTtlDays',
       'flowable:portalPieceTypes',
     ])
+  })
+
+  it('§179 : no group choice on an external task, unless one is already written (so it can be removed)', () => {
+    const panel = fakePropertiesPanel()
+    new (FlowablePropertiesProvider as unknown as new (p: unknown) => void)(panel)
+    const provider = panel.registered[0]!.provider as {
+      getGroups: (element: unknown) => (groups: unknown[]) => Array<{ id: string }>
+    }
+    const ids = (attrs: Record<string, unknown>) =>
+      provider.getGroups(fakeElement('bpmn:UserTask', attrs))([]).map((g) => g.id)
+
+    expect(ids({ 'flowable:portalRecipient': 'variable:email' })).toEqual(['flowable-user-task'])
+    expect(ids({ 'flowable:portalRecipient': 'variable:email', 'flowable:candidateGroups': 'RH' })).toContain('flowable-assignment')
   })
 
   it('adds no custom group for an element without a relevant flowable:* attribute', () => {

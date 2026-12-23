@@ -1,21 +1,26 @@
 import {
   CheckboxEntry,
+  SelectEntry,
   TextFieldEntry,
   isCheckboxEntryEdited,
+  isSelectEntryEdited,
   isTextFieldEntryEdited,
 } from '@bpmn-io/properties-panel'
+import { useEffect, useState } from '@bpmn-io/properties-panel/preact/hooks'
 import { useService } from 'bpmn-js-properties-panel'
 import { is } from 'bpmn-js/lib/util/ModelUtil'
 import type { Element as BpmnElement } from 'bpmn-js/lib/model/Types'
-import { getBlocks } from '../bpmn-blocks/blockCatalogHolder'
+import { getBlocks, getOpenProcessKey } from '../bpmn-blocks/blockCatalogHolder'
+import { resolveValueSourceCached } from '../bpmn-blocks/valueSourceResolver'
+import type { ValueOption } from '../bpmn-blocks/types'
 import { recognizeBlock } from '../bpmn-blocks/recognizeBlock'
 
 // Custom bpmn-js-properties-panel provider exposing only the flowable:*
 // attributes actually used elsewhere in this repository (see the .bpmn20.xml
 // process definitions under src/main/resources/processes/): `async`,
 // `delegateExpression`, `expression` on a serviceTask, `scope` on a signal,
-// and `formKey` on a userTask (TODO §52). Nothing else (no
-// assignee/candidateGroups) — D-EDIT-SCOPE.
+// `formKey` (TODO §52) and `candidateGroups` (TODO §179) on a userTask. Nothing else (no
+// assignee) — D-EDIT-SCOPE.
 //
 // Any other flowable:* attribute present in an imported diagram (e.g. one
 // authored outside this editor) is left untouched: bpmn-moddle preserves
@@ -82,10 +87,63 @@ function textFieldEntry(attribute: string, label: string) {
   }
 }
 
+/** Liste des valeurs existantes ; saisie libre tant qu'elle n'est pas disponible. */
+function pickerEntry(element: BpmnElement, id: string, label: string, options: ValueOption[] | null | undefined,
+  getValue: () => string, setValue: (value: string | undefined) => void, debounce: Debounce) {
+  if (!options?.length) return TextFieldEntry({ element, id, label, getValue, setValue, debounce })
+  return SelectEntry({
+    element,
+    id,
+    label,
+    getValue,
+    setValue,
+    getOptions: () => {
+      const value = getValue()
+      return [
+        { value: '', label: '— non renseigné —' },
+        ...(value && !options.some((o) => o.value === value) ? [{ value, label: `${value} (introuvable)` }] : []),
+        ...options,
+      ]
+    },
+  })
+}
+
+function useSourceOptions(element: BpmnElement, source: string): ValueOption[] | null | undefined {
+  const [options, setOptions] = useState<ValueOption[] | null | undefined>(undefined)
+  useEffect(() => {
+    let alive = true
+    resolveValueSourceCached(source, { processKey: getOpenProcessKey() }).then((found) => {
+      if (alive) setOptions(found)
+    })
+    return () => {
+      alive = false
+    }
+  }, [element.id])
+  return options
+}
+
+function referenceAttributeEntry(attribute: string, label: string, source: string) {
+  return function ReferenceAttribute(props: EntryProps) {
+    const { element } = props
+    const modeling = useService<{
+      updateModdleProperties: (el: unknown, mo: unknown, props: Record<string, unknown>) => void
+    }>('modeling')
+    const debounce = useService<Debounce>('debounceInput')
+    const options = useSourceOptions(element, source)
+    const getValue = () => (element.businessObject.get(attribute) as string | undefined) ?? ''
+    const setValue = (value: string | undefined) => {
+      modeling.updateModdleProperties(element, element.businessObject, { [attribute]: value === '' ? undefined : value })
+    }
+    return pickerEntry(element, attribute, label, options, getValue, setValue, debounce)
+  }
+}
+
+const CandidateGroups = referenceAttributeEntry('flowable:candidateGroups', 'Groupe qui traite la tâche', 'userGroups')
+
 const DelegateExpression = textFieldEntry('flowable:delegateExpression', 'Delegate expression')
 const Expression = textFieldEntry('flowable:expression', 'Expression')
 const Scope = textFieldEntry('flowable:scope', 'Scope')
-const FormKey = textFieldEntry('flowable:formKey', 'Form key')
+const FormKey = referenceAttributeEntry('flowable:formKey', 'Formulaire de la tâche', 'formKeys')
 // TODO §68 (portail-externe) D-PORTAL-BPMN-MARKER : présence de portalRecipient = tâche externe,
 // répondue par un tiers via le portail (formKey user-question:<schéma> exigé par le backend).
 const PortalRecipient = textFieldEntry(
@@ -151,6 +209,7 @@ function DecisionTableReferenceKey(props: EntryProps) {
     'bpmnFactory',
   )
   const debounce = useService<Debounce>('debounceInput')
+  const options = useSourceOptions(element, 'dmnTables')
 
   function findField(): AnyModdleElement | null {
     const extensionElements = element.businessObject.get('extensionElements') as
@@ -198,14 +257,7 @@ function DecisionTableReferenceKey(props: EntryProps) {
     modeling.updateModdleProperties(element, element.businessObject, { extensionElements })
   }
 
-  return TextFieldEntry({
-    element,
-    id: 'flowable:decisionTableReferenceKey',
-    label: 'Clé de la table de décision',
-    getValue,
-    setValue,
-    debounce,
-  })
+  return pickerEntry(element, 'flowable:decisionTableReferenceKey', 'Clé de la table de décision', options, getValue, setValue, debounce)
 }
 
 function serviceTaskGroup(shouldOpen: boolean) {
@@ -256,6 +308,16 @@ function userTaskGroup(shouldOpen: boolean) {
   }
 }
 
+// §179 : une tâche externe (portalRecipient) n'a jamais de groupe.
+function assignmentGroup() {
+  return {
+    id: 'flowable-assignment',
+    label: 'Qui traite',
+    shouldOpen: true,
+    entries: [{ id: 'flowable:candidateGroups', component: CandidateGroups, isEdited: isSelectEntryEdited }],
+  }
+}
+
 interface FlowablePropertiesProviderInstance {
   getGroups: (element: BpmnElement) => (groups: unknown[]) => unknown[]
 }
@@ -276,6 +338,8 @@ export default function FlowablePropertiesProvider(
       }
       if (is(element, 'bpmn:UserTask')) {
         groups.push(userTaskGroup(shouldOpen))
+        const bo = element.businessObject
+        if (!bo.get('flowable:portalRecipient') || bo.get('flowable:candidateGroups')) groups.push(assignmentGroup())
       }
       return groups
     }

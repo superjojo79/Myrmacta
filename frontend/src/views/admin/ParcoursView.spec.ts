@@ -8,12 +8,14 @@ import * as dossierTypes from '@/api/dossierTypes'
 import * as schemas from '@/api/taskQuestionSchemas'
 import * as expressions from '@/api/expressions'
 import type { DossierType } from '@/api/types'
+import * as admin from '@/api/admin'
 
 vi.mock('@/api/parcours')
 vi.mock('@/components/workflow/bpmn-blocks/valueSourceResolver')
 vi.mock('@/api/dossierTypes')
 vi.mock('@/api/taskQuestionSchemas')
 vi.mock('@/api/expressions')
+vi.mock('@/api/admin')
 const importXML = vi.hoisted(() => vi.fn())
 vi.mock('bpmn-js/lib/NavigatedViewer', () => ({
   default: class {
@@ -56,6 +58,34 @@ describe('ParcoursView (LC5)', () => {
     })
     vi.mocked(expressions.validateExpression).mockResolvedValue({ valid: true })
     importXML.mockResolvedValue(undefined)
+  })
+
+  it('§179 : propose la langue et la variante du modèle choisi, et les champs du type comme destinataire', async () => {
+    const template = (templateKey: string, locale: string | null, variantKey: string | null, status = 'ACTIVE') =>
+      ({ templateKey, locale, variantKey, status }) as never
+    vi.mocked(admin.listDocumentTemplates).mockResolvedValue({
+      content: [template('courrier', 'nl', null), template('courrier', 'fr', 'court'), template('courrier', 'de', null, 'DRAFT'), template('autre', 'en', null)],
+      page: 0, size: 100, totalElements: 4, totalPages: 1,
+    })
+    const steps: api.ParcoursStep[] = [
+      { id: 'doc', kind: 'DOCUMENT', params: { documentType: 'courrier' }, next: null, branches: [], defaultNext: null },
+      { id: 'tiers', kind: 'EXTERNAL', params: { schemaKey: 'avis' }, next: null, branches: [], defaultNext: null },
+    ]
+    vi.mocked(api.listParcours).mockResolvedValue([{ key: 'p', label: 'P', version: 1, steps: 2, updatedAt: 't', updatedBy: 'u' }])
+    vi.mocked(api.getParcours).mockResolvedValue({
+      key: 'p', label: 'P', version: 1, definition: { ...definition, dossierTypeCode: 'PERMIS', steps }, updatedAt: 't', updatedBy: 'u',
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="parcours-open-p"]').trigger('click')
+    await flushPromises()
+
+    const values = (testid: string) => wrapper.get(`select[data-testid="${testid}"]`).findAll('option').map((o) => o.element.value)
+    expect(values('param-documentLocale')).toEqual(['', 'fr', 'nl', '__custom__'])
+    expect(values('param-documentVariant')).toEqual(['', 'court', '__custom__'])
+    expect(values('param-portalRecipient')).toContain('dossierField:adresse')
+    expect(values('param-portalRecipient')).toContain('variable:decision')
+    expect(values('param-portalRecipient')).not.toContain('dossierField:lignes')
   })
 
   it('lists the parcours and opens one for editing', async () => {

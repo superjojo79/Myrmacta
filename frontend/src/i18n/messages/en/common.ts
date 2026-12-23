@@ -11,6 +11,7 @@ const common: typeof fr = {
   create: 'Create',
   loading: 'Loading…',
   none: '—',
+  reference: { unknown: '{value} (not found)', custom: 'Other value…', list: 'List' },
   yes: 'Yes',
   no: 'No',
   previous: 'Previous',

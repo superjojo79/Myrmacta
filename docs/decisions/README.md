@@ -199,6 +199,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 179 | [Tâches de l'équipe d'un responsable dans une interface applicative](179-taches-de-l-equipe-d-un-responsable.md) | clos | — |
 | 180 | [Accès à un type de dossier par groupe](180-acces-aux-types-de-dossier-par-groupe.md) | clos | — |
 | 181 | [Des listes à la place des identifiants à saisir](181-listes-a-la-place-des-identifiants.md) | clos | — |
+| 182 | [Journal des droits accordés et retirés](182-journal-des-droits-accordes-et-retires.md) | clos | — |
 | 184 | [Déclenchement des connecteurs et messages Kafka en échec ; Spring Integration non retenu](184-declenchement-des-connecteurs-et-messages-kafka.md) | clos | — |
 
 ## Sections de l'ancien registre

@@ -13,6 +13,8 @@ import { blankDefinition, cleanedDefinition } from '@/components/parcours/defini
 import ParcoursStepsEditor from '@/components/parcours/ParcoursStepsEditor.vue'
 import { validateFieldDefinitions } from '@/dossier/validateFieldDefinitions'
 import { camelFrom, firstFree } from './keys'
+import SetupDocumentPanel from './SetupDocumentPanel.vue'
+import SetupNotificationPanel from './SetupNotificationPanel.vue'
 import { readProcess } from './useProcess'
 
 /** §187 — étape 3 : les étapes, avec l'éditeur du concepteur de parcours et la création de formulaire sur place. */
@@ -32,6 +34,8 @@ const editor = ref<InstanceType<typeof ParcoursStepsEditor> | null>(null)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const busy = ref(false)
+/** Les panneaux de modèles ne sont montés qu'à l'ouverture : l'éditeur de document est lourd. */
+const open = ref({ document: false, notification: false })
 
 /** Une tâche confiée à personne, ou à un groupe sans droit de modification, ne pourra pas être traitée par lui. */
 const unassigned = computed(() =>
@@ -83,6 +87,27 @@ function createForm() {
   }, 'admin.setup.steps.formError')
 }
 
+/** Le modèle créé sur place remplit la première étape qui l'attend. */
+function templateCreated(kind: 'DOCUMENT' | 'NOTIFY', key: string, locale: string, variant: string) {
+  const [param, prefix] = kind === 'DOCUMENT' ? ['documentType', 'document'] : ['notificationTemplate', 'notification']
+  const waiting = definition.value?.steps.find((s) => s.kind === kind && !s.params[param])
+  editor.value?.reload()
+  if (waiting) {
+    waiting.params[param] = key
+    // Sans la langue et la variante, l'exécution ne retrouverait pas le modèle créé.
+    for (const [name, value] of [[`${prefix}Locale`, locale], [`${prefix}Variant`, variant]]) {
+      if (value) waiting.params[name] = value
+      else delete waiting.params[name]
+    }
+    // Un gabarit part par e-mail seul et remplace l'objet et le message.
+    if (kind === 'NOTIFY') {
+      waiting.params.notificationChannels = 'EMAIL'
+      delete waiting.params.notificationSubject
+      delete waiting.params.notificationBody
+    }
+  }
+}
+
 function save() {
   const current = definition.value
   if (!current) return
@@ -128,6 +153,14 @@ function save() {
           <FormDesigner v-model="formFields" mode="task" />
           <button type="submit" :disabled="busy" data-testid="setup-form-create">{{ t('admin.setup.steps.formCreate') }}</button>
         </form>
+      </details>
+      <details data-testid="setup-new-document" @toggle="open.document = ($event.target as HTMLDetailsElement).open">
+        <summary>{{ t('admin.setup.documents.create') }}</summary>
+        <SetupDocumentPanel v-if="open.document" :type="type" @created="(...args) => templateCreated('DOCUMENT', ...args)" />
+      </details>
+      <details data-testid="setup-new-notification" @toggle="open.notification = ($event.target as HTMLDetailsElement).open">
+        <summary>{{ t('admin.setup.notifications.create') }}</summary>
+        <SetupNotificationPanel v-if="open.notification" :type="type" @created="(...args) => templateCreated('NOTIFY', ...args)" />
       </details>
     </template>
   </div>

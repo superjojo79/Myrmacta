@@ -9,6 +9,7 @@ import { toProblemDetail } from '@/api/http'
 import type { DossierType } from '@/api/types'
 import BpmnCanvas from '@/components/workflow/BpmnCanvas.vue'
 import { fixLink } from '../readinessLinks'
+import { activate, fingerprint, planTemplates, toActivate, unresolved, type TemplatePlan } from './templatePlan'
 import { readProcess, type TypeProcess } from './useProcess'
 
 /** §187 — étape 4 : relecture, publication du processus puis activation du type, seulement si rien d'autre ne bloque. */
@@ -21,6 +22,13 @@ const preview = ref<CompileResult | null>(null)
 const draft = ref<PendingDraft | null>(null)
 const report = ref<DossierTypeReadiness | null>(null)
 const confirmed = ref(false)
+const emptyPlan: TemplatePlan = { drafts: [], uses: [], active: {} }
+const plan = ref<TemplatePlan>(emptyPlan)
+/** Tant que les modèles n'ont pas été lus, rien n'est publié. */
+const planLoaded = ref(false)
+const templates = computed(() => plan.value.drafts)
+/** Brouillons qui remplacent un modèle en service : activés seulement si on les coche. */
+const chosen = ref<string[]>([])
 const inService = ref(false)
 /** Les autres types qui démarrent le même processus : publier le change aussi pour eux. */
 const sharedWith = ref<string[]>([])
@@ -30,11 +38,13 @@ const busy = ref(false)
 /** Publier par-dessus un processus différent ou un brouillon d'autrui perd quelque chose : on le fait confirmer. */
 const replaces = computed(() => !!process.value?.deployedXml && !!preview.value && process.value.deployedXml !== preview.value.xml)
 const needsConfirmation = computed(() => replaces.value || !!draft.value || (!!preview.value && sharedWith.value.length > 0))
+const missing = computed(() => unresolved(plan.value, chosen.value))
 const hasProcess = computed(() => !!process.value && (!!process.value.parcours || process.value.external))
 const canLaunch = computed(() =>
-  !busy.value && hasProcess.value && !preview.value?.problem && (!needsConfirmation.value || confirmed.value))
+  !busy.value && planLoaded.value && !missing.value.length && hasProcess.value && !preview.value?.problem && (!needsConfirmation.value || confirmed.value))
 
 async function load() {
+  planLoaded.value = false
   const key = props.type.workflowKey
   process.value = await readProcess(key)
   const parcours = process.value.parcours
@@ -43,20 +53,35 @@ async function load() {
   sharedWith.value = (await listAllDossierTypes())
     .filter((other) => other.workflowKey === key && other.code !== props.type.code)
     .map((other) => other.label)
+  plan.value = parcours ? await planTemplates(parcours.definition, props.type) : emptyPlan
+  planLoaded.value = true
+  chosen.value = []
   confirmed.value = false
 }
+
+/** La compilation prévient qu'un modèle n'est pas actif : sans objet pour ceux que la mise en service active. */
+const warnings = computed(() => (preview.value?.warnings ?? []).filter((w) => !templates.value.some(
+  (item) => !item.keyInUse && w.includes(`'${item.key}'`) && w.includes('not active yet'))))
 
 function shared(): string {
   return sharedWith.value.join(', ')
 }
 
 function fail(err: unknown) {
+  if (err instanceof Error && err.message === 'templates-changed') {
+    error.value = t('admin.setup.launch.templatesChanged')
+    return
+  }
   error.value = toProblemDetail(err).detail ?? t('admin.setup.launch.error')
 }
 
 async function publish() {
   const parcours = process.value?.parcours
   if (!parcours) return
+  // La publication refuse un modèle non actif : ils sont activés d'abord.
+  const fresh = await planTemplates(parcours.definition, props.type)
+  if (fingerprint(fresh) !== fingerprint(plan.value)) throw new Error('templates-changed')
+  for (const item of toActivate(fresh, chosen.value)) await activate(item)
   const compiled = await compileParcours(parcours.key, false, !!draft.value)
   await publishDraft('BPMN', parcours.key, compiled.draftUpdatedAt as string)
 }
@@ -98,11 +123,36 @@ onMounted(() => load().catch(fail))
     <template v-if="preview">
       <p>{{ t('admin.setup.launch.help') }}</p>
       <p v-if="preview.problem" class="error" role="alert">{{ t('admin.parcours.problem', { problem: preview.problem }) }}</p>
-      <ul v-if="preview.warnings.length">
-        <li v-for="warning in preview.warnings" :key="warning">{{ warning }}</li>
+      <ul v-if="warnings.length">
+        <li v-for="warning in warnings" :key="warning">{{ warning }}</li>
       </ul>
       <BpmnCanvas :bpmn-xml="preview.xml" class="diagram" />
     </template>
+
+    <div v-if="templates.length" data-testid="setup-templates">
+      <p>{{ t('admin.setup.launch.templates') }}</p>
+      <ul>
+        <li v-for="item in templates" :key="item.id" data-testid="setup-template">
+          <strong>{{ item.label }}</strong> ({{ t(`admin.setup.launch.kinds.${item.kind}`) }} {{ item.key }}, v{{ item.version }}<template
+            v-if="item.locale">, {{ item.locale }}</template><template v-if="item.variant">, {{ item.variant }}</template>)
+          <template v-if="item.keyInUse">
+            <label class="warn">
+              <input v-model="chosen" type="checkbox" :value="item.id" data-testid="setup-template-replace" />
+              {{ item.replaces ? t('admin.setup.launch.replaceTemplate', { version: item.replaces }) : t('admin.setup.launch.addTemplate') }}
+            </label>
+            <span v-if="item.author"> {{ t('admin.setup.launch.draftAuthor', { author: item.author }) }}</span>
+            <p v-if="item.usedBy.length" class="warn">{{ t('admin.setup.launch.usedBy', { types: item.usedBy.join(', ') }) }}</p>
+          </template>
+          <span v-else> {{ t('admin.setup.launch.newTemplate') }}</span>
+        </li>
+      </ul>
+    </div>
+
+    <ul v-if="missing.length" class="warn" data-testid="setup-unresolved">
+      <li v-for="(use, index) in missing" :key="index">
+        {{ t('admin.setup.launch.unresolved', { step: use.stepName, key: use.key, locale: use.locale ?? '—', variant: use.variant ?? '—' }) }}
+      </li>
+    </ul>
 
     <div v-if="needsConfirmation" class="warn" data-testid="setup-replace">
       <p v-if="replaces">{{ t('admin.setup.launch.replaces') }}</p>

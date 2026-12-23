@@ -68,23 +68,33 @@ chose à faire sur une instance neuve, depuis **Admin → Types** (`/admin/dossi
 
 ### Assistant de mise en service (Admin → Mise en service)
 
-Pour un type simple, l'assistant évite de passer par six écrans. Quatre étapes :
+Pour un type simple, l'assistant évite de passer d'écran en écran. Six étapes, dont les 3 et 4 sont facultatives :
 
 1. **Le dossier** : libellé, champs, pièces attendues. Le code et la clé du processus sont proposés ; le type est créé
    **inactif**.
 2. **Les acteurs** : les groupes qui traitent et ceux qui consultent, créés et peuplés sur place. Au moins un groupe doit
    pouvoir traiter. Un groupe sert à tous les types qui lui sont ouverts : ses membres valent partout.
-3. **Les étapes** : le même éditeur que le concepteur de parcours (§14), avec la création d'un formulaire de tâche sur
-   place. Une tâche confiée à personne est signalée.
-4. **La mise en service** : relecture du diagramme, publication du processus, puis activation du type **seulement si le
-   bilan ne signale aucun autre blocage**. Une confirmation est demandée avant de remplacer un processus publié
+3. **Les documents** : modèles créés en **brouillon**, avec les champs du type, une langue, une variante et un aperçu.
+4. **Les notifications** : gabarits d'e-mail créés en **brouillon**, avec les mêmes champs (hors champs sensibles) et un
+   aperçu sur des valeurs d'exemple ; rien n'est envoyé.
+5. **Les étapes** : le même éditeur que le concepteur de parcours (§14). Un formulaire, un modèle de document ou un
+   gabarit manquant se crée sur place, sans perdre la saisie. L'étape « Notifier » prend un destinataire (adresse,
+   champ du dossier ou variable) et soit un gabarit, soit un objet et un message. Une tâche confiée à personne est
+   signalée.
+6. **La mise en service** : relecture du diagramme, activation des modèles, publication du processus, puis activation du
+   type **seulement si le bilan ne signale aucun autre blocage**. Un modèle nouveau est activé d'office. Un brouillon qui
+   remplace un modèle en service, ou lui ajoute une langue ou une variante, n'est activé **que si vous le cochez** ;
+   l'écran nomme les autres types touchés. La mise en service est refusée si une étape ne trouverait pas son modèle dans la langue et la
+   variante demandées. Une confirmation est demandée avant de remplacer un processus publié
    différent ou un brouillon en attente. Vient ensuite « Ouvrir un dossier d'essai » : à la création, le dossier passe au
    statut `OUVERT` et son workflow démarre. Si le démarrage est refusé, le dossier reste créé et l'écran y mène.
 
+**Destinataire lu dans le dossier.** Avec `dossierField:` ou `variable:`, la personne qui remplit la valeur choisit à
+qui part le message, donc qui reçoit les champs que le gabarit cite.
+
 L'assistant n'enregistre rien de propre : on le reprend à tout moment en choisissant le type dans la liste. Il ne modifie
 pas un processus qui ne vient pas d'un parcours (éditeur BPMN) ; il contrôle et active alors seulement le type. Les
-modèles de documents, gabarits de notification, connecteurs, tables de décision et réglages de suivi se créent encore
-dans leurs écrans.
+connecteurs, tables de décision et réglages de suivi se créent encore dans leurs écrans.
 
 ### Création manuelle
 

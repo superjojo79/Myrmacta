@@ -15,6 +15,5 @@ indicateurs et les graphiques d'une interface : `GET aggregates?type=…&aggrega
 - **Filtres communs à la liste et aux chiffres** (la liste les ignorait) : `anyStatus` (20 au plus) retient le statut du dossier ou celui
   de son **dernier** processus ; `mine=true` retient les dossiers créés par l'utilisateur ou dont une tâche active lui est assignée
   (500 tâches assignées au plus, au-delà la demande est refusée).
-- **Limites connues.** La liste de la façade reste triée par date de mise à jour (le tri demandé par une interface n'est pas appliqué) ;
-  le filtre « contient » n'existe pas dans la recherche (§81), une interface qui le demande reçoit une erreur ; un champ filtré doit être
-  déclaré `searchable` ; sous PostgreSQL seulement pour les champs, comme la recherche.
+- **Limites connues.** Un champ filtré doit être déclaré `searchable` ; sous PostgreSQL seulement pour les champs, comme la recherche.
+  Le tri des listes et le filtre « contient » : [§183](183-tri-et-contient-des-listes-d-une-interface-applicative.md).

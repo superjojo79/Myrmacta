@@ -33,7 +33,7 @@ public class SearchDossiersTool {
             description = "Search dossier summaries by status, dossier type code, reference prefix and/or dynamic-field filters, "
                     + "paginated. fieldFilters (needs dossierTypeCode; at most 5; only fields declared searchable in the type — see "
                     + "get_dossier_type): keys 'name' (equals), 'name.in' (comma-separated), 'name.gte' / 'name.lte' (number, ISO "
-                    + "date), 'name.prefix' (text, case-insensitive). Example {\"contrat\":\"C-42\",\"montant.gte\":\"5000\"}.")
+                    + "date), 'name.prefix' or 'name.contains' (text, case-insensitive). Example {\"contrat\":\"C-42\",\"montant.gte\":\"5000\"}.")
     public DossierPage searchDossiers(
             @McpToolParam(required = false, description = "Dossier status filter") String status,
             @McpToolParam(required = false, description = "Dossier type code filter") String dossierTypeCode,

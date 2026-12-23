@@ -10,6 +10,7 @@ import be.myrmacta.domain.dossier.model.FieldDefinition;
 import be.myrmacta.domain.dossier.model.FieldType;
 import be.myrmacta.domain.dossier.model.InvalidDossierSearchException;
 import be.myrmacta.domain.dossier.model.DossierPage;
+import be.myrmacta.domain.dossier.model.DossierSort;
 import be.myrmacta.domain.dossier.model.DossierType;
 import be.myrmacta.domain.dossier.model.SearchDossiersQuery;
 import be.myrmacta.domain.dossier.port.in.SearchDossiersUseCase;
@@ -76,7 +77,8 @@ public final class SearchDossiersUseCaseImpl implements SearchDossiersUseCase {
                 tenantId,
                 DossierSearchPort.Filter.restricted(query.status(), restricted, query.referencePrefix())
                         .withFieldPredicates(fieldPredicates(tenantId, query))
-                        .withScope(query.scope()),
+                        .withScope(query.scope())
+                        .sortedBy(order(tenantId, query)),
                 query.page(),
                 query.size());
         return withLabels(tenantId, page);
@@ -89,7 +91,9 @@ public final class SearchDossiersUseCaseImpl implements SearchDossiersUseCase {
                 : DossierSearchPort.Filter.restricted(
                         query.status(), typeCodes, query.referencePrefix());
         return withLabels(tenantId, searchPort.search(
-                tenantId, filter.withFieldPredicates(fieldPredicates(tenantId, query)).withScope(query.scope()), query.page(), query.size()));
+                tenantId,
+                filter.withFieldPredicates(fieldPredicates(tenantId, query)).withScope(query.scope()).sortedBy(order(tenantId, query)),
+                query.page(), query.size()));
     }
 
     /** §178 — au-delà, le chiffre est refusé plutôt que tronqué en silence. */
@@ -165,6 +169,37 @@ public final class SearchDossiersUseCaseImpl implements SearchDossiersUseCase {
                 labeled, page.page(), page.size(), page.totalElements(), page.totalPages());
     }
 
+    /**
+     * §183 — trier sur un champ range les dossiers par sa valeur, donc la révèle : mêmes champs que la recherche (cherchables,
+     * non sensibles), quel que soit le rôle. À n'appeler qu'après le contrôle de périmètre.
+     */
+    private DossierSearchPort.Order order(String tenantId, SearchDossiersQuery query) {
+        DossierSort sort = query.sort();
+        if (sort == null) {
+            return null;
+        }
+        DossierSearchPort.Order.Target builtin = switch (sort.by()) {
+            case "reference" -> DossierSearchPort.Order.Target.REFERENCE;
+            case "createdAt" -> DossierSearchPort.Order.Target.CREATED_AT;
+            case "status" -> DossierSearchPort.Order.Target.STATUS;
+            default -> null;
+        };
+        if (builtin != null) {
+            return new DossierSearchPort.Order(builtin, null, sort.ascending());
+        }
+        if (!sort.by().startsWith("fields.") || query.dossierTypeCode() == null) {
+            throw new InvalidDossierSearchException("unsupported sort");
+        }
+        String name = sort.by().substring("fields.".length());
+        FieldDefinition def = typeRepository.findByCode(tenantId, query.dossierTypeCode())
+                .flatMap(type -> type.fieldDefinitions().stream().filter(d -> d.name().equals(name)).findFirst())
+                .filter(d -> d.isSearchable() && !d.isSensitive())
+                .orElseThrow(() -> new InvalidDossierSearchException("field '" + name + "' cannot be sorted on"));
+        return new DossierSearchPort.Order(
+                def.type() == FieldType.NUMBER ? DossierSearchPort.Order.Target.NUMBER_FIELD : DossierSearchPort.Order.Target.TEXT_FIELD,
+                name, sort.ascending());
+    }
+
     // ---- TODO §81 (D2) : critères sur champs dynamiques cherchables ----
 
     private static final java.util.regex.Pattern PLAIN_DECIMAL = java.util.regex.Pattern.compile("-?[0-9]{1,30}(\\.[0-9]{1,15})?");
@@ -197,7 +232,8 @@ public final class SearchDossiersUseCaseImpl implements SearchDossiersUseCase {
 
     private static DossierSearchPort.FieldPredicate toPredicate(FieldDefinition def, FieldCondition c) {
         Set<FieldCondition.Op> allowed = switch (def.type()) {
-            case STRING -> EnumSet.of(FieldCondition.Op.EQ, FieldCondition.Op.IN, FieldCondition.Op.PREFIX);
+            case STRING -> EnumSet.of(FieldCondition.Op.EQ, FieldCondition.Op.IN, FieldCondition.Op.PREFIX,
+                    FieldCondition.Op.CONTAINS);
             case SELECT -> EnumSet.of(FieldCondition.Op.EQ, FieldCondition.Op.IN);
             case NUMBER, DATE -> EnumSet.of(FieldCondition.Op.EQ, FieldCondition.Op.GTE, FieldCondition.Op.LTE);
             case BOOLEAN -> EnumSet.of(FieldCondition.Op.EQ);

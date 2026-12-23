@@ -6,6 +6,11 @@ import be.myrmacta.domain.dossier.port.out.DossierSearchPort;
 import be.myrmacta.infrastructure.persistence.workflow.DossierWorkflowLinkJpaEntity;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Nulls;
+import jakarta.persistence.criteria.Order;
+import java.math.BigDecimal;
+import org.hibernate.query.criteria.JpaOrder;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -77,6 +82,42 @@ final class DossierSpecifications {
     }
 
     /**
+     * §183 — l'ordre d'une liste : la valeur demandée (les dossiers sans valeur en dernier), puis l'identifiant pour que la
+     * pagination reste stable. Sans tri : la date de mise à jour, la plus récente d'abord.
+     */
+    static List<Order> orderBy(String tenantId, DossierSearchPort.Order order, Root<DossierJpaEntity> root, CriteriaQuery<?> query,
+            CriteriaBuilder cb) {
+        Order last = cb.asc(root.get("id"));
+        if (order == null) {
+            return List.of(cb.desc(root.get("updatedAt")), last);
+        }
+        Expression<?> value = switch (order.target()) {
+            case REFERENCE -> root.get("reference");
+            case CREATED_AT -> root.get("createdAt");
+            case STATUS -> cb.coalesce(latestProcessStatus(tenantId, root, query, cb), root.get("status").as(String.class));
+            case TEXT_FIELD -> cb.function("flow_jsonb_scalar", String.class, root.get("fields"), cb.literal(order.field()));
+            case NUMBER_FIELD -> cb.function("flow_jsonb_number", BigDecimal.class, root.get("fields"), cb.literal(order.field()));
+        };
+        Order wanted = order.ascending() ? cb.asc(value) : cb.desc(value);
+        return List.of(((JpaOrder) wanted).nullPrecedence(Nulls.LAST), last);
+    }
+
+    /** Le statut du dernier processus du dossier ({@code null} sans processus) : celui qu'une interface applicative affiche. */
+    private static Subquery<String> latestProcessStatus(String tenantId, Root<DossierJpaEntity> root, CriteriaQuery<?> query,
+            CriteriaBuilder cb) {
+        Subquery<String> latest = query.subquery(String.class);
+        Root<DossierWorkflowLinkJpaEntity> link = latest.from(DossierWorkflowLinkJpaEntity.class);
+        Subquery<Integer> last = latest.subquery(Integer.class);
+        Root<DossierWorkflowLinkJpaEntity> other = last.from(DossierWorkflowLinkJpaEntity.class);
+        last.select(cb.max(other.get("sequence"))).where(cb.equal(other.get("dossierId"), root.get("id")));
+        latest.select(link.get("status")).where(
+                cb.equal(link.get("tenantId"), tenantId),
+                cb.equal(link.get("dossierId"), root.get("id")),
+                cb.equal(link.get("sequence"), last));
+        return latest;
+    }
+
+    /**
      * TODO §102 (lot B) — dossiers ouverts du type, hors {@code excludeDossierId}, qui satisfont tous les critères. Mêmes
      * prédicats de champ que la recherche D2 (containment servi par l'index GIN).
      */
@@ -126,9 +167,10 @@ final class DossierSpecifications {
                         ? cb.greaterThanOrEqualTo(text, bound)
                         : cb.lessThanOrEqualTo(text, bound);
             }
-            case PREFIX -> {
+            case PREFIX, CONTAINS -> {
                 var text = cb.function("flow_jsonb_text", String.class, fields, cb.literal(fp.field()));
-                yield cb.like(cb.lower(text), escapeLikePrefix(((String) fp.values().get(0)).toLowerCase(Locale.ROOT)) + "%", '\\');
+                String start = fp.op() == be.myrmacta.domain.dossier.model.FieldCondition.Op.CONTAINS ? "%" : "";
+                yield cb.like(cb.lower(text), start + escapeLikePrefix(((String) fp.values().get(0)).toLowerCase(Locale.ROOT)) + "%", '\\');
             }
         };
     }

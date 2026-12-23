@@ -170,3 +170,25 @@ export async function setDeadline(
 export async function clearDeadline(code: string): Promise<void> {
   await axios.delete(deadlinePath(code))
 }
+
+/** §183 — bilan de mise en service d'un type de dossier. */
+export interface ReadinessFinding {
+  check: string
+  severity: 'BLOCKER' | 'WARNING'
+  stepId: string | null
+  stepName: string | null
+  value: string | null
+  source: string | null
+}
+
+export interface DossierTypeReadiness {
+  dossierTypeCode: string
+  workflowKey: string
+  ready: boolean
+  findings: ReadinessFinding[]
+}
+
+export async function getDossierTypeReadiness(code: string): Promise<DossierTypeReadiness> {
+  const { data } = await axios.get<DossierTypeReadiness>(`/api/dossier-types/${encodeURIComponent(code)}/readiness`)
+  return data
+}

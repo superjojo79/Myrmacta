@@ -16,6 +16,10 @@ interface SpringDataDossierTypeAclRepository extends JpaRepository<DossierTypeAc
             String dossierTypeCode,
             String subjectUserId);
 
+    List<DossierTypeAclJpaEntity> findAllByTenantIdAndDossierTypeCodeOrderBySubjectUserId(
+            String tenantId,
+            String dossierTypeCode);
+
     List<DossierTypeAclJpaEntity> findAllByTenantIdAndSubjectUserIdOrderByDossierTypeCode(
             String tenantId,
             String subjectUserId);

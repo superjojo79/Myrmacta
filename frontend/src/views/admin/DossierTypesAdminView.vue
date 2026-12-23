@@ -549,6 +549,12 @@ const { t } = useI18n()
             >
               {{ t('admin.types.clearSla') }}
             </button>
+            <RouterLink
+              :to="`/admin/dossier-types/${encodeURIComponent(type.code)}/readiness`"
+              data-testid="type-readiness"
+            >
+              {{ t('admin.types.readiness') }}
+            </RouterLink>
             <button type="button" data-testid="type-edit-fields" @click="startEditFields(type)">
               {{ t('admin.types.editFields') }}
             </button>

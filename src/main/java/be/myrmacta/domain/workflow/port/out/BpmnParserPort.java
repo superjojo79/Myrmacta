@@ -57,4 +57,9 @@ public interface BpmnParserPort {
      * contenir plusieurs : ce n'est pas le premier pool. Vide si ce processus n'en déclare aucune.
      */
     List<StartVariableDeclaration> extractStartVariables(byte[] bpmnXml, String processDefinitionKey);
+
+    /** §183 — toutes les activités, sous-processus compris, pour le bilan de mise en service. Lecture sans contrôle. */
+    default List<be.myrmacta.domain.workflow.model.ProcessActivity> extractActivities(byte[] bpmnXml) {
+        return List.of();
+    }
 }

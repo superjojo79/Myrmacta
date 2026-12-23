@@ -1172,3 +1172,11 @@ Un dossier créé manuellement porte le libellé saisi par l'utilisateur. Un dos
 (`ConnectorTriggerRuntime`) reçoit un libellé dérivé des champs (`objet` / `subject` / …) ou, à défaut,
 `{type} — {date}` UTC — jamais `trigger:<uuid>`, qui reste uniquement la valeur de `createdBy` (D-TRIGGER-LABEL,
 détail dans [06-connecteurs.md](06-connecteurs.md) § « Implémentation — libellé à la création par trigger »).
+
+## Implémentation — bilan de mise en service d'un type (TODO §183)
+
+`domain/readiness` calcule à la demande les écarts d'un type de dossier (`AssessDossierTypeReadinessUseCase`), sans
+rien écrire. Entrée : `GET /api/dossier-types/{code}/readiness`, `TENANT_ADMIN` ; réponse : `ready` et une liste
+d'écarts (`check`, `severity`, étape, ressource), blocages d'abord. Liste des contrôles et limites :
+[§183](../decisions/183-bilan-de-mise-en-service.md). Écran : `/admin/dossier-types/:code/readiness`, ouvert depuis la
+liste des types.

@@ -44,7 +44,7 @@ class GenerateDocumentUseCaseImplTest {
     void generate_resolvesProcessesAndRenders_filtersPlatformKeys() {
         DocumentTemplate template = template("<p th:text=\"${title}\">x</p>");
         when(resolveUseCase.resolve(any())).thenReturn(template);
-        when(htmlTemplateProcessor.process(anyString(), anyMap())).thenReturn("<p>Hello</p>");
+        when(htmlTemplateProcessor.process(anyString(), anyMap(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("<p>Hello</p>");
         when(pdfRenderer.render("<p>Hello</p>")).thenReturn("%PDF".getBytes());
 
         byte[] pdf = useCase.generate(new GenerateDocumentUseCase.GenerateDocumentCommand(
@@ -52,7 +52,7 @@ class GenerateDocumentUseCaseImplTest {
 
         assertThat(pdf).startsWith("%PDF".getBytes());
         verify(htmlTemplateProcessor).process(anyString(), org.mockito.ArgumentMatchers.argThat(map ->
-                map.containsKey("title") && !map.containsKey("dossierId")));
+                map.containsKey("title") && !map.containsKey("dossierId")), org.mockito.ArgumentMatchers.nullable(String.class));
     }
 
     @Test

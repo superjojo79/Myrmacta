@@ -43,7 +43,8 @@ public final class PreviewDocumentUseCaseImpl implements PreviewDocumentUseCase 
     private String process(PreviewCommand command) {
         Objects.requireNonNull(command, "command");
         Map<String, Object> variables = DocumentVariableFilter.forTemplateMerge(command.variables());
-        return htmlTemplateProcessor.process(resolveHtml(command), variables);
+        return htmlTemplateProcessor.process(
+                resolveHtml(command), variables, DocumentTemplateSupport.normalizeOptional(command.locale()));
     }
 
     private String resolveHtml(PreviewCommand command) {

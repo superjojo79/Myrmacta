@@ -15,6 +15,9 @@ public interface WorkflowEnginePort {
 
     Optional<String> findProcessInstanceIdByBusinessKey(String businessKey);
 
+    /** Vrai si le processus est arrivé à son terme (ni annulé, ni supprimé). */
+    boolean hasCompletedNormally(String processInstanceId);
+
     Optional<String> findDossierIdVariable(String processInstanceId);
 
     /**

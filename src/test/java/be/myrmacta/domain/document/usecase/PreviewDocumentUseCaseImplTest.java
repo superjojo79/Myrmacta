@@ -60,7 +60,7 @@ class PreviewDocumentUseCaseImplTest {
 
     @Test
     void previewHtml_live_processesWithoutResolve() {
-        when(htmlTemplateProcessor.process(eq("<p th:text=\"${title}\">x</p>"), anyMap()))
+        when(htmlTemplateProcessor.process(eq("<p th:text=\"${title}\">x</p>"), anyMap(), org.mockito.ArgumentMatchers.nullable(String.class)))
                 .thenReturn("<p>Hello</p>");
 
         String html = useCase.previewHtml(liveCommand("<p th:text=\"${title}\">x</p>", Map.of("title", "Hello")));
@@ -71,7 +71,7 @@ class PreviewDocumentUseCaseImplTest {
 
     @Test
     void previewHtml_liveWinsOverTemplateKey_doesNotResolve() {
-        when(htmlTemplateProcessor.process(anyString(), anyMap())).thenReturn("<p>live</p>");
+        when(htmlTemplateProcessor.process(anyString(), anyMap(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("<p>live</p>");
 
         useCase.previewHtml(new PreviewCommand("<p>live</p>", "contrat", null, null, Map.of()));
 
@@ -82,7 +82,7 @@ class PreviewDocumentUseCaseImplTest {
     void previewHtml_templateKeyOnly_resolvesAndProcessesTemplateHtml() {
         DocumentTemplate template = template("<p>from-store</p>");
         when(resolveUseCase.resolve(any())).thenReturn(template);
-        when(htmlTemplateProcessor.process(eq("<p>from-store</p>"), anyMap())).thenReturn("<p>merged</p>");
+        when(htmlTemplateProcessor.process(eq("<p>from-store</p>"), anyMap(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("<p>merged</p>");
 
         String html = useCase.previewHtml(keyCommand("contrat", Map.of("title", "Hello")));
 
@@ -96,7 +96,7 @@ class PreviewDocumentUseCaseImplTest {
                 .isInstanceOf(TemplateValidationException.class)
                 .hasMessageContaining("htmlContent or templateKey");
         verify(resolveUseCase, never()).resolve(any());
-        verify(htmlTemplateProcessor, never()).process(anyString(), anyMap());
+        verify(htmlTemplateProcessor, never()).process(anyString(), anyMap(), org.mockito.ArgumentMatchers.nullable(String.class));
     }
 
     @Test
@@ -110,7 +110,7 @@ class PreviewDocumentUseCaseImplTest {
 
     @Test
     void previewPdf_rendersEvaluatedHtml_notCssWrapper() {
-        when(htmlTemplateProcessor.process(anyString(), anyMap())).thenReturn("<p>Hello</p>");
+        when(htmlTemplateProcessor.process(anyString(), anyMap(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("<p>Hello</p>");
         when(pdfRenderer.render("<p>Hello</p>")).thenReturn("%PDF".getBytes());
 
         byte[] pdf = useCase.previewPdf(liveCommand("<p th:text=\"${title}\">x</p>", Map.of("title", "Hello")));
@@ -122,23 +122,23 @@ class PreviewDocumentUseCaseImplTest {
 
     @Test
     void previewHtml_filtersPlatformKeys() {
-        when(htmlTemplateProcessor.process(anyString(), anyMap())).thenReturn("<p>ok</p>");
+        when(htmlTemplateProcessor.process(anyString(), anyMap(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("<p>ok</p>");
 
         useCase.previewHtml(liveCommand("<p>x</p>", Map.of("title", "Hello", "dossierId", "should-strip")));
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> vars = ArgumentCaptor.forClass(Map.class);
-        verify(htmlTemplateProcessor).process(anyString(), vars.capture());
+        verify(htmlTemplateProcessor).process(anyString(), vars.capture(), org.mockito.ArgumentMatchers.nullable(String.class));
         assertThat(vars.getValue()).containsKey("title").doesNotContainKey("dossierId");
     }
 
     @Test
     void previewHtml_nullVariables_processesEmptyMap() {
-        when(htmlTemplateProcessor.process(anyString(), anyMap())).thenReturn("<p>ok</p>");
+        when(htmlTemplateProcessor.process(anyString(), anyMap(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("<p>ok</p>");
 
         useCase.previewHtml(liveCommand("<p>x</p>", null));
 
-        verify(htmlTemplateProcessor).process(anyString(), eq(Map.of()));
+        verify(htmlTemplateProcessor).process(anyString(), eq(Map.of()), org.mockito.ArgumentMatchers.nullable(String.class));
     }
 
     @Test
@@ -148,7 +148,7 @@ class PreviewDocumentUseCaseImplTest {
         assertThatThrownBy(() -> useCase.previewHtml(liveCommand(oversized, Map.of())))
                 .isInstanceOf(TemplateValidationException.class)
                 .hasMessageContaining("htmlContent exceeds");
-        verify(htmlTemplateProcessor, never()).process(anyString(), anyMap());
+        verify(htmlTemplateProcessor, never()).process(anyString(), anyMap(), org.mockito.ArgumentMatchers.nullable(String.class));
         verify(resolveUseCase, never()).resolve(any());
     }
 
@@ -156,7 +156,7 @@ class PreviewDocumentUseCaseImplTest {
     void previewHtml_blankHtmlWithTemplateKey_usesResolve() {
         DocumentTemplate template = template("<p>stored</p>");
         when(resolveUseCase.resolve(any())).thenReturn(template);
-        when(htmlTemplateProcessor.process(eq("<p>stored</p>"), anyMap())).thenReturn("<p>ok</p>");
+        when(htmlTemplateProcessor.process(eq("<p>stored</p>"), anyMap(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("<p>ok</p>");
 
         String html = useCase.previewHtml(new PreviewCommand("   ", "contrat", null, null, Map.of()));
 

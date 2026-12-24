@@ -1305,7 +1305,8 @@ administrateur technique doit le configurer (`docs/guides/DEPLOIEMENT.md` §15).
 
 - **Étapes disponibles** : question à un utilisateur, réponse d'un tiers (portail), génération de document (avec rattachement), notification, connecteur, table de décision DMN, calcul (expression),
   renseignement de champs, changement de statut (parcours ou dossier), attente (durée ISO 8601), et **aiguillage** : des conditions simples (variable, opérateur, valeur) vers une étape, plus un « sinon » obligatoire ;
-  on peut revenir en arrière (boucle de correction) tant qu'une sortie existe. Sans « suite » explicite, une étape passe à la suivante de la liste.
+  on peut revenir en arrière (boucle de correction) tant qu'une sortie existe. Sans « suite » explicite, une étape passe à la suivante de la liste ; « Fin du parcours » termine une branche.
+- **Fin** : à la fin, le parcours passe à « terminé ». La case **Clore le dossier à la fin du parcours** clôt aussi le dossier : c'est définitif, et la durée de conservation commence à courir. Décochez-la si le dossier doit rester ouvert. Un parcours enregistré avant ce réglage l'a décoché.
 - **Listes** : formulaire, modèle, langue et variante du modèle, connecteur, table de décision, destinataire d'une tâche externe
   et groupe qui traite une question se choisissent dans des listes. Ailleurs dans l'administration aussi, un objet existant se
   choisit au lieu de se saisir ; « Autre valeur… » rend la saisie libre quand c'est utile.

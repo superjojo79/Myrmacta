@@ -4978,6 +4978,8 @@ components:
             $ref: "#/components/schemas/Step"
         dossierTypeCode:
           type: string
+        closeDossierOnEnd:
+          type: boolean
     SaveRequest:
       type: object
       properties:

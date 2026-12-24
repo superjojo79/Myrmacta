@@ -70,6 +70,15 @@ class FlowableWorkflowEngineAdapter implements WorkflowEnginePort {
     }
 
     @Override
+    public boolean hasCompletedNormally(String processInstanceId) {
+        if (historyService == null) {
+            return false;
+        }
+        var historic = historyService.createHistoricProcessInstanceQuery().processInstanceId(processInstanceId).singleResult();
+        return historic != null && historic.getEndTime() != null && historic.getDeleteReason() == null;
+    }
+
+    @Override
     public Optional<String> findDossierIdVariable(String processInstanceId) {
         Object value = runtimeService.getVariable(processInstanceId, "dossierId");
         return Optional.ofNullable(value).map(Object::toString);

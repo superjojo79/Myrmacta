@@ -38,8 +38,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class NotificationTemplateConfig {
 
     @Bean
-    NotificationTemplateRenderer notificationTemplateRenderer(NotificationTemplateProperties properties) {
-        return new ThymeleafNotificationTemplateRenderer(properties);
+    NotificationTemplateRenderer notificationTemplateRenderer(NotificationTemplateProperties properties, I18nProperties i18n) {
+        return new ThymeleafNotificationTemplateRenderer(properties, i18n.locale());
     }
 
     @Bean

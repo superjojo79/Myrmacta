@@ -72,7 +72,7 @@ class SetupAssistantFlowApiTest {
                  "required":false,"options":null,"group":null,"sensitive":false}]}
                 """.formatted(form), 201);
         send(put("/api/parcours/{key}", process), """
-                {"label":"Congé","expectedVersion":null,"definition":{"dossierTypeCode":"%s",
+                {"label":"Congé","expectedVersion":null,"definition":{"dossierTypeCode":"%s","closeDossierOnEnd":true,
                  "statuses":[{"code":"OUVERT","label":"Ouvert","initial":true,"outcome":"NONE"},
                              {"code":"TERMINE","label":"Terminé","initial":false,"outcome":"COMPLETED"}],
                  "allowedDossierStatuses":["OUVERT","EN_COURS"],"onStartDossierStatus":null,
@@ -104,6 +104,59 @@ class SetupAssistantFlowApiTest {
         mockMvc.perform(post("/api/workflow-links/{linkId}/tasks/{taskId}/claim",
                         task.get("linkId").asString(), task.get("taskId").asString()).with(user(alice)).with(csrf()))
                 .andExpect(status().isNoContent());
+        mockMvc.perform(post("/api/workflow-tasks/{taskId}/complete", task.get("taskId").asString())
+                        .with(user(alice)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"variables\":{\"avis\":\"ok\"}}"))
+                .andExpect(status().isNoContent());
+
+        assertJourneyEnded(dossierId, "CLOTURE");
+    }
+
+    /**
+     * Un parcours sans tâche se termine pendant son démarrage, avant la confirmation du lien : le lien se clôt tout de même,
+     * et le dossier que le parcours a demandé de clore reste clos malgré le statut « au démarrage ».
+     */
+    @Test
+    void aParcoursThatEndsWhileStartingClosesItsJourneyAndItsDossier() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String type = "SYNC_" + suffix.toUpperCase();
+        String process = "sync" + suffix;
+        send(post("/api/dossier-types"), """
+                {"code":"%s","label":"Sync","workflowKey":"%s","active":true,"allowUnknownFields":false,"fieldDefinitions":[]}
+                """.formatted(type, process), 201);
+        send(put("/api/parcours/{key}", process), """
+                {"label":"Sync","expectedVersion":null,"definition":{"dossierTypeCode":"%s","closeDossierOnEnd":true,
+                 "statuses":[{"code":"OUVERT","label":"Ouvert","initial":true,"outcome":"NONE"},
+                             {"code":"TERMINE","label":"Terminé","initial":false,"outcome":"COMPLETED"}],
+                 "allowedDossierStatuses":["OUVERT"],"onStartDossierStatus":"EN_COURS",
+                 "steps":[{"id":"etape1","kind":"EXPRESSION","params":{"formula":"1 + 1","formulaResult":"deux"}}]}}
+                """.formatted(type), 200);
+        String compiled = send(post("/api/parcours/{key}/compile", process), "{\"dryRun\":false,\"replaceDraft\":false}", 200);
+        send(post("/api/admin/drafts/BPMN/{key}/publish", process),
+                "{\"expectedUpdatedAt\":\"" + JsonPath.read(compiled, "$.draftUpdatedAt") + "\"}", 200);
+        String dossierId = JSON.readTree(send(post("/api/dossiers"),
+                "{\"dossierTypeCode\":\"" + type + "\",\"label\":\"Essai\",\"fields\":{}}", 201)).get("id").asString();
+        send(patch("/api/dossiers/{id}/status", dossierId), "{\"status\":\"OUVERT\"}", 200);
+
+        mockMvc.perform(post("/api/dossiers/{id}/workflows", dossierId).with(admin()).with(csrf())
+                        .header("Idempotency-Key", "sync-" + suffix)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"processDefinitionKey\":\"" + process + "\"}"))
+                .andExpect(status().isCreated());
+
+        assertJourneyEnded(dossierId, "CLOTURE");
+    }
+
+    private void assertJourneyEnded(String dossierId, String dossierStatus) throws Exception {
+        JsonNode links = JSON.readTree(mockMvc.perform(get("/api/dossiers/{id}/workflows", dossierId).with(admin()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        JsonNode link = (links.has("content") ? links.get("content") : links).get(0);
+        assertThat(link.get("status").asString()).isEqualTo("TERMINE");
+        assertThat(link.path("endedAt").isNull() || link.path("endedAt").isMissingNode()).isFalse();
+        JsonNode dossier = JSON.readTree(mockMvc.perform(get("/api/dossiers/{id}", dossierId).with(admin()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(dossier.get("status").asString()).isEqualTo(dossierStatus);
+        assertThat(dossier.path("currentWorkflowLinkId").isNull() || dossier.path("currentWorkflowLinkId").isMissingNode()).isTrue();
     }
 
     /**

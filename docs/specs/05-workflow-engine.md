@@ -345,6 +345,9 @@ qu'un `ServiceTask` pose un statut dont `outcome != NONE`, le lien est
 considéré terminé : `endedAt` est renseigné et l'index unique partiel
 `uq_dossier_workflow_link_active` libère le dossier pour un futur workflow.
 
+À la fin normale du processus, un lien resté ouvert est clos (§190) : `ProcessCompletionEventListener` applique
+l'unique statut d'issue `COMPLETED` déclaré, ou garde le statut courant s'il y en a plusieurs ou aucun.
+
 ```java
 // domain/workflow/port/out
 public interface WorkflowTypeConfigRepository {

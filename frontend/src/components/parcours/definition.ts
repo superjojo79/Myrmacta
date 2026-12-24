@@ -12,6 +12,7 @@ export function blankDefinition(): ParcoursDefinition {
     onStartDossierStatus: null,
     steps: [],
     dossierTypeCode: null,
+    closeDossierOnEnd: true,
   }
 }
 

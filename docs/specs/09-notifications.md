@@ -277,6 +277,9 @@ public interface BrowserPushPort {
 
 ---
 
+**Montants (§190).** Toute valeur `{amount, currency}` du modèle s'écrit « 1 250,50 EUR » dans la langue du gabarit,
+sinon celle du tenant (`TemplateMoney`, partagé avec les documents) ; `.amount` et `.currency` restent lisibles.
+
 ## Implémentation — expéditeur SMTP (issue #134, registre §149)
 
 - **Règle (D-MAIL-FROM).** Tous les e-mails sortants (outbox de notifications, connecteur `smtp`, invitations portail

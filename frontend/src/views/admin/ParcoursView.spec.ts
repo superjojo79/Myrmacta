@@ -196,6 +196,10 @@ describe('ParcoursView (LC5)', () => {
     await wrapper.get('[data-testid="step-kind"]').setValue('DECISION')
     expect(wrapper.findAll('[data-testid="branch"]')).toHaveLength(1)
     expect(wrapper.find('[data-testid="step-default"]').exists()).toBe(true)
+    // « Fin » est une suite possible d'une branche et du « sinon » (registre §190).
+    const endOf = (testid: string) => wrapper.get(`[data-testid="${testid}"]`).findAll('option').map((o) => o.attributes('value'))
+    expect(endOf('step-default')).toContain('end')
+    expect(endOf('branch-next')).toContain('end')
     await wrapper.get('button[aria-label="Retirer la condition"]').trigger('click')
     expect(wrapper.findAll('[data-testid="branch"]')).toHaveLength(0)
   })

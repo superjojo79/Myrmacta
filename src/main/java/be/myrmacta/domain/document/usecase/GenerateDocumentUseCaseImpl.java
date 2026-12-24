@@ -35,7 +35,7 @@ public final class GenerateDocumentUseCaseImpl implements GenerateDocumentUseCas
         DocumentTemplate template =
                 resolveUseCase.resolve(new TemplateResolutionRequest(key, variant, locale));
         Map<String, Object> variables = DocumentVariableFilter.forTemplateMerge(command.variables());
-        String html = htmlTemplateProcessor.process(template.htmlContent(), variables);
+        String html = htmlTemplateProcessor.process(template.htmlContent(), variables, template.locale());
         return pdfRenderer.render(html);
     }
 }

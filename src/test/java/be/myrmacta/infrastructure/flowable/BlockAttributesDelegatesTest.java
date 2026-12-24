@@ -61,7 +61,8 @@ class BlockAttributesDelegatesTest {
     @Test
     void dossierStatus_attributeOnly_attributeWins_andMissingKeepsTheError() {
         UpdateDossierStatusUseCase useCase = mock(UpdateDossierStatusUseCase.class);
-        UpdateDossierStatusDelegate delegate = new UpdateDossierStatusDelegate(useCase);
+        UpdateDossierStatusDelegate delegate = new UpdateDossierStatusDelegate(useCase,
+            org.mockito.Mockito.mock(be.myrmacta.domain.dossier.port.out.DossierRepository.class));
         UUID dossier = UUID.randomUUID();
         Map<String, Object> dossierVar = Map.of("dossierId", dossier.toString());
 

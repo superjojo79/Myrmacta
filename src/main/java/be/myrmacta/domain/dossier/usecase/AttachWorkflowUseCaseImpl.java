@@ -14,6 +14,8 @@ import be.myrmacta.domain.shared.PageQuery;
 import be.myrmacta.domain.shared.PageResult;
 import be.myrmacta.domain.workflow.model.WorkflowTypeConfig;
 import be.myrmacta.domain.workflow.model.WorkflowTypeConfigNotFoundException;
+import be.myrmacta.domain.workflow.port.in.CompleteWorkflowLinkUseCase;
+import be.myrmacta.domain.workflow.port.out.WorkflowEnginePort;
 import be.myrmacta.domain.workflow.port.out.WorkflowTypeConfigRepository;
 import java.time.Instant;
 import java.util.List;
@@ -26,14 +28,20 @@ public final class AttachWorkflowUseCaseImpl implements AttachWorkflowUseCase, G
     private final DossierWorkflowLinkRepository linkRepository;
     private final DossierRepository dossierRepository;
     private final WorkflowTypeConfigRepository configRepository;
+    private final WorkflowEnginePort workflowEngine;
+    private final CompleteWorkflowLinkUseCase completeWorkflowLink;
 
     public AttachWorkflowUseCaseImpl(
             DossierWorkflowLinkRepository linkRepository,
             DossierRepository dossierRepository,
-            WorkflowTypeConfigRepository configRepository) {
+            WorkflowTypeConfigRepository configRepository,
+            WorkflowEnginePort workflowEngine,
+            CompleteWorkflowLinkUseCase completeWorkflowLink) {
         this.linkRepository = Objects.requireNonNull(linkRepository, "linkRepository");
         this.dossierRepository = Objects.requireNonNull(dossierRepository, "dossierRepository");
         this.configRepository = Objects.requireNonNull(configRepository, "configRepository");
+        this.workflowEngine = Objects.requireNonNull(workflowEngine, "workflowEngine");
+        this.completeWorkflowLink = Objects.requireNonNull(completeWorkflowLink, "completeWorkflowLink");
     }
 
     @Override
@@ -83,9 +91,16 @@ public final class AttachWorkflowUseCaseImpl implements AttachWorkflowUseCase, G
         DossierWorkflowLink link = linkRepository.findById(linkId)
                 .orElseThrow(() -> new DossierWorkflowLinkNotFoundException("Workflow link not found: " + linkId));
         DossierWorkflowLink confirmed = linkRepository.save(link.withProcessInstance(processInstanceId));
+        if (confirmed.isTerminated()) {
+            return; // clos par une étape pendant le démarrage : ce n'est plus le parcours courant du dossier
+        }
         Dossier dossier = dossierRepository.findById(confirmed.dossierId())
                 .orElseThrow(() -> new DossierNotFoundException("Dossier not found: " + confirmed.dossierId()));
         dossierRepository.save(dossier.withCurrentWorkflowLinkId(confirmed.id(), "workflow", Instant.now()));
+        // Un processus sans tâche se termine pendant son démarrage, avant que le lien ne le connaisse (registre §190).
+        if (workflowEngine.hasCompletedNormally(processInstanceId)) {
+            completeWorkflowLink.processCompleted(linkId, processInstanceId);
+        }
     }
 
     @Override

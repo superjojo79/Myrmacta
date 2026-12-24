@@ -48,7 +48,8 @@ class WorkflowStartConfirmerTest {
         idempotencyStore = mock(IdempotencyStore.class);
         updateDossierStatusUseCase = mock(UpdateDossierStatusUseCase.class);
         configRepository = mock(WorkflowTypeConfigRepository.class);
-        confirmer = new WorkflowStartConfirmer(attachWorkflow, idempotencyStore, updateDossierStatusUseCase, configRepository);
+        confirmer = new WorkflowStartConfirmer(attachWorkflow, idempotencyStore, updateDossierStatusUseCase, configRepository,
+                org.mockito.Mockito.mock(be.myrmacta.domain.dossier.port.out.DossierRepository.class));
     }
 
     @Test

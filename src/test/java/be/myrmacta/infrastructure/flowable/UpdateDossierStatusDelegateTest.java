@@ -18,7 +18,8 @@ import org.junit.jupiter.api.Test;
 class UpdateDossierStatusDelegateTest {
 
     private final UpdateDossierStatusUseCase useCase = mock(UpdateDossierStatusUseCase.class);
-    private final UpdateDossierStatusDelegate delegate = new UpdateDossierStatusDelegate(useCase);
+    private final UpdateDossierStatusDelegate delegate = new UpdateDossierStatusDelegate(useCase,
+            org.mockito.Mockito.mock(be.myrmacta.domain.dossier.port.out.DossierRepository.class));
 
     @Test
     void execute_missingDossierId_throwsIllegalArgument() {

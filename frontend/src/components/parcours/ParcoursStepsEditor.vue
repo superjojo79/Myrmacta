@@ -349,7 +349,7 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
           </label>
           </template>
           <label class="parcours__param">{{ t('admin.parcours.next') }}
-            <select v-model="s.next"><option :value="null">{{ t('admin.parcours.nextStep') }}</option><option v-for="id in stepIds.filter((x) => x !== s.id)" :key="id" :value="id">{{ stepOption(id) }}</option></select>
+            <select v-model="s.next"><option :value="null">{{ t('admin.parcours.nextStep') }}</option><option v-for="id in stepIds.filter((x) => x !== s.id)" :key="id" :value="id">{{ stepOption(id) }}</option><option value="end">{{ t('admin.parcours.end') }}</option></select>
           </label>
         </template>
 
@@ -359,16 +359,21 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
             <select v-model="b.operator" :aria-label="t('admin.parcours.operator')"><option v-for="(sym, op) in OPERATORS" :key="op" :value="op">{{ sym }}</option></select>
             <input v-model="b.value" :aria-label="t('admin.parcours.valueAria')" :placeholder="t('admin.parcours.value')" />
             {{ t('admin.parcours.then') }}
-            <select v-model="b.next" :aria-label="t('admin.parcours.target')"><option value="" /><option v-for="id in stepIds" :key="id" :value="id">{{ stepOption(id) }}</option></select>
+            <select v-model="b.next" :aria-label="t('admin.parcours.target')" data-testid="branch-next"><option value="" /><option v-for="id in stepIds" :key="id" :value="id">{{ stepOption(id) }}</option><option value="end">{{ t('admin.parcours.end') }}</option></select>
             <button type="button" :aria-label="t('admin.parcours.removeCondition')" @click="s.branches!.splice(j, 1)">✕</button>
           </div>
           <button type="button" @click="addBranch(s)">{{ t('admin.parcours.addCondition') }}</button>
           <label class="parcours__param">{{ t('admin.parcours.otherwise') }}
-            <select v-model="s.defaultNext" data-testid="step-default"><option :value="null" /><option v-for="id in stepIds" :key="id" :value="id">{{ stepOption(id) }}</option></select>
+            <select v-model="s.defaultNext" data-testid="step-default"><option :value="null" /><option v-for="id in stepIds" :key="id" :value="id">{{ stepOption(id) }}</option><option value="end">{{ t('admin.parcours.end') }}</option></select>
           </label>
         </template>
       </article>
       <button type="button" data-testid="step-add" @click="addStep">{{ t('admin.parcours.addStep') }}</button>
+      <label class="parcours__close">
+        <input v-model="definition.closeDossierOnEnd" type="checkbox" data-testid="close-dossier-on-end" />
+        {{ t('admin.parcours.closeDossierOnEnd') }}
+      </label>
+      <p class="parcours__hint">{{ t('admin.parcours.closeDossierOnEndHint') }}</p>
       <datalist id="parcours-variables"><option v-for="v in knownVariables" :key="v" :value="v" /></datalist>
 
   </div>
@@ -380,4 +385,5 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
 .parcours__param { display: flex; flex-direction: column; gap: 0.2rem; margin: 0.3rem 0; }
 .parcours__hint { color: var(--color-text-muted, #555); }
 .parcours__warn { color: #8a4b08; }
+.parcours__close { display: flex; gap: 0.4rem; align-items: center; margin-top: 0.8rem; }
 </style>

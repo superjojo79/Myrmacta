@@ -64,6 +64,43 @@ class ParcoursCompilerTest {
     }
 
     @Test
+    void theDossierIsClosedOnEveryPathToTheEndWhenTheParcoursAsksForIt() throws Exception {
+        ParcoursDefinition base = definition(
+                step("saisie", Kind.QUESTION, Map.of("schemaKey", "avis")),
+                new Step("choix", "choix", Kind.DECISION, Map.of(), null,
+                        List.of(new Branch("montant", Operator.GE, "100", "end")), "avis"),
+                step("avis", Kind.QUESTION, Map.of("schemaKey", "avis")));
+        ParcoursDefinition closing = new ParcoursDefinition(base.statuses(), base.allowedDossierStatuses(), null, base.steps(), null, true);
+
+        Document document = parse(compile(closing).xml());
+
+        var flows = document.getElementsByTagNameNS("*", "sequenceFlow");
+        for (int i = 0; i < flows.getLength(); i++) {
+            Element flow = (Element) flows.item(i);
+            if ("end".equals(flow.getAttribute("targetRef"))) {
+                assertThat(flow.getAttribute("sourceRef")).isEqualTo("closeDossierAtEnd");
+            }
+        }
+        assertThat(compile(closing).xml()).contains("flowable:targetDossierStatus=\"CLOTURE\"")
+                .contains("bpmnElement=\"closeDossierAtEnd\"");
+        assertThat(compile(base).xml()).doesNotContain("closeDossierAtEnd");
+    }
+
+    @Test
+    void aDraftDossierCannotBeClosedAtTheEnd() {
+        ParcoursDefinition d = new ParcoursDefinition(STATUSES, List.of(DossierStatus.DRAFT, DossierStatus.OUVERT), null,
+                List.of(step("q", Kind.QUESTION, Map.of("schemaKey", "avis"))), null, true);
+
+        assertThatThrownBy(() -> compile(d)).isInstanceOf(InvalidParcoursException.class).hasMessageContaining("DRAFT");
+    }
+
+    @Test
+    void theClosingStepIdIsReserved() {
+        assertThatThrownBy(() -> compile(definition(step("closeDossierAtEnd", Kind.QUESTION, Map.of("schemaKey", "avis")))))
+                .isInstanceOf(InvalidParcoursException.class).hasMessageContaining("reserved");
+    }
+
+    @Test
     void aQuestionMayNameTheGroupThatHandlesIt() {
         String xml = compile(definition(
                 step("q", Kind.QUESTION, Map.of("schemaKey", "avis", "candidateGroups", "SERVICE_JURIDIQUE")),

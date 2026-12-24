@@ -65,6 +65,39 @@ class ThymeleafNotificationTemplateRendererTest {
     }
 
     @Test
+    void anAmountIsWrittenAsAReaderExpectsItInTheTemplateLanguage() {
+        Map<String, Object> model = model("R", "L");
+        Map<String, Object> dossier = new HashMap<>();
+        dossier.put("fields", Map.of(
+                "montant", Map.of("amount", "1250.5", "currency", "EUR"),
+                "lignes", List.of(Map.of("prix", Map.of("amount", "3", "currency", "EUR")))));
+        model.put("dossier", dossier);
+
+        RenderedNotification result = renderer.render(
+                template(
+                        "[[${dossier.fields.montant}]]",
+                        "Montant : [[${dossier.fields.montant}]] ([[${dossier.fields.montant.amount}]] [[${dossier.fields.montant.currency}]])"
+                                + " / [[${dossier.fields.lignes}]]",
+                        "<p th:text=\"${dossier.fields.montant}\">x</p>"),
+                model);
+
+        assertThat(result.subject()).isEqualTo("1\u00a0250,50\u00a0EUR");
+        assertThat(result.textBody()).startsWith("Montant : 1\u00a0250,50\u00a0EUR (1250.5 EUR)").contains("3,00\u00a0EUR");
+        assertThat(result.htmlBody()).contains("250,50").doesNotContain("amount=");
+    }
+
+    @Test
+    void aMapThatOnlyLooksLikeAnAmountIsLeftAsItIs() {
+        Map<String, Object> model = model("R", "L");
+        model.put("variables", Map.of("a", Map.of("amount", "1E+999999999", "currency", "EUR"),
+                "b", Map.of("amount", "abc", "currency", "EUR")));
+
+        RenderedNotification result = renderer.render(template("S", "[[${variables.a}]] [[${variables.b}]]", null), model);
+
+        assertThat(result.textBody()).contains("amount=1E+999999999").contains("amount=abc");
+    }
+
+    @Test
     void withoutHtmlBody_theHtmlPartIsNull() {
         RenderedNotification result = renderer.render(template("S", "T", null), model("R", "L"));
 

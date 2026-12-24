@@ -19,6 +19,8 @@ import be.myrmacta.domain.shared.PageResult;
 import be.myrmacta.domain.workflow.model.StatusOutcome;
 import be.myrmacta.domain.workflow.model.WorkflowStatusDefinition;
 import be.myrmacta.domain.workflow.model.WorkflowTypeConfig;
+import be.myrmacta.domain.workflow.port.in.CompleteWorkflowLinkUseCase;
+import be.myrmacta.domain.workflow.port.out.WorkflowEnginePort;
 import be.myrmacta.domain.workflow.port.out.WorkflowTypeConfigRepository;
 import java.time.Instant;
 import java.util.List;
@@ -36,6 +38,8 @@ class AttachWorkflowUseCaseImplTest {
     private DossierWorkflowLinkRepository linkRepository;
     private DossierRepository dossierRepository;
     private WorkflowTypeConfigRepository configRepository;
+    private WorkflowEnginePort engine;
+    private CompleteWorkflowLinkUseCase completion;
     private AttachWorkflowUseCaseImpl useCase;
 
     @BeforeEach
@@ -43,7 +47,35 @@ class AttachWorkflowUseCaseImplTest {
         linkRepository = mock(DossierWorkflowLinkRepository.class);
         dossierRepository = mock(DossierRepository.class);
         configRepository = mock(WorkflowTypeConfigRepository.class);
-        useCase = new AttachWorkflowUseCaseImpl(linkRepository, dossierRepository, configRepository);
+        engine = mock(WorkflowEnginePort.class);
+        completion = mock(CompleteWorkflowLinkUseCase.class);
+        useCase = new AttachWorkflowUseCaseImpl(linkRepository, dossierRepository, configRepository, engine, completion);
+    }
+
+    @Test
+    void confirmStarted_closesTheLinkOfAProcessThatEndedBeforeItWasConfirmed() {
+        UUID dossierId = UUID.randomUUID();
+        DossierWorkflowLink reserved = reservedLink(dossierId);
+        when(linkRepository.findById(reserved.id())).thenReturn(Optional.of(reserved));
+        when(linkRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(dossierRepository.findById(dossierId)).thenReturn(Optional.of(mock(Dossier.class)));
+        when(engine.hasCompletedNormally("proc-1")).thenReturn(true);
+
+        useCase.confirmStarted(reserved.id(), "proc-1");
+
+        verify(completion).processCompleted(reserved.id(), "proc-1");
+    }
+
+    @Test
+    void confirmStarted_doesNotMakeAnEndedLinkTheCurrentOneOfTheDossier() {
+        UUID dossierId = UUID.randomUUID();
+        DossierWorkflowLink ended = reservedLink(dossierId).withStatus("TERMINE", Instant.now(), "COMPLETED");
+        when(linkRepository.findById(ended.id())).thenReturn(Optional.of(ended));
+        when(linkRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        useCase.confirmStarted(ended.id(), "proc-1");
+
+        verify(dossierRepository, never()).save(any());
     }
 
     @Test

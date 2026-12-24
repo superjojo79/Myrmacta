@@ -37,7 +37,8 @@ public final class ParcoursCompiler {
     private static final String BPMN_NS = "http://www.omg.org/spec/BPMN/20100524/MODEL";
     private static final Pattern DURATION = Pattern.compile("P(?:\\d{1,3}D)?(?:T(?=\\d)(?:\\d{1,4}H)?(?:\\d{1,4}M)?)?");
     private static final Pattern SCHEMA_KEY = Pattern.compile("[A-Za-z0-9_-]{1,100}");
-    private static final Set<String> RESERVED_IDS = Set.of("start", "end");
+    private static final String CLOSE_ID = "closeDossierAtEnd";
+    private static final Set<String> RESERVED_IDS = Set.of("start", "end", CLOSE_ID);
     private static final Set<String> DOCUMENT_KEYS = Set.of("documentType", "documentVariant", "documentLocale", "attach");
     private static final Set<String> NOTIFY_KEYS = Set.of("notificationChannels", "notificationTo", "notificationSubject",
             "notificationBody", "notificationUserId", "notificationWebhookConfigId", "notificationTemplate",
@@ -75,13 +76,17 @@ public final class ParcoursCompiler {
         }
         Map<String, Step> byId = index(steps);
         validateStatuses(definition);
+        if (definition.closesDossierOnEnd() && definition.allowedDossierStatuses().contains(DossierStatus.DRAFT)) {
+            throw new InvalidParcoursException(
+                    "closeDossierOnEnd: a draft dossier cannot be closed, remove DRAFT from allowedDossierStatuses");
+        }
         for (Step step : steps) {
             validateStep(step, byId, definition);
         }
         Graph graph = graph(steps, byId);
         checkReachabilityAndExit(steps, graph);
         List<String> warnings = warnings(steps, schemaFields, schemaFieldTypes);
-        return new Writer(processKey, label, steps, graph, warnings).write();
+        return new Writer(processKey, label, steps, graph, warnings, definition.closesDossierOnEnd()).write();
     }
 
     // ---------------------------------------------------------------- contrôles
@@ -91,7 +96,7 @@ public final class ParcoursCompiler {
         Set<String> taken = new HashSet<>(RESERVED_IDS);
         for (Step step : steps) {
             if (RESERVED_IDS.contains(step.id())) {
-                throw new InvalidParcoursException("step id '" + step.id() + "' is reserved (start, end)");
+                throw new InvalidParcoursException("step id '" + step.id() + "' is reserved (start, end, " + CLOSE_ID + ")");
             }
             if (byId.put(step.id(), step) != null) {
                 throw new InvalidParcoursException("duplicate step id: " + step.id());
@@ -416,7 +421,10 @@ public final class ParcoursCompiler {
         final StringBuilder flowXml = new StringBuilder();
         final Set<String> flowIds = new HashSet<>();
 
-        Writer(String key, String label, List<Step> steps, Graph graph, List<String> warnings) {
+        final boolean closeDossier;
+
+        Writer(String key, String label, List<Step> steps, Graph graph, List<String> warnings, boolean closeDossier) {
+            this.closeDossier = closeDossier;
             this.key = key;
             this.label = label;
             this.steps = steps;
@@ -429,8 +437,12 @@ public final class ParcoursCompiler {
             for (Step step : steps) {
                 element(step);
             }
+            if (closeDossier) {
+                task(CLOSE_ID, "serviceTask", "Clore le dossier",
+                        delegate("updateDossierStatusTask") + " flowable:targetDossierStatus=\"CLOTURE\"", "");
+            }
             nodes.add(new Node("end", "Fin", "endEvent", 36, 36));
-            entryOf.put("end", "end");
+            entryOf.put("end", closeDossier ? CLOSE_ID : "end");
             exitOf.put("end", "end");
             // Flux : début → première étape ; chaînage interne d'une étape double (document + joindre) ; arêtes du graphe.
             flow("start", entryOf.get(steps.getFirst().id()), null);
@@ -444,6 +456,9 @@ public final class ParcoursCompiler {
                 for (Edge e : graph.out().get(step.id())) {
                     flow(from, entryOf.get(e.to()), e);
                 }
+            }
+            if (closeDossier) {
+                flow(CLOSE_ID, "end", null);
             }
             String xml = document();
             return new CompiledParcours(xml, sha256(xml), warnings, nodes.size());
@@ -591,6 +606,7 @@ public final class ParcoursCompiler {
                     }
                 }
             }
+            nodes.stream().filter(n -> n.id().equals(CLOSE_ID)).forEach(ordered::add);
             ordered.add(nodes.stream().filter(n -> n.id().equals("end")).findFirst().orElseThrow());
             for (Node n : ordered) {
                 pos.put(n.id(), new int[] {cursor, centerY - n.height() / 2, n.width(), n.height()});

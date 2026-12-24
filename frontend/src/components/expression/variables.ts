@@ -13,7 +13,7 @@ export interface TemplateFields {
   lists: Array<{ path: string; label: string; itemFields: Suggestion[] }>
 }
 
-// Valeurs structurées : un modèle lit leurs parties, pas l'objet.
+// Valeurs structurées : un modèle lit leurs parties ; seul un montant s'écrit aussi en entier.
 const PARTS: Partial<Record<FieldDefinition['type'], string[]>> = {
   MONEY: ['amount', 'currency'],
   EXTERNAL_REF: ['system', 'id', 'label'],
@@ -27,7 +27,9 @@ function leaves(field: FieldDefinition, path: string, title: string, optionalMar
   const parts = PARTS[field.type]
   if (!parts) return [{ value: path, label: `${title}${mark}` }]
   // La devise accompagne le montant ; le libellé d'une référence externe est facultatif.
-  return parts.map((part) => ({ value: `${path}.${part}`, label: `${title} › ${part}${mark}` }))
+  const each = parts.map((part) => ({ value: `${path}.${part}`, label: `${title} › ${part}${mark}` }))
+  // Un montant entier s'écrit « 250,00 EUR » (registre §190) : c'est lui qu'on propose d'abord.
+  return field.type === 'MONEY' ? [{ value: path, label: `${title}${mark}` }, ...each] : each
 }
 
 const titleOf = (f: FieldDefinition) => `${f.label || f.name} (${f.name})`

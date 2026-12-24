@@ -84,7 +84,9 @@ public class ParcoursTools {
             @McpToolParam(required = false, description = "Code of the dossier type the parcours works on (helps the designer screen "
                     + "suggest its fields; not compiled into the BPMN)") String dossierTypeCode,
             @McpToolParam(required = false, description = "Version read with get_parcours; absent = create") Integer expectedVersion,
-            @McpToolParam(required = false, description = "Validate without saving; default false") Boolean dryRun) {
+            @McpToolParam(required = false, description = "Validate without saving; default false") Boolean dryRun,
+            @McpToolParam(required = false, description = "Close the dossier (CLOTURE, irreversible) when the parcours reaches "
+                    + "its end; default false. allowedDossierStatuses must then exclude DRAFT") Boolean closeDossierOnEnd) {
         AccessContext.User actor = accessContextFactory.currentActor();
         String parcoursKey = McpArgs.requireNonBlank(key, "key");
         Map<String, Object> raw = new LinkedHashMap<>();
@@ -93,6 +95,7 @@ public class ParcoursTools {
         raw.put("onStartDossierStatus", onStartDossierStatus == null || onStartDossierStatus.isBlank() ? null : onStartDossierStatus.strip());
         raw.put("steps", steps == null ? List.of() : steps);
         raw.put("dossierTypeCode", dossierTypeCode);
+        raw.put("closeDossierOnEnd", closeDossierOnEnd);
         ParcoursDefinition definition = objectMapper.convertValue(raw, ParcoursDefinition.class);
         if (Boolean.TRUE.equals(dryRun)) {
             var preview = compile.preview(actor, parcoursKey, label, definition);

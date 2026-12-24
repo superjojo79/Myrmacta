@@ -14,6 +14,7 @@ import be.myrmacta.domain.notification.port.in.SendNotificationUseCase;
 import be.myrmacta.domain.user.port.in.UserGroupsUseCase;
 import be.myrmacta.domain.user.port.out.KnownUserRepository;
 import be.myrmacta.domain.workflow.port.in.CompleteTaskUseCase;
+import be.myrmacta.domain.workflow.port.in.CompleteWorkflowLinkUseCase;
 import be.myrmacta.domain.workflow.port.in.DeployBpmnProcessUseCase;
 import be.myrmacta.domain.workflow.port.in.DeployDecisionTableUseCase;
 import be.myrmacta.domain.workflow.port.in.GetBpmnDraftUseCase;
@@ -47,6 +48,7 @@ import be.myrmacta.domain.workflow.port.out.WorkflowTaskInboxPort;
 import be.myrmacta.domain.workflow.port.out.WorkflowTypeConfigRepository;
 import be.myrmacta.domain.workflow.port.out.WorkflowVisualizationPort;
 import be.myrmacta.domain.workflow.usecase.CompleteTaskUseCaseImpl;
+import be.myrmacta.domain.workflow.usecase.CompleteWorkflowLinkUseCaseImpl;
 import be.myrmacta.domain.workflow.usecase.DeployBpmnProcessUseCaseImpl;
 import be.myrmacta.domain.workflow.usecase.DeployDecisionTableUseCaseImpl;
 import be.myrmacta.domain.workflow.usecase.GetBpmnDraftUseCaseImpl;
@@ -66,6 +68,7 @@ import be.myrmacta.domain.workflow.usecase.TaskQuestionSchemaUseCaseImpl;
 import be.myrmacta.domain.workflow.usecase.UpdateWorkflowLinkStatusUseCaseImpl;
 import be.myrmacta.domain.workflow.usecase.WorkflowLinkVisualizationUseCaseImpl;
 import be.myrmacta.domain.workflow.usecase.WorkflowTypeConfigUseCaseImpl;
+import be.myrmacta.infrastructure.flowable.ProcessCompletionEventListener;
 import be.myrmacta.infrastructure.flowable.WorkflowStateEventListener;
 import org.flowable.dmn.spring.SpringDmnEngineConfiguration;
 import org.flowable.spring.boot.EngineConfigurationConfigurer;
@@ -81,11 +84,22 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class WorkflowConfig {
 
     @Bean
-    AttachWorkflowUseCaseImpl attachWorkflowUseCaseImpl(
+    CompleteWorkflowLinkUseCase completeWorkflowLinkUseCase(
             DossierWorkflowLinkRepository linkRepository,
             DossierRepository dossierRepository,
             WorkflowTypeConfigRepository configRepository) {
-        return new AttachWorkflowUseCaseImpl(linkRepository, dossierRepository, configRepository);
+        return new CompleteWorkflowLinkUseCaseImpl(linkRepository, dossierRepository, configRepository);
+    }
+
+    @Bean
+    AttachWorkflowUseCaseImpl attachWorkflowUseCaseImpl(
+            DossierWorkflowLinkRepository linkRepository,
+            DossierRepository dossierRepository,
+            WorkflowTypeConfigRepository configRepository,
+            WorkflowEnginePort workflowEngine,
+            CompleteWorkflowLinkUseCase completeWorkflowLink) {
+        return new AttachWorkflowUseCaseImpl(
+                linkRepository, dossierRepository, configRepository, workflowEngine, completeWorkflowLink);
     }
 
     @Bean
@@ -364,8 +378,10 @@ public class WorkflowConfig {
     }
 
     @Bean
-    ProcessEngineConfigurationConfigurer workflowStateEventListenerConfigurer(WorkflowStateEventListener listener) {
-        return configuration -> configuration.setEventListeners(java.util.List.of(listener));
+    ProcessEngineConfigurationConfigurer workflowStateEventListenerConfigurer(
+            WorkflowStateEventListener listener, ProcessCompletionEventListener completionListener) {
+        // La clôture du lien d'abord : la notification qui suit annonce alors le statut final.
+        return configuration -> configuration.setEventListeners(java.util.List.of(completionListener, listener));
     }
 
     // TODO §61 (introduction-dmn), M11/M12 -- works around a real, reproducible crash found while

@@ -38,6 +38,8 @@ export interface ParcoursDefinition {
   steps: ParcoursStep[]
   /** Type de dossier sur lequel on travaille (aide à la saisie : ses champs) ; absent du BPMN compilé. */
   dossierTypeCode?: string | null
+  /** Le dossier passe à « clos » (irréversible) à la fin du parcours ; absent : non. */
+  closeDossierOnEnd?: boolean | null
 }
 
 export interface ParcoursSummary {

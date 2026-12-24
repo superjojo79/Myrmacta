@@ -7,6 +7,7 @@ import be.myrmacta.domain.notification.template.port.out.NotificationTemplateRen
 import be.myrmacta.infrastructure.config.NotificationTemplateProperties;
 import be.myrmacta.infrastructure.document.ExpressionLimits;
 import be.myrmacta.infrastructure.document.SafeHtmlTemplateEngineFactory;
+import be.myrmacta.infrastructure.document.TemplateMoney;
 import be.myrmacta.infrastructure.document.ThymeleafPreprocessing;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
@@ -58,8 +59,16 @@ public class ThymeleafNotificationTemplateRenderer implements NotificationTempla
     private final int renderedSubjectMaxChars;
     private final int renderedMaxBytes;
 
+    private final Locale defaultLocale;
+
     public ThymeleafNotificationTemplateRenderer(NotificationTemplateProperties properties) {
+        this(properties, Locale.FRENCH);
+    }
+
+    /** @param defaultLocale langue des montants d'un gabarit qui n'en déclare aucune (celle du tenant) */
+    public ThymeleafNotificationTemplateRenderer(NotificationTemplateProperties properties, Locale defaultLocale) {
         Objects.requireNonNull(properties, "properties");
+        this.defaultLocale = Objects.requireNonNull(defaultLocale, "defaultLocale");
         this.limits = new ExpressionLimits(
                 properties.utilityMaxSize(),
                 properties.stringMaxChars(),
@@ -103,11 +112,12 @@ public class ThymeleafNotificationTemplateRenderer implements NotificationTempla
         return new RenderedNotification(subject, textBody, htmlBody);
     }
 
-    private static Context context(NotificationTemplate template, Map<String, Object> model) {
+    private Context context(NotificationTemplate template, Map<String, Object> model) {
         Locale locale = template.locale() == null ? Locale.ROOT : Locale.forLanguageTag(template.locale());
         Context context = new Context(locale);
         if (model != null) {
-            context.setVariables(model);
+            context.setVariables(TemplateMoney.localize(
+                    model, template.locale() == null ? defaultLocale : locale));
         }
         return context;
     }

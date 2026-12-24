@@ -75,3 +75,9 @@ modèles ajoutent à ceux en service ceux qui n'ont qu'un brouillon ; la publica
 
 Une connexion (`connectorInstanceId`) et une table de décision (`decisionTableReferenceKey`) se créent aussi depuis les
 étapes de l'assistant (§189). L'aperçu d'un parcours qui cite une table non publiée répond `problem`, sans erreur serveur.
+
+## 10. Fin du parcours (§190)
+
+`next`, `defaultNext` et la cible d'une branche acceptent `end`. La fin du processus clôt le lien dossier/workflow
+(spec 05). `closeDossierOnEnd` ajoute avant la fin une étape `closeDossierAtEnd` (identifiant réservé) qui passe le
+dossier à `CLOTURE` ; `allowedDossierStatuses` ne doit alors pas contenir `DRAFT`.

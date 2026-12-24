@@ -3,9 +3,11 @@ package be.myrmacta.infrastructure.document;
 import be.myrmacta.domain.document.model.TemplateProcessingException;
 import be.myrmacta.domain.document.port.out.HtmlTemplateProcessor;
 import be.myrmacta.infrastructure.config.DocumentTemplateCostProperties;
+import be.myrmacta.infrastructure.config.I18nProperties;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.io.Writer;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,13 +22,24 @@ public class ThymeleafHtmlTemplateProcessor implements HtmlTemplateProcessor {
     private final TemplateEngine templateEngine;
     private final ExpressionLimits limits;
 
+    private final Locale defaultLocale;
+
     public ThymeleafHtmlTemplateProcessor() {
         this(DocumentTemplateCostProperties.defaults());
     }
 
-    @Autowired
     public ThymeleafHtmlTemplateProcessor(DocumentTemplateCostProperties properties) {
+        this(properties, Locale.FRENCH);
+    }
+
+    @Autowired
+    ThymeleafHtmlTemplateProcessor(DocumentTemplateCostProperties properties, I18nProperties i18n) {
+        this(properties, i18n.locale());
+    }
+
+    private ThymeleafHtmlTemplateProcessor(DocumentTemplateCostProperties properties, Locale defaultLocale) {
         Objects.requireNonNull(properties, "properties");
+        this.defaultLocale = defaultLocale;
         this.limits = new ExpressionLimits(
                 properties.utilityMaxSize(),
                 properties.stringMaxChars(),
@@ -37,6 +50,11 @@ public class ThymeleafHtmlTemplateProcessor implements HtmlTemplateProcessor {
 
     @Override
     public String process(String htmlContent, Map<String, Object> variables) {
+        return process(htmlContent, variables, null);
+    }
+
+    @Override
+    public String process(String htmlContent, Map<String, Object> variables, String locale) {
         Objects.requireNonNull(htmlContent, "htmlContent");
         if (ThymeleafPreprocessing.containsExecutable(HtmlEscape.unescapeHtml(htmlContent))) {
             throw new TemplateProcessingException(
@@ -45,7 +63,8 @@ public class ThymeleafHtmlTemplateProcessor implements HtmlTemplateProcessor {
         try (ExpressionLimits.Scope ignored = limits.begin()) {
             Context context = new Context();
             if (variables != null) {
-                context.setVariables(variables);
+                context.setVariables(TemplateMoney.localize(
+                        variables, locale == null ? defaultLocale : Locale.forLanguageTag(locale)));
             }
             StringWriter out = new StringWriter();
             templateEngine.process(htmlContent, context, new ResetOnWrite(out));

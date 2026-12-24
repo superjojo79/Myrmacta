@@ -15,13 +15,17 @@ import java.util.regex.Pattern;
  *
  * <p>{@code dossierTypeCode} (facultatif) nomme le type de dossier sur lequel le concepteur travaille : il sert à proposer les champs
  * de ce type dans les formules et les correspondances. Il n'entre pas dans le BPMN compilé.
+ *
+ * <p>{@code closeDossierOnEnd} (registre §190) : le dossier passe à {@code CLOTURE} quand le parcours atteint sa fin. Absent
+ * (parcours enregistrés avant) vaut « non » : une clôture ne se défait pas.
  */
 public record ParcoursDefinition(
         List<WorkflowStatusDefinition> statuses,
         List<DossierStatus> allowedDossierStatuses,
         DossierStatus onStartDossierStatus,
         List<Step> steps,
-        String dossierTypeCode) {
+        String dossierTypeCode,
+        Boolean closeDossierOnEnd) {
 
     /** Même forme que {@code DossierType.code}. */
     private static final Pattern DOSSIER_TYPE_CODE = Pattern.compile("[A-Za-z0-9_-]{1,64}");
@@ -30,6 +34,16 @@ public record ParcoursDefinition(
             List<WorkflowStatusDefinition> statuses, List<DossierStatus> allowedDossierStatuses, DossierStatus onStartDossierStatus,
             List<Step> steps) {
         this(statuses, allowedDossierStatuses, onStartDossierStatus, steps, null);
+    }
+
+    public ParcoursDefinition(
+            List<WorkflowStatusDefinition> statuses, List<DossierStatus> allowedDossierStatuses, DossierStatus onStartDossierStatus,
+            List<Step> steps, String dossierTypeCode) {
+        this(statuses, allowedDossierStatuses, onStartDossierStatus, steps, dossierTypeCode, null);
+    }
+
+    public boolean closesDossierOnEnd() {
+        return Boolean.TRUE.equals(closeDossierOnEnd);
     }
 
     public static final int MAX_STEPS = 60;

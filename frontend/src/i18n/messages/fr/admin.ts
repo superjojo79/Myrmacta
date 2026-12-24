@@ -266,6 +266,7 @@ export default {
     errors: { load: 'Chargement impossible', create: 'Création impossible', save: 'Enregistrement du schéma impossible', remove: 'Suppression impossible' },
   },
   setup: {
+    leave: 'Des étapes ne sont pas enregistrées. Quitter l’assistant et les perdre ?',
     title: 'Mettre en service un type de dossier',
     intro: 'Huit étapes ; les connexions, les documents, les notifications et le suivi sont facultatifs. Le type reste inactif jusqu’à la dernière, et l’assistant se reprend à tout moment.',
     tabs: { dossier: '1. Le dossier', actors: '2. Les acteurs', connections: '3. Les connexions', documents: '4. Les documents', notifications: '5. Les notifications', steps: '6. Les étapes', followUp: '7. Le suivi', launch: '8. La mise en service' },
@@ -334,6 +335,7 @@ export default {
       error: 'Opération sur les gabarits impossible',
     },
     connections: {
+      inactive: 'La connexion est active dès sa création. Tant que le type n’est pas mis en service, ce qu’elle reçoit ne crée aucun dossier.',
       help: 'Les systèmes externes que les étapes appellent. Les secrets sont enregistrés chiffrés et ne sont plus jamais affichés. Une connexion sert à toute l’instance. Étape facultative.',
       all: 'Gérer les connecteurs (modifier, contrats)',
       name: 'Nom de la connexion',
@@ -368,6 +370,7 @@ export default {
       error: 'Enregistrement du suivi impossible',
     },
     launch: {
+      unsaved: 'Des étapes modifiées ne sont pas enregistrées : retournez à l’onglet « Les étapes » pour les enregistrer.',
       templates: 'Modèles en brouillon utilisés par les étapes :',
       templatesChanged: 'Les modèles des étapes ont changé depuis l’affichage : relisez la liste puis relancez.',
       unresolved: 'L’étape « {step} » ne trouverait pas le modèle {key} (langue {locale}, variante {variant}) : réglez la langue ou la variante de l’étape, ou cochez la version à activer.',

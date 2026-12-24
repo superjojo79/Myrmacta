@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onActivated, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import {
@@ -106,6 +106,12 @@ function create() {
 }
 
 onMounted(() => run(load))
+// La saisie est conservée d'un onglet à l'autre : au retour, seule la liste est relue.
+let firstActivation = true
+onActivated(() => {
+  if (!firstActivation) load().catch(() => {})
+  firstActivation = false
+})
 </script>
 
 <template>

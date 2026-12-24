@@ -684,3 +684,76 @@ describe('§189 — suivi', () => {
     expect(wrapper.find('[data-testid="setup-launch"]').exists()).toBe(true)
   })
 })
+
+describe('§191 — corrections après l’essai réel', () => {
+  const inbound = {
+    type: 'imap', label: 'IMAP', capabilities: [],
+    configSchema: ['processKey', 'dossierTypeCode'].map((name) => ({ name, label: name, type: 'STRING' as const, required: true })),
+  }
+  const value = (wrapper: Awaited<ReturnType<typeof open>>['wrapper'], id: string) => (wrapper.get(`[data-testid="${id}"]`).element as HTMLInputElement).value
+
+  beforeEach(() => {
+    vi.mocked(dossierTypes.listAllDossierTypes).mockResolvedValue([conge])
+    vi.mocked(dossierTypes.listDossierTypeGroupAccess).mockResolvedValue([{ groupCode: 'RH', permission: 'EDIT' }])
+  })
+
+  it('prefills the process key and the type of an inbound connection, also after a creation', async () => {
+    vi.mocked(admin.listConnectorDefinitions).mockResolvedValue([inbound])
+    vi.mocked(admin.createConnector).mockResolvedValue({ id: 'c1', name: 'Boîte' } as never)
+    const { wrapper } = await open('/admin/setup/CONGE')
+    await click(wrapper, 'setup-tab-connections')
+    expect(value(wrapper, 'connector-config-field-processKey')).toBe('conge')
+    expect(value(wrapper, 'connector-config-field-dossierTypeCode')).toBe('CONGE')
+    expect(wrapper.find('[data-testid="setup-connection-inactive"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="setup-connection-name"]').setValue('Boîte')
+    await wrapper.get('[data-testid="setup-connection-create"]').element.closest('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(admin.createConnector).toHaveBeenCalledWith(expect.objectContaining({ config: { processKey: 'conge', dossierTypeCode: 'CONGE' } }))
+    expect(value(wrapper, 'connector-config-field-processKey')).toBe('conge')
+  })
+
+  it('keeps unsaved steps across tabs and refuses to launch without them', async () => {
+    vi.mocked(parcours.getParcours).mockResolvedValue(stored)
+    vi.mocked(parcours.saveParcours).mockResolvedValue({ ...stored, version: 4 })
+    const { wrapper } = await open('/admin/setup/CONGE')
+    await click(wrapper, 'setup-tab-steps')
+    await click(wrapper, 'step-add')
+    const steps = () => wrapper.findAll('[data-testid="step-remove"]').length
+    expect(steps()).toBe(2)
+    await click(wrapper, 'setup-tab-launch')
+    expect(wrapper.find('[data-testid="setup-unsaved"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="setup-go"]').attributes('disabled')).toBeDefined()
+    await click(wrapper, 'setup-tab-steps')
+    expect(steps()).toBe(2)
+    await wrapper.get('[data-testid="setup-next"]').element.closest('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    await click(wrapper, 'setup-tab-launch')
+    expect(wrapper.find('[data-testid="setup-unsaved"]').exists()).toBe(false)
+  })
+
+  it('asks before leaving the wizard with unsaved steps', async () => {
+    vi.mocked(parcours.getParcours).mockResolvedValue(stored)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const { wrapper, router } = await open('/admin/setup/CONGE')
+    await click(wrapper, 'setup-tab-steps')
+    await router.push('/admin/connectors')
+    expect(confirm).not.toHaveBeenCalled()
+    await router.push('/admin/setup/CONGE')
+    await flushPromises()
+    await click(wrapper, 'setup-tab-steps')
+    await click(wrapper, 'step-add')
+    await router.push('/admin/connectors')
+    expect(confirm).toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/admin/setup/CONGE')
+    confirm.mockRestore()
+  })
+
+  it('keeps a half-written e-mail template across tabs', async () => {
+    const { wrapper } = await open('/admin/setup/CONGE')
+    await click(wrapper, 'setup-tab-notifications')
+    await wrapper.get('[data-testid="setup-notification-subject"]').setValue('Bonjour')
+    await click(wrapper, 'setup-tab-actors')
+    await click(wrapper, 'setup-tab-notifications')
+    expect(value(wrapper, 'setup-notification-subject')).toBe('Bonjour')
+  })
+})

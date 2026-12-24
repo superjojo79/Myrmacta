@@ -268,6 +268,7 @@ const admin: typeof fr = {
     errors: { load: 'Unable to load', create: 'Unable to create', save: 'Unable to save the schema', remove: 'Unable to delete' },
   },
   setup: {
+    leave: 'Some steps are not saved. Leave the assistant and lose them?',
     title: 'Set up a dossier type',
     intro: 'Eight steps; connections, documents, notifications and follow-up are optional. The type stays inactive until the last one, and the assistant can be resumed at any time.',
     tabs: { dossier: '1. The dossier', actors: '2. The people', connections: '3. Connections', documents: '4. Documents', notifications: '5. Notifications', steps: '6. Steps', followUp: '7. Follow-up', launch: '8. Go live' },
@@ -336,6 +337,7 @@ const admin: typeof fr = {
       error: 'E-mail template operation failed',
     },
     connections: {
+      inactive: 'The connection is active as soon as it is created. Until the type is in service, what it receives creates no dossier.',
       help: 'The external systems the steps call. Secrets are stored encrypted and never shown again. A connection serves the whole instance. Optional step.',
       all: 'Manage connectors (edit, contracts)',
       name: 'Connection name',
@@ -370,6 +372,7 @@ const admin: typeof fr = {
       error: 'The follow-up could not be saved',
     },
     launch: {
+      unsaved: 'Some edited steps are not saved: go back to the Steps tab and save them.',
       templates: 'Draft templates used by the steps:',
       templatesChanged: 'The templates used by the steps changed since they were displayed: review the list and try again.',
       unresolved: 'Step “{step}” would not find template {key} (language {locale}, variant {variant}): set the language or variant on the step, or tick the version to activate.',

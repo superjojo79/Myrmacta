@@ -166,6 +166,15 @@ Un libellé déjà enregistré ne change pas (D-I18N-DOSSIER-TEXT, issue #131).
 
 ---
 
+## Échec à l'exécution et aperçu (§191)
+
+`DocumentGenerationTask` traduit un modèle absent ou un rendu en échec en `DocumentStepFailedException` : 422 à la
+complétion, tâche inchangée (incident si l'étape est asynchrone). Le message porte la clé du modèle et, quand elle vient
+de l'évaluateur Myrmacta, l'expression en cause (`TemplateFailureReason`). L'aperçu reçoit des valeurs d'exemple pour
+les champs du type.
+
+---
+
 ## Port domaine
 
 ```java

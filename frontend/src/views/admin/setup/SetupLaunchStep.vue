@@ -13,7 +13,7 @@ import { activate, fingerprint, planTemplates, toActivate, unresolved, type Temp
 import { readProcess, type TypeProcess } from './useProcess'
 
 /** §187 — étape 4 : relecture, publication du processus puis activation du type, seulement si rien d'autre ne bloque. */
-const props = defineProps<{ type: DossierType }>()
+const props = defineProps<{ type: DossierType; unsaved?: boolean }>()
 const emit = defineEmits<{ saved: [DossierType] }>()
 const { t } = useI18n()
 
@@ -41,7 +41,7 @@ const needsConfirmation = computed(() => replaces.value || !!draft.value || (!!p
 const missing = computed(() => unresolved(plan.value, chosen.value))
 const hasProcess = computed(() => !!process.value && (!!process.value.parcours || process.value.external))
 const canLaunch = computed(() =>
-  !busy.value && planLoaded.value && !missing.value.length && hasProcess.value && !preview.value?.problem && (!needsConfirmation.value || confirmed.value))
+  !busy.value && !props.unsaved && planLoaded.value && !missing.value.length && hasProcess.value && !preview.value?.problem && (!needsConfirmation.value || confirmed.value))
 
 async function load() {
   planLoaded.value = false
@@ -118,6 +118,7 @@ onMounted(() => load().catch(fail))
   <div data-testid="setup-launch">
     <p v-if="error" class="error" role="alert" data-testid="setup-error">{{ error }}</p>
     <p v-if="process && !hasProcess" data-testid="setup-no-process">{{ t('admin.setup.launch.noProcess') }}</p>
+    <p v-if="unsaved" class="warn" role="alert" data-testid="setup-unsaved">{{ t('admin.setup.launch.unsaved') }}</p>
     <p v-if="process?.external">{{ t('admin.setup.launch.external') }}</p>
 
     <template v-if="preview">

@@ -263,6 +263,10 @@ class UiAppApiController {
             response = notFound();
         } catch (IllegalArgumentException e) {
             response = ResponseEntity.status(HttpStatus.BAD_REQUEST).cacheControl(CacheControl.noStore()).build();
+        } catch (be.myrmacta.domain.document.model.DocumentStepFailedException
+                | be.myrmacta.domain.notification.model.NotificationValidationException e) {
+            // une étape du processus n'a pas pu s'exécuter : rien n'est écrit, et le détail reste côté administration
+            response = ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).cacheControl(CacheControl.noStore()).build();
         }
         SecurityAuditLog.uiAppApi(who.userId(), id, operation, String.valueOf(response.getStatusCode().value()), dossierId);
         return response;

@@ -70,8 +70,9 @@ public class ThymeleafHtmlTemplateProcessor implements HtmlTemplateProcessor {
             templateEngine.process(htmlContent, context, new ResetOnWrite(out));
             return out.toString();
         } catch (RuntimeException ex) {
+            // La raison courte d'abord : le message de Thymeleaf recopie le modèle entier et tait la variable.
             throw new TemplateProcessingException(
-                    "Failed to process Thymeleaf template: " + ex.getMessage(), ex);
+                    "Failed to process Thymeleaf template: " + TemplateFailureReason.of(ex).orElse(ex.getMessage()), ex);
         } catch (StackOverflowError | OutOfMemoryError ex) {
             throw new TemplateProcessingException(
                     "Failed to process Thymeleaf template: the template is too expensive to render", ex);

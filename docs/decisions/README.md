@@ -208,6 +208,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 188 | [Assistant de mise en service : documents et notifications](188-assistant-documents-et-notifications.md) | clos | — |
 | 189 | [Assistant de mise en service : connexions, tables de décision et suivi](189-assistant-connexions-tables-et-suivi.md) | clos | — |
 | 190 | [Fin d'un processus, clôture du dossier et montants dans les gabarits](190-fin-de-processus-et-montants.md) | clos | — |
+| 191 | [Saisie conservée, connexions préremplies, aperçu et modèle de document fautif](191-saisie-connexions-apercu-et-modele-fautif.md) | clos | — |
 
 ## Sections de l'ancien registre
 

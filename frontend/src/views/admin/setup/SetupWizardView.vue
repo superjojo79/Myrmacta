@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRoute, useRouter } from 'vue-router'
 import { listAllDossierTypes } from '@/api/dossierTypes'
 import { toProblemDetail } from '@/api/http'
 import type { DossierType } from '@/api/types'
@@ -21,6 +21,11 @@ import SetupStepsStep from './SetupStepsStep.vue'
 const STEPS = ['dossier', 'actors', 'connections', 'documents', 'notifications', 'steps', 'followUp', 'launch'] as const
 type Step = (typeof STEPS)[number]
 
+/** Les étapes où l'on rédige : leur saisie survit au changement d'onglet. Les autres se relisent à chaque fois. */
+const KEPT = ['SetupDossierStep', 'SetupStepsStep', 'SetupDocumentPanel', 'SetupNotificationPanel']
+/** Étapes sans bouton propre pour continuer, avec l'étape qui suit. */
+const FOLLOWING: Partial<Record<Step, Step>> = { connections: 'documents', documents: 'notifications', notifications: 'steps' }
+
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -30,6 +35,8 @@ const type = ref<DossierType | null>(null)
 const current = ref<Step>('dossier')
 const loading = ref(true)
 const error = ref<string | null>(null)
+/** Des étapes modifiées et pas encore enregistrées : la mise en service ne les publierait pas. */
+const unsaved = ref(false)
 
 const routeCode = () => String(route.params.code || '')
 
@@ -40,6 +47,7 @@ watch(routeCode, async (code) => {
   error.value = null
   type.value = null
   current.value = 'dossier'
+  unsaved.value = false
   try {
     types.value = await listAllDossierTypes()
     if (code !== routeCode()) return
@@ -51,6 +59,15 @@ watch(routeCode, async (code) => {
     loading.value = false
   }
 }, { immediate: true })
+
+const mayLeave = () => !unsaved.value || window.confirm(t('admin.setup.leave'))
+onBeforeRouteLeave(mayLeave)
+onBeforeRouteUpdate((to) => String(to.params.code || '') === routeCode() || mayLeave())
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (unsaved.value) event.preventDefault()
+}
+window.addEventListener('beforeunload', beforeUnload)
+onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 
 async function dossierSaved(saved: DossierType) {
   type.value = saved
@@ -75,23 +92,19 @@ async function dossierSaved(saved: DossierType) {
     </ol>
 
     <template v-if="!loading && (type || !routeCode())">
-      <SetupDossierStep v-if="current === 'dossier'" :type="type" @saved="dossierSaved" />
-      <SetupActorsStep v-else-if="current === 'actors'" :type="type!" @next="current = 'connections'" />
-      <template v-else-if="current === 'connections'">
-        <SetupConnectionPanel />
-        <button type="button" data-testid="setup-next" @click="current = 'documents'">{{ t('admin.setup.continue') }}</button>
-      </template>
-      <template v-else-if="current === 'documents'">
-        <SetupDocumentPanel :type="type!" />
-        <button type="button" data-testid="setup-next" @click="current = 'notifications'">{{ t('admin.setup.continue') }}</button>
-      </template>
-      <template v-else-if="current === 'notifications'">
-        <SetupNotificationPanel :type="type!" />
-        <button type="button" data-testid="setup-next" @click="current = 'steps'">{{ t('admin.setup.continue') }}</button>
-      </template>
-      <SetupStepsStep v-else-if="current === 'steps'" :type="type!" @next="current = 'followUp'" />
-      <SetupFollowUpStep v-else-if="current === 'followUp'" :type="type!" @saved="type = $event" @next="current = 'launch'" />
-      <SetupLaunchStep v-else :type="type!" @saved="type = $event" />
+      <KeepAlive :include="KEPT">
+        <SetupDossierStep v-if="current === 'dossier'" :type="type" @saved="dossierSaved" />
+        <SetupActorsStep v-else-if="current === 'actors'" :type="type!" @next="current = 'connections'" />
+        <SetupConnectionPanel v-else-if="current === 'connections'" :type="type!" />
+        <SetupDocumentPanel v-else-if="current === 'documents'" :type="type!" />
+        <SetupNotificationPanel v-else-if="current === 'notifications'" :type="type!" />
+        <SetupStepsStep v-else-if="current === 'steps'" :type="type!" @unsaved="unsaved = $event" @next="current = 'followUp'" />
+        <SetupFollowUpStep v-else-if="current === 'followUp'" :type="type!" @saved="type = $event" @next="current = 'launch'" />
+        <SetupLaunchStep v-else :type="type!" :unsaved="unsaved" @saved="type = $event" />
+      </KeepAlive>
+      <button v-if="FOLLOWING[current]" type="button" data-testid="setup-next" @click="current = FOLLOWING[current]!">
+        {{ t('admin.setup.continue') }}
+      </button>
 
       <section v-if="!type && types.length" data-testid="setup-resume">
         <h2>{{ t('admin.setup.resume') }}</h2>

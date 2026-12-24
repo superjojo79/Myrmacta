@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { createDocumentTemplate, listDocumentTemplates } from '@/api/admin'
@@ -63,7 +63,14 @@ async function create() {
   }
 }
 
-onMounted(() => load().catch((err) => (error.value = toProblemDetail(err).detail ?? t('admin.setup.documents.error'))))
+const refresh = () => load().catch((err) => (error.value = toProblemDetail(err).detail ?? t('admin.setup.documents.error')))
+onMounted(refresh)
+// La saisie est conservée d'un onglet à l'autre : au retour, seule la liste est relue.
+let firstActivation = true
+onActivated(() => {
+  if (!firstActivation) refresh()
+  firstActivation = false
+})
 </script>
 
 <template>

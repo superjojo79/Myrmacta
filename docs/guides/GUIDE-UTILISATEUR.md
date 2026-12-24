@@ -75,8 +75,11 @@ Pour un type simple, l'assistant évite de passer d'écran en écran. Huit étap
 2. **Les acteurs** : les groupes qui traitent et ceux qui consultent, créés et peuplés sur place. Au moins un groupe doit
    pouvoir traiter. Un groupe sert à tous les types qui lui sont ouverts : ses membres valent partout.
 3. **Les connexions** : connecteurs vers les systèmes externes. Les secrets sont enregistrés chiffrés et ne sont plus
-   jamais affichés. Une connexion vaut pour toute l'instance et sa création est immédiate.
-4. **Les documents** : modèles créés en **brouillon**, avec les champs du type, une langue, une variante et un aperçu.
+   jamais affichés. Une connexion vaut pour toute l'instance et sa création est immédiate. Pour une connexion entrante, la
+   clé de processus et le type sont préremplis ; tant que le type n'est pas mis en service, ce qu'elle reçoit ne crée
+   aucun dossier.
+4. **Les documents** : modèles créés en **brouillon**, avec les champs du type, une langue, une variante et un aperçu
+   rempli de valeurs d'exemple.
 5. **Les notifications** : gabarits d'e-mail créés en **brouillon**, avec les mêmes champs (hors champs sensibles) et un
    aperçu sur des valeurs d'exemple ; rien n'est envoyé.
 6. **Les étapes** : le même éditeur que le concepteur de parcours (§14). Un formulaire, un modèle de document, un
@@ -98,6 +101,11 @@ Pour un type simple, l'assistant évite de passer d'écran en écran. Huit étap
 
 **Destinataire lu dans le dossier.** Avec `dossierField:` ou `variable:`, la personne qui remplit la valeur choisit à
 qui part le message, donc qui reçoit les champs que le gabarit cite.
+
+Ce qui est en cours de saisie (dossier, documents, notifications, étapes) reste en place quand on change d'onglet. Des
+étapes non enregistrées bloquent la mise en service, et quitter l'assistant demande confirmation. Si un modèle de
+document ne se rend pas au moment de générer le PDF, la tâche reste ouverte et l'écran nomme le modèle et la variable
+fautive : corriger le modèle, activer la nouvelle version, puis compléter la tâche.
 
 L'assistant n'enregistre rien de propre : on le reprend à tout moment en choisissant le type dans la liste. Il ne modifie
 pas un processus qui ne vient pas d'un parcours (éditeur BPMN) ; il contrôle et active alors seulement le type. Les

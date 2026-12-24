@@ -41,7 +41,7 @@ describe('templateFields', () => {
       'facultatif',
     )
     expect(found.scalars.map((s) => s.value)).toEqual([
-      'dossierFields.prix.amount', 'dossierFields.prix.currency',
+      'dossierFields.prix', 'dossierFields.prix.amount', 'dossierFields.prix.currency',
       'dossierFields.ref.system', 'dossierFields.ref.id', 'dossierFields.ref.label',
     ])
     expect(found.lists).toEqual([

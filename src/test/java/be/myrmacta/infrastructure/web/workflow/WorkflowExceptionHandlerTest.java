@@ -3,6 +3,7 @@ package be.myrmacta.infrastructure.web.workflow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import be.myrmacta.domain.document.model.DocumentStepFailedException;
 import be.myrmacta.domain.dossier.model.AccessDeniedException;
 import be.myrmacta.domain.dossier.model.DossierWorkflowLinkNotFoundException;
 import be.myrmacta.domain.notification.model.NotificationValidationException;
@@ -30,6 +31,16 @@ class WorkflowExceptionHandlerTest {
         assertThat(problem.getStatus()).isEqualTo(422);
         assertThat(problem.getTitle()).isEqualTo("Workflow step failed");
         assertThat(problem.getDetail()).contains("dossierField:email");
+    }
+
+    @Test
+    void handlesAFailedDocumentStep_as422WithTheDocumentNamed() {
+        var problem = handler.handleDocumentStepFailed(
+                new DocumentStepFailedException("documentType contrat: Unknown template variable: x"));
+
+        assertThat(problem.getStatus()).isEqualTo(422);
+        assertThat(problem.getTitle()).isEqualTo("Workflow step failed");
+        assertThat(problem.getDetail()).contains("contrat");
     }
 
     @Test

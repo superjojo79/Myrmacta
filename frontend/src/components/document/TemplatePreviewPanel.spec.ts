@@ -42,4 +42,22 @@ describe('TemplatePreviewPanel', () => {
     wrapper.unmount()
     vi.useRealTimers()
   })
+
+  it('previews with sample values of the type fields, a typed value winning', async () => {
+    vi.useFakeTimers()
+    const fields = [
+      { name: 'montant', label: 'Montant', type: 'NUMBER' as const, required: true },
+      { name: 'motif', label: 'Motif', type: 'STRING' as const, required: false },
+    ]
+    const wrapper = mount(TemplatePreviewPanel, { props: { htmlContent: '<p>[[${dossierFields.montant}]]</p>', fields } })
+    await vi.advanceTimersByTimeAsync(400)
+    expect(previewHtml).toHaveBeenLastCalledWith(
+      expect.objectContaining({ variables: { dossierFields: { montant: 100, motif: 'Motif' } } }), expect.anything())
+    await wrapper.get('textarea').setValue('{"dossierFields":{"montant":7}}')
+    await vi.advanceTimersByTimeAsync(400)
+    expect(previewHtml).toHaveBeenLastCalledWith(
+      expect.objectContaining({ variables: { dossierFields: { montant: 7, motif: 'Motif' } } }), expect.anything())
+    wrapper.unmount()
+    vi.useRealTimers()
+  })
 })

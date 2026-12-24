@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { listDossierTypeGroupAccess } from '@/api/dossierTypes'
@@ -21,7 +21,7 @@ import { readProcess } from './useProcess'
 
 /** §187 — étape 3 : les étapes, avec l'éditeur du concepteur de parcours et la création de formulaire sur place. */
 const props = defineProps<{ type: DossierType }>()
-const emit = defineEmits<{ next: [] }>()
+const emit = defineEmits<{ next: []; unsaved: [boolean] }>()
 const { t } = useI18n()
 
 const definition = ref<ParcoursDefinition | null>(null)
@@ -36,6 +36,10 @@ const editor = ref<InstanceType<typeof ParcoursStepsEditor> | null>(null)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const busy = ref(false)
+/** Les étapes telles que le serveur les connaît. */
+const saved = ref('')
+const snapshot = computed(() => (definition.value ? JSON.stringify(cleanedDefinition(definition.value)) : ''))
+watch(() => snapshot.value !== saved.value, (unsaved) => emit('unsaved', unsaved))
 /** Les panneaux de modèles ne sont montés qu'à l'ouverture : l'éditeur de document est lourd. */
 const open = ref({ connection: false, document: false, notification: false, decision: false })
 
@@ -57,18 +61,39 @@ async function run(operation: () => Promise<void>, fallback: string) {
   }
 }
 
-onMounted(() =>
-  run(async () => {
-    const access = await listDossierTypeGroupAccess(props.type.code)
-    editors.value = access.filter((a) => a.permission === 'EDIT').map((a) => a.groupCode)
+async function readAccess() {
+  const access = await listDossierTypeGroupAccess(props.type.code)
+  editors.value = access.filter((a) => a.permission === 'EDIT').map((a) => a.groupCode)
+}
+
+function load() {
+  return run(async () => {
+    await readAccess()
     const process = await readProcess(props.type.workflowKey)
     external.value = process.external
     if (process.external) return
     version.value = process.parcours?.version ?? null
     parcoursLabel.value = process.parcours?.label ?? props.type.label
-    definition.value = process.parcours?.definition ?? { ...blankDefinition(), dossierTypeCode: props.type.code }
-  }, 'admin.setup.steps.loadError'),
-)
+    const loaded = process.parcours?.definition ?? { ...blankDefinition(), dossierTypeCode: props.type.code }
+    saved.value = JSON.stringify(cleanedDefinition(loaded))
+    definition.value = loaded
+  }, 'admin.setup.steps.loadError')
+}
+
+onMounted(load)
+
+// L'étape reste en mémoire d'un onglet à l'autre : au retour, on relit ce que les autres onglets ont pu changer.
+let firstActivation = true
+onActivated(() => {
+  if (firstActivation) {
+    firstActivation = false
+  } else if (!definition.value) {
+    load()
+  } else {
+    editor.value?.reload()
+    run(readAccess, 'admin.setup.steps.loadError')
+  }
+})
 
 function createForm() {
   const problems = validateFieldDefinitions(formFields.value)
@@ -122,8 +147,10 @@ function save() {
   const current = definition.value
   if (!current) return
   return run(async () => {
-    const saved = await saveParcours(props.type.workflowKey, parcoursLabel.value, cleanedDefinition(current), version.value)
-    version.value = saved.version
+    const sent = cleanedDefinition(current)
+    const stored = await saveParcours(props.type.workflowKey, parcoursLabel.value, sent, version.value)
+    version.value = stored.version
+    saved.value = JSON.stringify(sent)
     emit('next')
   }, 'admin.setup.steps.saveError')
 }
@@ -166,7 +193,7 @@ function save() {
       </details>
       <details data-testid="setup-new-connection" @toggle="open.connection = ($event.target as HTMLDetailsElement).open">
         <summary>{{ t('admin.setup.connections.create') }}</summary>
-        <SetupConnectionPanel v-if="open.connection" @created="(id) => resourceCreated('CONNECTOR', id)" />
+        <SetupConnectionPanel v-if="open.connection" :type="type" @created="(id) => resourceCreated('CONNECTOR', id)" />
       </details>
       <details data-testid="setup-new-decision" @toggle="open.decision = ($event.target as HTMLDetailsElement).open">
         <summary>{{ t('admin.setup.decisions.create') }}</summary>

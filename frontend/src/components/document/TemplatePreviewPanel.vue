@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { shallowRef, watch } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useTemplatePreview } from '@/composables/useTemplatePreview'
 import { withSampleFields } from '@/components/expression/variables'
 import type { FieldDefinition } from '@/api/types'
@@ -41,9 +41,12 @@ function addFields() {
   variablesText.value = JSON.stringify(withSampleFields(variables.value, props.fields ?? []), null, 2)
 }
 
+// Sans valeurs d'exemple, le premier champ inséré ferait refuser l'aperçu (« variable inconnue »).
+const effective = computed(() => (props.fields?.length ? withSampleFields(variables.value, props.fields) : variables.value))
+
 const { html, pdfUrl, loading, error, previewPdf } = useTemplatePreview({
   htmlContent: () => props.htmlContent,
-  variables: () => variables.value,
+  variables: () => effective.value,
   enabled: () => parseError.value === null,
 })
 </script>

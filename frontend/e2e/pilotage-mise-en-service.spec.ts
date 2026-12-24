@@ -170,3 +170,37 @@ test('E2E-SETUP-2 a connection and a decision table are created from the steps',
   expect(published).toBe('bareme')
   expect(draftXml).toContain('id="bareme"')
 })
+
+test('E2E-SETUP-3 unsaved steps survive a tab change and an inbound connection knows its process', async ({ page }) => {
+  await mockSession(page)
+  const type = { id: 't9', tenantId: 't', code: 'CONGE', label: 'Congé', workflowKey: 'conge', active: false, fieldDefinitions: [] }
+  const emptyPage = { content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 }
+  const inbound = { type: 'imap', label: 'IMAP', capabilities: [], configSchema: ['processKey', 'dossierTypeCode'].map((name) => ({ name, label: name, type: 'STRING', required: true })) }
+
+  await page.route(/\/api\/(dossier-types|document-templates|notification-templates|parcours|user-groups|workflow-bpmn-deployments|admin\/drafts|task-question-schemas|connectors|connector-definitions)/, async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/dossier-types') return route.fulfill(json({ ...emptyPage, content: [type] }))
+    if (path === '/api/dossier-types/CONGE/group-acl') return route.fulfill(json([]))
+    if (path === '/api/connector-definitions') return route.fulfill(json({ ...emptyPage, totalPages: 1, content: [inbound] }))
+    if (path === '/api/connectors') return route.fulfill(json(emptyPage))
+    if (path === '/api/parcours/conge') return route.fulfill(json({ status: 404 }, 404))
+    if (path === '/api/parcours' || path === '/api/admin/drafts') return route.fulfill(json([]))
+    if (path === '/api/workflow-bpmn-deployments/conge/xml' || path === '/api/workflow-bpmn-deployments/info') return route.fulfill({ status: 204 })
+    if (path === '/api/task-question-schemas') return route.fulfill(json(emptyPage))
+    return route.fallback()
+  })
+
+  await openApp(page)
+  await page.getByRole('link', { name: 'Mise en service' }).click()
+  await page.getByRole('link', { name: 'Congé (CONGE)' }).click()
+  await page.getByTestId('setup-tab-connections').click()
+  await expect(page.getByTestId('connector-config-field-processKey')).toHaveValue('conge')
+  await expect(page.getByTestId('connector-config-field-dossierTypeCode')).toHaveValue('CONGE')
+
+  await page.getByTestId('setup-tab-steps').click()
+  await page.getByTestId('step-add').click()
+  await page.getByTestId('setup-tab-launch').click()
+  await expect(page.getByTestId('setup-unsaved')).toBeVisible()
+  await page.getByTestId('setup-tab-steps').click()
+  await expect(page.getByTestId('step-remove')).toHaveCount(1)
+})

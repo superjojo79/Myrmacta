@@ -5,7 +5,7 @@ import { RouterLink } from 'vue-router'
 import { createConnector, listConnectorDefinitions, listConnectors, type ConnectorDefinition } from '@/api/admin'
 import { toProblemDetail } from '@/api/http'
 import { listAllPages } from '@/api/page'
-import type { Connector } from '@/api/types'
+import type { Connector, DossierType } from '@/api/types'
 import ConnectorConfigForm from '@/components/connectors/ConnectorConfigForm.vue'
 import { configFromFormValues, defaultsFromSchema, schemaOf, type FormValues } from '@/components/connectors/connectorConfig'
 
@@ -13,6 +13,7 @@ import { configFromFormValues, defaultsFromSchema, schemaOf, type FormValues } f
  * §189 — création sur place d'une connexion, par l'API des connecteurs. Les secrets restent dans la mémoire de ce
  * composant le temps de la saisie : ni adresse, ni stockage du navigateur, et le serveur ne les renvoie jamais.
  */
+const props = defineProps<{ type: DossierType }>()
 const emit = defineEmits<{ created: [id: string] }>()
 const { t } = useI18n()
 
@@ -26,10 +27,21 @@ const notice = ref<string | null>(null)
 const busy = ref(false)
 
 const schema = computed(() => schemaOf(definitions.value, connectorType.value))
+const inbound = computed(() => schema.value.some((field) => field.name === 'processKey'))
+
+/** Une connexion entrante démarre le processus du type qu'on met en service : sa clé n'est affichée nulle part ailleurs. */
+function initialValues(): FormValues {
+  const values = defaultsFromSchema(schema.value)
+  const known: Record<string, string> = { processKey: props.type.workflowKey, dossierTypeCode: props.type.code }
+  for (const [name, value] of Object.entries(known)) {
+    if (name in values) values[name] = value
+  }
+  return values
+}
 
 /** Un changement de type vide le formulaire : un secret saisi pour un type ne part jamais avec un autre. */
 function reset() {
-  values.value = defaultsFromSchema(schema.value)
+  values.value = initialValues()
 }
 watch(connectorType, reset)
 
@@ -99,6 +111,7 @@ onMounted(() =>
           <option v-for="def in definitions" :key="def.type" :value="def.type">{{ def.label || def.type }}</option>
         </select>
       </label>
+      <p v-if="inbound && !type.active" data-testid="setup-connection-inactive">{{ t('admin.setup.connections.inactive') }}</p>
       <ConnectorConfigForm v-model="values" :schema="schema" />
       <button type="submit" :disabled="busy" data-testid="setup-connection-create">{{ t('admin.setup.connections.create') }}</button>
     </form>

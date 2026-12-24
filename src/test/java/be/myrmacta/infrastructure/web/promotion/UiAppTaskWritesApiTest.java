@@ -211,6 +211,50 @@ class UiAppTaskWritesApiTest {
         return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path).with(who)).andReturn().getResponse();
     }
 
+    /** Registre §191 : un modèle fautif refuse la complétion (422, raison nommée) au lieu d'une erreur interne. */
+    @Test
+    void aDocumentStepThatCannotRenderRefusesTheCompletionAndKeepsTheTask() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+        String group = "DOC_" + suffix;
+        String type = "COURRIER_" + suffix;
+        String alice = "alice-" + suffix;
+        String template = "lettre-" + suffix.toLowerCase();
+        known(alice, Set.of("/services/" + suffix));
+        mockMvc.perform(post("/api/user-groups").with(admin()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + group + "\",\"label\":\"Courrier\",\"idpGroup\":\"/services/" + suffix + "\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(put("/api/user-groups/{code}/members/{userId}", group, alice).with(admin()).with(csrf())).andExpect(status().isOk());
+        String created = mockMvc.perform(post("/api/document-templates").with(admin()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"templateKey\":\"" + template + "\",\"label\":\"Lettre\",\"htmlContent\":\"<p th:text=\\\"${absente}\\\">x</p>\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        mockMvc.perform(post("/api/document-templates/{id}/activate", JSON.readTree(created).get("id").asString())
+                        .with(admin()).with(csrf()))
+                .andExpect(status().isOk());
+        configure(type, "courrier" + suffix, group, List.of(alice), "", template);
+        startWorkflow(type, "courrier" + suffix, alice);
+        userGroups.create("APP_" + suffix, "Portail", "idp-app-" + suffix);
+        userGroups.addMember("APP_" + suffix, alice);
+        repository.replace(TENANT, "courrier", Map.of("app.yaml", "ui-format: 0.1.0\nid: courrier\ndossier-types: [" + type + "]\n"),
+                "sha-courrier-" + suffix, "u1", Instant.parse("2026-12-15T10:00:00Z"));
+        accessUseCase.setGroups("courrier", Set.of("APP_" + suffix));
+        String task = JSON.readTree(get("/api/workflow-tasks/mine?size=100", user(alice)).getContentAsString())
+                .get("content").get(0).get("taskId").asString();
+
+        assertThat(postStatus("/app/courrier/api/tasks/" + task + "/claim", user(alice), true)).isEqualTo(204);
+        assertThat(postStatus("/app/courrier/api/tasks/" + task + "/complete", user(alice), true)).isEqualTo(422);
+        String dossierId = JSON.readTree(get("/api/workflow-tasks/mine?size=100", user(alice)).getContentAsString())
+                .get("content").get(0).get("dossierId").asString();
+        var response = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/workflow-tasks/{id}/complete", task).with(user(alice)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"dossierId\":\"" + dossierId + "\",\"variables\":{}}"))
+                .andReturn().getResponse();
+
+        assertThat(response.getStatus()).isEqualTo(422);
+        assertThat(response.getContentAsString()).contains("Unknown template variable: absente");
+        assertThat(taskService.createTaskQuery().taskId(task).count()).isEqualTo(1);
+    }
+
     private void known(String userId, Set<String> idpGroups) {
         knownUsers.upsert(new KnownUser(TENANT, userId, userId, null, Set.of("DOSSIER_MANAGER"), idpGroups,
                 Instant.parse("2026-10-31T08:00:00Z")));
@@ -221,6 +265,11 @@ class UiAppTaskWritesApiTest {
     }
 
     private void configure(String type, String process, String group, List<String> editors, String taskAttributes) throws Exception {
+        configure(type, process, group, editors, taskAttributes, null);
+    }
+
+    private void configure(String type, String process, String group, List<String> editors, String taskAttributes,
+            String documentAfterTask) throws Exception {
         RequestPostProcessor admin = admin();
         mockMvc.perform(post("/api/dossier-types").with(admin).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -249,11 +298,16 @@ class UiAppTaskWritesApiTest {
                     <startEvent id="debut"/>
                     <userTask id="traiter" name="Traiter la facture" flowable:candidateGroups="%s"%s/>
                     <endEvent id="fin"/>
+                    %s
                     <sequenceFlow id="f1" sourceRef="debut" targetRef="traiter"/>
-                    <sequenceFlow id="f2" sourceRef="traiter" targetRef="fin"/>
+                    <sequenceFlow id="f2" sourceRef="traiter" targetRef="%s"/>
                   </process>
                 </definitions>
-                """.formatted(process, group, taskAttributes);
+                """.formatted(process, group, taskAttributes,
+                        documentAfterTask == null ? "" : "<serviceTask id=\"document\" flowable:delegateExpression=\"${documentGenerationTask}\""
+                                + " flowable:documentType=\"" + documentAfterTask + "\"/>"
+                                + "<sequenceFlow id=\"f3\" sourceRef=\"document\" targetRef=\"fin\"/>",
+                        documentAfterTask == null ? "fin" : "document");
         mockMvc.perform(multipart("/api/workflow-bpmn-deployments").file(new MockMultipartFile("file", process + ".bpmn20.xml",
                                 "application/xml", bpmn.getBytes(StandardCharsets.UTF_8)))
                         .with(admin).with(csrf()))

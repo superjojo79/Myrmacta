@@ -121,6 +121,12 @@ class WorkflowExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_ENTITY, "Workflow step failed", ex.getMessage());
     }
 
+    /** Registre §191 — même refus qu'une brique « Notifier » : la tâche reste ouverte, le modèle est à corriger. */
+    @ExceptionHandler(be.myrmacta.domain.document.model.DocumentStepFailedException.class)
+    ProblemDetail handleDocumentStepFailed(be.myrmacta.domain.document.model.DocumentStepFailedException ex) {
+        return problem(HttpStatus.UNPROCESSABLE_ENTITY, "Workflow step failed", ex.getMessage());
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     ProblemDetail handleIllegalState(IllegalStateException ex) {
         return problem(HttpStatus.CONFLICT, "Workflow conflict", ex.getMessage());

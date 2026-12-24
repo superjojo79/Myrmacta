@@ -81,3 +81,9 @@ Une connexion (`connectorInstanceId`) et une table de décision (`decisionTableR
 `next`, `defaultNext` et la cible d'une branche acceptent `end`. La fin du processus clôt le lien dossier/workflow
 (spec 05). `closeDossierOnEnd` ajoute avant la fin une étape `closeDossierAtEnd` (identifiant réservé) qui passe le
 dossier à `CLOTURE` ; `allowedDossierStatuses` ne doit alors pas contenir `DRAFT`.
+
+## 11. Saisie et connexions dans l'assistant (§191)
+
+La saisie du dossier, des documents, des notifications et des étapes survit au changement d'onglet (`KeepAlive`). Des
+étapes non enregistrées bloquent la mise en service et le départ de l'assistant se confirme. Une connexion entrante reçoit
+`processKey` et `dossierTypeCode` du type.

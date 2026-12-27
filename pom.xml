@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.2.0</version>
+        <version>4.2.1</version>
         <relativePath/>
     </parent>
 
@@ -39,10 +39,10 @@
         <tomcat.version>11.0.29</tomcat.version>
         <!-- Décision n° 27 — versions de stack -->
         <flowable.version>8.0.0</flowable.version>
-        <flying-saucer.version>10.8.0</flying-saucer.version>
+        <flying-saucer.version>10.9.0</flying-saucer.version>
         <jsoup.version>1.24.1</jsoup.version>
         <archunit.version>1.5.1</archunit.version>
-        <aws.sdk.version>2.60.4</aws.sdk.version>
+        <aws.sdk.version>2.61.4</aws.sdk.version>
         <!-- connecteurs-cible (lot B1) — batch-import : client SFTP + parseur Excel -->
         <sshj.version>0.50.0</sshj.version>
         <!-- LC2 (TODO §75) — JSONata, port Java de référence (Apache 2.0) -->
@@ -56,10 +56,10 @@
         <!-- TODO §138 (D-EID-VALIDATION) — validation PAdES de la signature apportée par carte eID : DSS de la
              Commission européenne (LGPL-2.1). Son POM parent déclare PDFBox 3.0.8, HttpClient 5.6.5 et BouncyCastle
              1.86 : BouncyCastle est aligné ci-dessous pour tout le projet (sshj compris). -->
-        <dss.version>6.5.1</dss.version>
+        <dss.version>6.5.2</dss.version>
         <bouncycastle.version>1.87</bouncycastle.version>
         <!-- D-SDK=A (serveur-mcp) — Spring AI MCP server WebMVC starter ; D-ASSIST-PROVIDER (revue du 2026-10-02) — starter modèle Anthropic -->
-        <spring-ai.version>2.1.0</spring-ai.version>
+        <spring-ai.version>2.1.1</spring-ai.version>
         <skip.frontend>false</skip.frontend>
         <!-- PostgreSQL embarqué (tests + mode démo/QA) — version majeure alignée sur docker-compose
              (postgres:17-alpine). Les binaires sont fournis par le BOM zonky ci-dessous. -->
@@ -246,7 +246,7 @@
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-            <version>3.2.1</version>
+            <version>3.3.0</version>
         </dependency>
 
         <!-- Serveur MCP M2M (serveur-mcp, D-SDK=A) — tool-only, pas de starter chat/model -->
@@ -436,7 +436,7 @@
         <dependency>
             <groupId>com.icegreen</groupId>
             <artifactId>greenmail-junit5</artifactId>
-            <version>2.1.17</version>
+            <version>2.1.18</version>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -625,7 +625,7 @@
                     <plugin>
                         <groupId>org.pitest</groupId>
                         <artifactId>pitest-maven</artifactId>
-                        <version>1.30.2</version>
+                        <version>1.31.0</version>
                         <dependencies>
                             <dependency>
                                 <groupId>org.pitest</groupId>

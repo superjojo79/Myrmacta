@@ -215,6 +215,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 195 | [Rappel et expiration dans le parcours](195-rappel-et-expiration-dans-le-parcours.md) | clos | — |
 | 196 | [http-rest : authHeaderValue exige baseUrl](196-http-rest-authheadervalue-exige-baseurl.md) | clos | — |
 | 197 | [Overlays installables par un opérateur et clôture de la feature](197-overlays-installables-par-un-operateur.md) | clos | — |
+| 198 | [Connecteurs : champs structurés JSON de l'écran admin et garde d'enregistrement](198-connecteurs-champs-structures-json-admin.md) | clos | — |
 
 ## Sections de l'ancien registre
 

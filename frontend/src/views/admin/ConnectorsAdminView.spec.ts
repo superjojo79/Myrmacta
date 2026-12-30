@@ -143,6 +143,210 @@ describe('ConnectorsAdminView generated config form', () => {
     expect(adminApi.createConnector).not.toHaveBeenCalled()
   })
 
+  it('reopens an existing connector with its schema and structured values (#326)', async () => {
+    const structuredSchema: ConfigField[] = [
+      { name: 'processKey', label: 'Process key', type: 'STRING', required: true },
+      { name: 'webhookSecret', label: 'Webhook secret', type: 'PASSWORD', required: false },
+      { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+      { name: 'defaultFields', label: 'Valeurs par défaut', type: 'JSON', required: false },
+    ]
+    const existing = {
+      id: 'c1',
+      tenantId: 't',
+      name: 'eBox existante',
+      connectorType: 'ebox-inbound',
+      enabled: true,
+      config: {
+        processKey: 'triCourrier',
+        webhookSecret: '********',
+        mapping: { fields: { objet: '$.objet' } },
+        defaultFields: { canal: 'EBOX' },
+      },
+      secretConfigured: { webhookSecret: true },
+    }
+    vi.mocked(adminApi.listConnectorDefinitions).mockResolvedValue([
+      { type: 'ebox-inbound', label: 'eBox', configSchema: structuredSchema },
+    ])
+    vi.mocked(adminApi.listConnectors).mockResolvedValue(asPage([existing]))
+    vi.mocked(adminApi.getConnector).mockResolvedValue(existing)
+    const wrapper = await mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="connector-edit-c1"]').trigger('click')
+    await flushPromises()
+
+    expect(adminApi.getConnector).toHaveBeenCalledWith('c1')
+    expect(wrapper.get('[data-testid="connector-form-title"]').text()).toBe('Modifier le connecteur')
+    expect((wrapper.get('input[placeholder="nom"]').element as HTMLInputElement).value).toBe(
+      'eBox existante',
+    )
+    const typeSelect = wrapper.get('[data-testid="connector-type"]').element as HTMLSelectElement
+    expect(typeSelect.value).toBe('ebox-inbound')
+    expect(typeSelect.disabled).toBe(true)
+    expect(
+      (wrapper.get('[data-testid="connector-config-field-processKey"]').element as HTMLInputElement)
+        .value,
+    ).toBe('triCourrier')
+    expect(
+      (wrapper.get('[data-testid="connector-config-field-webhookSecret"]').element as HTMLInputElement)
+        .value,
+    ).toBe('********')
+    expect(
+      (wrapper.get('[data-testid="connector-config-field-mapping"]').element as HTMLTextAreaElement)
+        .value,
+    ).toBe(JSON.stringify({ fields: { objet: '$.objet' } }, null, 2))
+    expect(
+      (
+        wrapper.get('[data-testid="connector-config-field-defaultFields"]')
+          .element as HTMLTextAreaElement
+      ).value,
+    ).toBe(JSON.stringify({ canal: 'EBOX' }, null, 2))
+    expect(wrapper.get('form').get('button[type="submit"]').text()).toBe('Enregistrer')
+    expect(wrapper.find('[data-testid="connector-cancel-edit"]').exists()).toBe(true)
+  })
+
+  it('saves an unchanged reopened connector with the same objects and without enabled (#326)', async () => {
+    const structuredSchema: ConfigField[] = [
+      { name: 'processKey', label: 'Process key', type: 'STRING', required: true },
+      { name: 'webhookSecret', label: 'Webhook secret', type: 'PASSWORD', required: false },
+      { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+      { name: 'defaultFields', label: 'Valeurs par défaut', type: 'JSON', required: false },
+    ]
+    const existing = {
+      id: 'c1',
+      tenantId: 't',
+      name: 'eBox existante',
+      connectorType: 'ebox-inbound',
+      enabled: true,
+      config: {
+        processKey: 'triCourrier',
+        webhookSecret: '********',
+        mapping: { fields: { objet: '$.objet' }, variables: { montant: '$.montant' } },
+        defaultFields: { canal: 'EBOX' },
+      },
+      secretConfigured: { webhookSecret: true },
+    }
+    vi.mocked(adminApi.listConnectorDefinitions).mockResolvedValue([
+      { type: 'ebox-inbound', label: 'eBox', configSchema: structuredSchema },
+    ])
+    vi.mocked(adminApi.listConnectors).mockResolvedValue(asPage([existing]))
+    vi.mocked(adminApi.getConnector).mockResolvedValue(existing)
+    vi.mocked(adminApi.updateConnector).mockResolvedValue(existing)
+    const wrapper = await mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="connector-edit-c1"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(adminApi.updateConnector).toHaveBeenCalledTimes(1)
+    const [id, payload] = vi.mocked(adminApi.updateConnector).mock.calls[0] as [
+      string,
+      { name?: string; enabled?: boolean; config?: Record<string, unknown> },
+    ]
+    expect(id).toBe('c1')
+    expect(payload.name).toBe('eBox existante')
+    expect(payload).not.toHaveProperty('enabled')
+    expect(payload.config).toEqual(existing.config)
+    expect(adminApi.createConnector).not.toHaveBeenCalled()
+  })
+
+  it('blocks saving an edited connector when a structured field is invalid JSON (#326)', async () => {
+    const structuredSchema: ConfigField[] = [
+      { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+    ]
+    const existing = {
+      id: 'c1',
+      tenantId: 't',
+      name: 'eBox existante',
+      connectorType: 'ebox-inbound',
+      enabled: true,
+      config: { mapping: { fields: { objet: '$.objet' } } },
+      secretConfigured: {},
+    }
+    vi.mocked(adminApi.listConnectorDefinitions).mockResolvedValue([
+      { type: 'ebox-inbound', label: 'eBox', configSchema: structuredSchema },
+    ])
+    vi.mocked(adminApi.listConnectors).mockResolvedValue(asPage([existing]))
+    vi.mocked(adminApi.getConnector).mockResolvedValue(existing)
+    const wrapper = await mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="connector-edit-c1"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="connector-config-field-mapping"]').setValue('{ pas du json')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="connector-config-error-mapping"]').text()).toContain(
+      'Objet JSON invalide pour Mapping',
+    )
+    expect(adminApi.updateConnector).not.toHaveBeenCalled()
+    expect(adminApi.createConnector).not.toHaveBeenCalled()
+  })
+
+  it('cancels editing and returns to the creation form (#326)', async () => {
+    const structuredSchema: ConfigField[] = [
+      { name: 'processKey', label: 'Process key', type: 'STRING', required: true },
+      { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+    ]
+    const existing = {
+      id: 'c1',
+      tenantId: 't',
+      name: 'eBox existante',
+      connectorType: 'ebox-inbound',
+      enabled: true,
+      config: { processKey: 'triCourrier', mapping: { fields: { objet: '$.objet' } } },
+      secretConfigured: {},
+    }
+    vi.mocked(adminApi.listConnectorDefinitions).mockResolvedValue([
+      { type: 'ebox-inbound', label: 'eBox', configSchema: structuredSchema },
+    ])
+    vi.mocked(adminApi.listConnectors).mockResolvedValue(asPage([existing]))
+    vi.mocked(adminApi.getConnector).mockResolvedValue(existing)
+    const wrapper = await mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="connector-edit-c1"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="connector-cancel-edit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="connector-form-title"]').text()).toBe('Nouveau connecteur')
+    expect(wrapper.get('form').get('button[type="submit"]').text()).toBe('Créer')
+    expect(wrapper.find('[data-testid="connector-cancel-edit"]').exists()).toBe(false)
+    expect((wrapper.get('input[placeholder="nom"]').element as HTMLInputElement).value).toBe('')
+    expect((wrapper.get('[data-testid="connector-type"]').element as HTMLSelectElement).disabled).toBe(
+      false,
+    )
+    expect(
+      (wrapper.get('[data-testid="connector-config-field-mapping"]').element as HTMLTextAreaElement)
+        .value,
+    ).toBe('')
+    expect(adminApi.updateConnector).not.toHaveBeenCalled()
+    expect(adminApi.createConnector).not.toHaveBeenCalled()
+  })
+
+  it('still creates a connector without calling the edit endpoints (#326)', async () => {
+    vi.mocked(adminApi.listConnectorDefinitions).mockResolvedValue([
+      { type: 'smtp', label: 'SMTP', configSchema: [] },
+    ])
+    const wrapper = await mountView()
+    await flushPromises()
+    await wrapper.get('input[placeholder="nom"]').setValue('Mailer')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminApi.createConnector).toHaveBeenCalledWith({
+      name: 'Mailer',
+      connectorType: 'smtp',
+      enabled: true,
+      config: {},
+    })
+    expect(adminApi.getConnector).not.toHaveBeenCalled()
+    expect(adminApi.updateConnector).not.toHaveBeenCalled()
+  })
+
   it('submits empty config for a type with an empty schema', async () => {
     vi.mocked(adminApi.listConnectorDefinitions).mockResolvedValue([
       { type: 'smtp', label: 'SMTP', configSchema: [] },

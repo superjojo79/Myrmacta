@@ -724,13 +724,25 @@ ce même catalogue, avec un formulaire généré depuis leur `configSchema`.
    (`smtp`, `document-storage`) n'affichent aucun champ — valider suffit.
 
    La validation métier (secret trop court, cron invalide, etc.) reste faite **par le serveur** :
-   le formulaire bloque les champs requis vides et les objets JSON invalides. Les secrets ne sont
-   jamais réaffichés dans la liste après création.
+   le formulaire bloque les champs requis vides et les objets JSON invalides. Le serveur refuse
+   aussi tout champ d'objet JSON (`mapping`, `defaultFields`…) envoyé autrement que comme objet
+   JSON, avec un message qui nomme le champ sans répéter la valeur. Les secrets ne sont jamais
+   réaffichés dans la liste après création.
 4. Valider — le connecteur est créé actif par défaut.
 
 Dans la liste, chaque connecteur affiche son nom, son type, son statut et les **clés** des
 secrets configurés (jamais leur valeur — tout champ se terminant par `password`/`secret` est
-masqué). Boutons **Basculer** (activer/désactiver) et **Supprimer**.
+masqué). Boutons **Modifier**, **Basculer** (activer/désactiver) et **Supprimer**.
+
+**Modifier une instance existante (issue #326, TODO §198).** Le bouton **Modifier** rouvre la fiche
+dans le formulaire : titre « Modifier le connecteur », type figé, champs préremplis depuis le schéma
+du type et la configuration enregistrée, objets JSON (`mapping`, `defaultFields`…) affichés en texte
+indenté. Les secrets restent masqués `********` : laissez-les tels quels pour les conserver (le
+serveur fusionne la configuration sans les réécrire). **Enregistrer** envoie le nom et la
+configuration sans toucher au statut actif/inactif ; **Annuler** revient au formulaire de création.
+Une saisie JSON invalide est signalée sous le champ et bloque l'enregistrement sans appel serveur ;
+un aller-retour sans modification conserve exactement les mêmes objets JSON. Le type d'un
+connecteur existant ne se change pas (créez une nouvelle instance pour cela).
 
 Après création, l'écran affiche aussi l'URL d'entrée HTTP quand le type en a une :
 

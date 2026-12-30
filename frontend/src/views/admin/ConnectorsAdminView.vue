@@ -5,6 +5,7 @@ import { useLocale } from '@/i18n'
 import {
   createConnector,
   deleteConnector,
+  getConnector,
   listConnectorDefinitions,
   listConnectors,
   listEboxFailures,
@@ -20,6 +21,7 @@ import ConnectorIngressUrl from '@/components/connectors/ConnectorIngressUrl.vue
 import {
   configFromFormValues,
   defaultsFromSchema,
+  formValuesFromConfig,
   ingressUrlFor,
   invalidJsonFields,
   schemaOf,
@@ -44,6 +46,8 @@ const form = ref({
   configJson: '{}',
 })
 const configValues = ref<FormValues>({})
+const editingId = ref<string | null>(null)
+const editing = computed(() => editingId.value !== null)
 
 const catalogueLoaded = computed(() => definitions.value.length > 0)
 /** Les types du catalogue, séparés (sans séparateur, leurs noms se collaient). */
@@ -53,7 +57,7 @@ const activeSchema = computed(() => schemaOf(definitions.value, form.value.conne
 watch(
   () => form.value.connectorType,
   (type) => {
-    if (!catalogueLoaded.value) {
+    if (!catalogueLoaded.value || editingId.value !== null) {
       return
     }
     configValues.value = defaultsFromSchema(schemaOf(definitions.value, type))
@@ -98,6 +102,7 @@ async function showFailures(id: string) {
 }
 
 function resetForm() {
+  editingId.value = null
   form.value = {
     name: '',
     connectorType: definitions.value[0]?.type ?? '',
@@ -107,7 +112,39 @@ function resetForm() {
   configValues.value = defaultsFromSchema(schemaOf(definitions.value, form.value.connectorType))
 }
 
-async function create() {
+// TODO §198 (D-CONN-EDIT-REOPEN) : rouvrir une instance existante (écart assumé à D-SCOPE-CREATE, §59).
+async function edit(connector: Connector) {
+  error.value = null
+  try {
+    const loaded = await getConnector(connector.id)
+    editingId.value = loaded.id
+    form.value = {
+      name: loaded.name,
+      connectorType: loaded.connectorType,
+      enabled: loaded.enabled,
+      configJson: '{}',
+    }
+    if (catalogueLoaded.value) {
+      configValues.value = formValuesFromConfig(
+        schemaOf(definitions.value, loaded.connectorType),
+        loaded.config,
+      )
+    } else {
+      configValues.value = {}
+      form.value.configJson = JSON.stringify(loaded.config ?? {}, null, 2)
+    }
+  } catch (err) {
+    error.value = toProblemDetail(err).detail ?? t('admin.connectors.errors.load')
+  }
+}
+
+function cancelEdit() {
+  error.value = null
+  resetForm()
+}
+
+async function save() {
+  const wasEditing = editingId.value !== null
   try {
     if (
       catalogueLoaded.value &&
@@ -118,16 +155,22 @@ async function create() {
     const config = catalogueLoaded.value
       ? configFromFormValues(activeSchema.value, configValues.value)
       : (JSON.parse(form.value.configJson) as Record<string, unknown>)
-    await createConnector({
-      name: form.value.name,
-      connectorType: form.value.connectorType,
-      enabled: form.value.enabled,
-      config,
-    })
+    if (editingId.value !== null) {
+      await updateConnector(editingId.value, { name: form.value.name, config })
+    } else {
+      await createConnector({
+        name: form.value.name,
+        connectorType: form.value.connectorType,
+        enabled: form.value.enabled,
+        config,
+      })
+    }
     resetForm()
     await refresh()
   } catch (err) {
-    error.value = toProblemDetail(err).detail ?? t('admin.connectors.errors.create')
+    error.value =
+      toProblemDetail(err).detail ??
+      t(wasEditing ? 'admin.connectors.errors.update' : 'admin.connectors.errors.create')
   }
 }
 
@@ -177,18 +220,28 @@ const listedConnectors = computed(() =>
       {{ t('admin.connectors.catalogTypes') }}
       {{ catalogueTypes }}
     </p>
-    <form class="admin-form" data-testid="connector-create-form" @submit.prevent="create">
+    <form class="admin-form" data-testid="connector-create-form" @submit.prevent="save">
+      <h2 data-testid="connector-form-title">
+        {{ t(editing ? 'admin.connectors.editTitle' : 'admin.connectors.createTitle') }}
+      </h2>
       <input v-model="form.name" :placeholder="t('admin.connectors.namePlaceholder')" required />
       <select
         v-if="definitions.length"
         v-model="form.connectorType"
         data-testid="connector-type"
+        :disabled="editing"
       >
         <option v-for="def in definitions" :key="def.type" :value="def.type">
           {{ def.label || def.type }}
         </option>
       </select>
-      <input v-else v-model="form.connectorType" :placeholder="t('admin.connectors.typePlaceholder')" required />
+      <input
+        v-else
+        v-model="form.connectorType"
+        :placeholder="t('admin.connectors.typePlaceholder')"
+        :disabled="editing"
+        required
+      />
       <ConnectorConfigForm
         v-if="catalogueLoaded"
         v-model="configValues"
@@ -207,7 +260,17 @@ const listedConnectors = computed(() =>
         rows="3"
         data-testid="connector-config-json-fallback"
       />
-      <button type="submit">{{ t('admin.connectors.create') }}</button>
+      <button type="submit">
+        {{ t(editing ? 'admin.connectors.save' : 'admin.connectors.create') }}
+      </button>
+      <button
+        v-if="editing"
+        type="button"
+        data-testid="connector-cancel-edit"
+        @click="cancelEdit"
+      >
+        {{ t('admin.connectors.cancel') }}
+      </button>
     </form>
     <ul data-testid="connector-list">
       <li v-for="{ connector: c, ingress, partitionNotice: notice } in listedConnectors" :key="c.id">
@@ -227,6 +290,13 @@ const listedConnectors = computed(() =>
           </button>
           <button type="button" @click="toggle(c)">{{ t('admin.connectors.toggle') }}</button>
           <button type="button" @click="remove(c)">{{ t('admin.connectors.remove') }}</button>
+          <button
+            type="button"
+            :data-testid="`connector-edit-${c.id}`"
+            @click="edit(c)"
+          >
+            {{ t('admin.connectors.edit') }}
+          </button>
         </div>
         <ul v-if="failuresOpen === c.id" class="ebox-failures" data-testid="ebox-failures">
           <li v-if="(failures[c.id] ?? []).length === 0">{{ t('admin.connectors.noFailures') }}</li>

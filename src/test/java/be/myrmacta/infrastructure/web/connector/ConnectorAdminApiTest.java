@@ -1,5 +1,6 @@
 package be.myrmacta.infrastructure.web.connector;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -14,14 +15,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import be.myrmacta.domain.mailroom.port.out.EboxReadJournal;
 import be.myrmacta.support.OidcClientTestConfiguration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
-import org.springframework.jdbc.core.JdbcTemplate;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -182,6 +188,210 @@ class ConnectorAdminApiTest {
                 "$.content[?(@.type=='%s')].configSchema[?(@.name=='%s')].type"
                         .formatted(connectorType, fieldName),
                 hasItem(expectedType));
+    }
+
+    private static Stream<String> jsonSchemaConnectorTypes() {
+        return Stream.of(
+                "http-rest",
+                "flowable-signal",
+                "flowable-callback",
+                "batch-import",
+                "kafka",
+                "azure-service-bus",
+                "imap-inbound",
+                "graph-mail-inbound");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("jsonSchemaConnectorTypes")
+    void createAndUpdateConnector_structuredFieldMustBeAJsonObject(String connectorType) throws Exception {
+        JsonMapper mapper = JsonMapper.builder().build();
+        String invalidValue = "mapping-en-chaine-secrete-" + UUID.randomUUID();
+
+        Map<String, Object> invalidCreate = new LinkedHashMap<>();
+        invalidCreate.put("name", "Mapping invalide " + UUID.randomUUID());
+        invalidCreate.put("connectorType", connectorType);
+        invalidCreate.put("enabled", false);
+        invalidCreate.put("config", validConfigWithMapping(connectorType, invalidValue));
+
+        MvcResult refusedCreate = mockMvc.perform(post("/api/connectors")
+                        .with(user("connector-admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(invalidCreate)))
+                .andExpect(status().isBadRequest())
+                .andReturn();
+        String refusedCreateBody = refusedCreate.getResponse().getContentAsString();
+        assertThat(refusedCreateBody).contains("mapping").doesNotContain(invalidValue);
+
+        Map<String, Object> validCreate = new LinkedHashMap<>();
+        validCreate.put("name", "Mapping valide " + UUID.randomUUID());
+        validCreate.put("connectorType", connectorType);
+        validCreate.put("enabled", false);
+        validCreate.put(
+                "config", validConfigWithMapping(connectorType, Map.of("fields", Map.of("nom", "$.nom"))));
+
+        MvcResult created = mockMvc.perform(post("/api/connectors")
+                        .with(user("connector-admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(validCreate)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.config.mapping.fields.nom").value("$.nom"))
+                .andReturn();
+        String id = mapper.readTree(created.getResponse().getContentAsString())
+                .get("id")
+                .asString();
+        try {
+            MvcResult refusedUpdate = mockMvc.perform(patch("/api/connectors/{id}", id)
+                            .with(user("connector-admin", "TENANT_ADMIN"))
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(
+                                    Map.of("config", Map.of("mapping", invalidValue)))))
+                    .andExpect(status().isBadRequest())
+                    .andReturn();
+            String refusedUpdateBody = refusedUpdate.getResponse().getContentAsString();
+            assertThat(refusedUpdateBody).contains("mapping").doesNotContain(invalidValue);
+
+            mockMvc.perform(patch("/api/connectors/{id}", id)
+                            .with(user("connector-admin", "TENANT_ADMIN"))
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "config",
+                                    Map.of("mapping", Map.of("fields", Map.of("nom", "$.updated")))))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.config.mapping.fields.nom").value("$.updated"));
+        } finally {
+            mockMvc.perform(delete("/api/connectors/{id}", id)
+                    .with(user("connector-admin", "TENANT_ADMIN"))
+                    .with(csrf()));
+        }
+    }
+
+    @Test
+    void updateConnector_toggleEnabledOnExistingInstanceWithUntouchedLegacyMapping_doesNotRevalidateJson() throws Exception {
+        JsonMapper mapper = JsonMapper.builder().build();
+        Map<String, Object> createPayload = new LinkedHashMap<>();
+        createPayload.put("name", "Legacy mapping toggle " + UUID.randomUUID());
+        createPayload.put("connectorType", "flowable-signal");
+        createPayload.put("enabled", false);
+        createPayload.put(
+                "config",
+                validConfigWithMapping(
+                        "flowable-signal", Map.of("fields", Map.of("nom", "$.nom"))));
+
+        MvcResult created = mockMvc.perform(post("/api/connectors")
+                        .with(user("connector-admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(createPayload)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String id = mapper.readTree(created.getResponse().getContentAsString())
+                .get("id")
+                .asString();
+        jdbc.update(
+                "update connector_instance set config = ((config::jsonb || '{\"mapping\":\"legacy-string\"}'::jsonb)::text)::json where id = ?::uuid",
+                id);
+        try {
+            mockMvc.perform(patch("/api/connectors/{id}", id)
+                            .with(user("connector-admin", "TENANT_ADMIN"))
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"enabled\": true}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.enabled").value(true))
+                    .andExpect(jsonPath("$.config.mapping").value("legacy-string"));
+
+            mockMvc.perform(patch("/api/connectors/{id}", id)
+                            .with(user("connector-admin", "TENANT_ADMIN"))
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"enabled\": false}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.enabled").value(false))
+                    .andExpect(jsonPath("$.config.mapping").value("legacy-string"));
+        } finally {
+            mockMvc.perform(delete("/api/connectors/{id}", id)
+                    .with(user("connector-admin", "TENANT_ADMIN"))
+                    .with(csrf()));
+        }
+    }
+
+    private static Map<String, Object> validConfigWithMapping(String connectorType, Object mapping) {
+        Map<String, Object> config = new LinkedHashMap<>();
+        switch (connectorType) {
+            case "http-rest" -> {
+                config.put("webhookAuthType", "SHARED_SECRET_TOKEN");
+                config.put("webhookSecret", "plain-secret-0123456789");
+                config.put("processKey", "smokeProcess");
+                config.put("dossierTypeCode", "CLAIM");
+            }
+            case "flowable-signal" -> {
+                config.put("signalName", "smoke-signal");
+                config.put("processKey", "smokeProcess");
+                config.put("dossierTypeCode", "CLAIM");
+            }
+            case "flowable-callback" -> {
+                config.put("webhookAuthType", "SHARED_SECRET_TOKEN");
+                config.put("webhookSecret", "plain-secret-0123456789");
+                config.put("messageName", "smoke-message");
+                config.put("correlationVariableName", "callbackCorrelation");
+                config.put("correlationValuePath", "$.orderId");
+            }
+            case "batch-import" -> {
+                config.put("sftpHost", "sftp.example.com");
+                config.put("sftpPort", 22);
+                config.put("sftpUsername", "myrmacta");
+                config.put("sftpAuthType", "PASSWORD");
+                config.put("sftpPassword", "secret12345678901234");
+                config.put("sftpHostKeyFingerprint", "SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG");
+                config.put("remoteDirectory", "/in");
+                config.put("filenamePattern", "*.csv");
+                config.put("archiveDirectory", "/archive");
+                config.put("cronExpression", "0 0 * * * *");
+                config.put("processKey", "importProcess");
+                config.put("dossierTypeCode", "IMPORT");
+            }
+            case "kafka" -> {
+                config.put("bootstrapServers", "localhost:9092");
+                config.put("topic", "claims.events");
+                config.put("groupId", "myrmacta-json-test");
+                config.put("securityProtocol", "PLAINTEXT");
+                config.put("processKey", "smokeProcess");
+                config.put("dossierTypeCode", "CLAIM");
+            }
+            case "azure-service-bus" -> {
+                config.put("namespaceHost", "microsoft.servicebus.windows.net");
+                config.put("entityPath", "claims-events");
+                config.put("sasKeyName", "listen");
+                config.put("sasKey", "c2VjcmV0LWtleQ==");
+                config.put("processKey", "smokeProcess");
+                config.put("dossierTypeCode", "CLAIM");
+            }
+            case "imap-inbound" -> {
+                config.put("host", "93.184.216.34");
+                config.put("security", "SSL");
+                config.put("username", "claims@example.com");
+                config.put("password", "pw");
+                config.put("processKey", "smokeProcess");
+                config.put("dossierTypeCode", "CLAIM");
+            }
+            case "graph-mail-inbound" -> {
+                config.put("mailbox", "dossiers@example.com");
+                config.put("oauthTokenUrl", "https://93.184.216.34/oauth/token");
+                config.put("oauthClientId", "app");
+                config.put("oauthClientSecret", "client-secret-0123456789");
+                config.put("oauthScope", "https://graph.microsoft.com/.default");
+                config.put("processKey", "smokeProcess");
+                config.put("dossierTypeCode", "CLAIM");
+            }
+            default -> throw new IllegalArgumentException("Unknown connector type: " + connectorType);
+        }
+        config.put("mapping", mapping);
+        return config;
     }
 
     @Test

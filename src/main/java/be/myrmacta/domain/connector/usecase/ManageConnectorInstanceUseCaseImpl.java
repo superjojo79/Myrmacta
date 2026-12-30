@@ -1,6 +1,7 @@
 package be.myrmacta.domain.connector.usecase;
 
 import be.myrmacta.domain.connector.model.ConfigField;
+import be.myrmacta.domain.connector.model.ConfigFieldType;
 import be.myrmacta.domain.connector.model.ConnectorDefinition;
 import be.myrmacta.domain.connector.model.ConnectorInstanceData;
 import be.myrmacta.domain.connector.model.ConnectorInstanceNotFoundException;
@@ -79,6 +80,7 @@ public final class ManageConnectorInstanceUseCaseImpl implements ManageConnector
         assertNoMaskedSecret(command.connectorType(), config);
         definition.validate(config);
         assertKnownConfigKeys(definition, config);
+        assertJsonObjectConfigFields(definition, config);
         if (command.enabled()) {
             assertWithinQuota(command.tenantId(), command.connectorType(), null);
         }
@@ -118,6 +120,9 @@ public final class ManageConnectorInstanceUseCaseImpl implements ManageConnector
         if (configChanged || enabling) {
             definition.validate(merged);
             assertKnownConfigKeys(definition, merged);
+            if (configChanged) {
+                assertJsonObjectConfigFields(definition, merged);
+            }
         }
         if (enabling) {
             assertWithinQuota(existing.tenantId(), existing.connectorType(), existing.id());
@@ -250,6 +255,23 @@ public final class ManageConnectorInstanceUseCaseImpl implements ManageConnector
         for (String key : config.keySet()) {
             if (!allowed.contains(key)) {
                 throw new ConnectorValidationException("Unknown config key: " + key);
+            }
+        }
+    }
+
+    // TODO §198 (D-CONN-JSON-OBJECT-GUARD) : tout champ JSON du schéma est un objet, jamais une chaîne ni un tableau.
+    private static void assertJsonObjectConfigFields(ConnectorDefinition definition, Map<String, Object> config) {
+        List<ConfigField> schema = definition.getConfigSchema();
+        if (schema == null) {
+            return;
+        }
+        for (ConfigField field : schema) {
+            if (field.type() != ConfigFieldType.JSON) {
+                continue;
+            }
+            Object value = config.get(field.name());
+            if (value != null && !(value instanceof Map<?, ?>)) {
+                throw new ConnectorValidationException(field.name() + " must be a JSON object");
             }
         }
     }

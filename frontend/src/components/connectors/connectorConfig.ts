@@ -39,7 +39,7 @@ function defaultForField(field: ConfigField): FormValue {
   return ''
 }
 
-/** Un champ structuré (`JSON`) est saisi comme texte mais envoyé comme objet JSON. */
+/** TODO §198 (D-CONN-JSON-ADMIN-OBJECTS) : un champ structuré (`JSON`) est saisi comme texte mais envoyé comme objet JSON. */
 export function parseJsonObject(text: string): Record<string, unknown> | null {
   const trimmed = text.trim()
   if (trimmed === '') {

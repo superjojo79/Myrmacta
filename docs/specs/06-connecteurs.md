@@ -69,22 +69,43 @@ public class ConfigField {
 
 ### Écran d'admin (V1 livré)
 
-`ConnectorsAdminView.vue` liste les instances existantes et permet d'en créer une : un `<select>`
-alimenté par `GET /api/connector-definitions` pour choisir le type. Le frontend lit `type`,
-`label` et **`configSchema`** (`ConnectorDefinition` dans `frontend/src/api/admin.ts`) et génère
-un formulaire champ par champ (`ConnectorConfigForm.vue`) — SELECT, PASSWORD, STRING, URL,
-INTEGER, BOOLEAN, SECRET_TEXTAREA, JSON — à la place du `<textarea>` JSON de la première livraison.
-Les champs `JSON` (`mapping`, `defaultFields` des connecteurs qui les déclarent) sont saisis dans
-une zone de texte et envoyés comme **objets JSON**, jamais comme chaînes ; une saisie qui n'est pas
-un objet JSON valide est signalée sous le champ avant l'envoi et bloque la création. Un champ JSON
+`ConnectorsAdminView.vue` liste les instances existantes et permet d'en créer une **ou d'en rouvrir
+une pour la modifier** (bouton **Modifier**, écart assumé à D-SCOPE-CREATE de la décision §59 rendu
+nécessaire par l'issue #326 — TODO §198, D-CONN-EDIT-REOPEN) : un `<select>` alimenté par
+`GET /api/connector-definitions` pour choisir le type. Le frontend lit `type`, `label` et
+**`configSchema`** (`ConnectorDefinition` dans `frontend/src/api/admin.ts`) et génère un formulaire
+champ par champ (`ConnectorConfigForm.vue`) — SELECT, PASSWORD, STRING, URL, INTEGER, BOOLEAN,
+SECRET_TEXTAREA, JSON — à la place du `<textarea>` JSON de la première livraison. Les champs `JSON`
+(`mapping`, `defaultFields` des connecteurs qui les déclarent) sont saisis dans une zone de texte et
+envoyés comme **objets JSON**, jamais comme chaînes ; une saisie qui n'est pas un objet JSON valide
+est signalée sous le champ avant l'envoi et bloque la création comme l'enregistrement. Un champ JSON
 facultatif laissé vide est omis de la configuration. Les champs texte destinés à contenir du JSON
 brut sans contrat d'objet (`customHeaders`, `uiReads`) restent de type `SECRET_TEXTAREA` ou
 `STRING`. Un type au schéma vide (`smtp`, `document-storage`) n'affiche aucun champ de config et
-poste `config: {}`. La validation métier (`ConnectorDefinition.validate(config)`, longueur de secret,
-cron, etc.) reste côté serveur. Un textarea JSON n'est conservé qu'en repli si le catalogue n'a pas
-pu être chargé. Pour `http-rest` / `flowable-callback`, la liste affiche l'URL d'entrée à donner
-au partenaire (`POST …/api/webhooks/{id}` ou `POST …/api/callbacks/{id}`, préfixe tenant
-inclus) avec un bouton Copier.
+poste `config: {}`.
+
+En édition, **Modifier** charge la fiche par `GET /api/connectors/{id}` (configuration avec secrets
+masqués `********`), préremplit le formulaire avec le schéma du type et `formValuesFromConfig` ;
+les champs JSON sont affichés en texte indenté, le type n'est pas modifiable, le titre et le bouton
+deviennent **Modifier le connecteur** / **Enregistrer** avec **Annuler** pour revenir à la création.
+L'enregistrement passe par `PATCH /api/connectors/{id}` avec `{ name, config }` (sans `enabled`) :
+le serveur fusionne les secrets masqués laissés tels quels et le reste de la configuration. Un
+aller-retour sans modification renvoie les mêmes objets JSON ; une saisie JSON invalide est bloquée
+sur le champ sans appel API. La création reste inchangée. Le détail des décisions est au registre
+§198.
+
+La validation métier (`ConnectorDefinition.validate(config)`, longueur de secret, cron, etc.) reste
+côté serveur. Elle est complétée par une **garde centrale de schéma** dans
+`ManageConnectorInstanceUseCaseImpl` (TODO §198, D-CONN-JSON-OBJECT-GUARD) : sur la création et sur
+la mise à jour lorsque la configuration change, tout champ de schéma de type `JSON` présent avec une
+valeur non nulle doit être un **objet JSON** (`Map`), sinon `ConnectorValidationException` (HTTP 400)
+dont le message nomme le champ sans jamais répéter la valeur. Les connecteurs qui portent déjà leur
+propre garde la conservent ; désactiver ou renommer une instance existante sans toucher sa
+configuration ne revalide pas ce contrôle (une configuration héritée reste administrable), tandis
+que réactiver revalide la définition comme auparavant. Un textarea JSON n'est conservé qu'en repli
+si le catalogue n'a pas pu être chargé. Pour `http-rest` / `flowable-callback`, la liste affiche
+l'URL d'entrée à donner au partenaire (`POST …/api/webhooks/{id}` ou `POST …/api/callbacks/{id}`,
+préfixe tenant inclus) avec un bouton Copier.
 
 ### Implémentation — catalogue i18n (TODO §142, issue #106)
 

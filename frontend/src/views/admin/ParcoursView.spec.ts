@@ -785,4 +785,101 @@ describe('ParcoursView (LC5)', () => {
     expect(admin.getConnector).toHaveBeenCalledTimes(2)
     expect(resolver.resolveValueSource).toHaveBeenCalledWith('connectorOperations', { instanceId: uuid(1) })
   })
+
+  // ---- #315, lot 2 : rappel et expiration sur une question ou une étape externe ------------------------------
+
+  const q2 = (id: string, params: api.ParcoursStep['params'] = { schemaKey: 'avis' }, next: string | null = null): api.ParcoursStep =>
+    ({ id, kind: 'QUESTION', params, next, branches: [], defaultNext: null })
+
+  it('#315 lot 2 : offers the collapsed timer block only on QUESTION and EXTERNAL, open when a timer is set', async () => {
+    const wrapper = await openParcoursWith([
+      q2('q'),
+      { id: 't', kind: 'EXTERNAL', params: { schemaKey: 'avis', portalRecipient: 'dossierField:adresse' }, next: null, branches: [], defaultNext: null },
+      { id: 'd', kind: 'DOCUMENT', params: { documentType: 'courrier' }, next: null, branches: [], defaultNext: null },
+      q2('expire', { schemaKey: 'avis', timeoutAfter: 'P1D', timeoutNext: 'end' }),
+    ])
+    const timers = wrapper.findAll('[data-testid="step-timers"]')
+    expect(timers).toHaveLength(3)
+    // rien de réglé : replié ; un minuteur réglé : ouvert pour ne pas le cacher
+    expect((timers[0].element as HTMLDetailsElement).open).toBe(false)
+    expect((timers[2].element as HTMLDetailsElement).open).toBe(true)
+    expect(wrapper.find('[data-testid="param-reminderAfter-amount"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="param-timeoutNext"]').exists()).toBe(true)
+  })
+
+  it('#315 lot 2 : edits a duration by number and unit, with the ISO fallback visible and editable', async () => {
+    const wrapper = await openParcoursWith([q2('q')])
+    const amount = () => wrapper.get('[data-testid="param-reminderAfter-amount"]')
+    const unit = () => wrapper.get('[data-testid="param-reminderAfter-unit"]')
+    const iso = () => wrapper.get('[data-testid="param-reminderAfter-iso"]')
+    const step = () => (wrapper.getComponent(ParcoursStepsEditor).props('definition') as api.ParcoursDefinition).steps[0]
+
+    // nombre + unité (heures par défaut) : la durée ISO se répercute dans le repli
+    await amount().setValue('2')
+    expect(step().params.reminderAfter).toBe('PT2H')
+    expect((iso().element as HTMLInputElement).value).toBe('PT2H')
+    // changer d'unité convertit la valeur simple
+    await unit().setValue('days')
+    expect(step().params.reminderAfter).toBe('P2D')
+    // le repli ISO reste modifiable : une valeur simple redécompose nombre et unité
+    await iso().setValue('P3D')
+    expect(step().params.reminderAfter).toBe('P3D')
+    expect((amount().element as HTMLInputElement).value).toBe('3')
+    expect((unit().element as HTMLSelectElement).value).toBe('days')
+    // une durée composite (PT1H30M) passe par le repli seul : le nombre reste vide, la valeur reste
+    await iso().setValue('PT1H30M')
+    expect(step().params.reminderAfter).toBe('PT1H30M')
+    expect((amount().element as HTMLInputElement).value).toBe('')
+    // effacer le nombre supprime la durée au lieu de laisser une chaîne vide refusée à la compilation
+    await amount().setValue('')
+    expect(step().params.reminderAfter).toBeUndefined()
+    await iso().setValue('')
+    expect(step().params.reminderAfter).toBeUndefined()
+  })
+
+  it('#315 lot 2 : edits the reminder and the expiration, and saves exactly what is filled', async () => {
+    // les destinataires proposés viennent des champs du type de dossier du parcours
+    vi.mocked(api.listParcours).mockResolvedValue([{ key: 'p', label: 'P', version: 1, steps: 1, updatedAt: 't', updatedBy: 'u' }])
+    vi.mocked(api.getParcours).mockResolvedValue({ key: 'p', label: 'P', version: 1, updatedAt: 't', updatedBy: 'u',
+      definition: { ...definition, dossierTypeCode: 'PERMIS', steps: [q2('q')] } })
+    vi.mocked(api.saveParcours).mockResolvedValue({ key: 'p', label: 'P', version: 2, definition, updatedAt: 't', updatedBy: 'u' })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="parcours-open-p"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="param-reminderAfter-amount"]').setValue('45')
+    await wrapper.get('[data-testid="param-reminderAfter-unit"]').setValue('minutes')
+    await wrapper.get('[data-testid="param-reminderTo"]').setValue('dossierField:adresse')
+    await wrapper.get('[data-testid="param-reminderSubject"]').setValue('Pensez à répondre')
+    await wrapper.get('[data-testid="param-reminderBody"]').setValue('Merci de compléter le dossier.')
+    await wrapper.get('[data-testid="param-timeoutAfter-amount"]').setValue('2')
+    await wrapper.get('[data-testid="param-timeoutAfter-unit"]').setValue('days')
+    await wrapper.get('[data-testid="param-timeoutNext"]').setValue('end')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = vi.mocked(api.saveParcours).mock.calls[0][2].steps[0]
+    expect(saved.params).toEqual({
+      schemaKey: 'avis',
+      reminderAfter: 'PT45M',
+      reminderTo: 'dossierField:adresse',
+      reminderSubject: 'Pensez à répondre',
+      reminderBody: 'Merci de compléter le dossier.',
+      timeoutAfter: 'P2D',
+      timeoutNext: 'end',
+    })
+  })
+
+  it('#315 lot 2 : removing the target of a timeout clears timeoutNext like a defaultNext', async () => {
+    const wrapper = await openParcoursWith([
+      q2('q', { schemaKey: 'avis', timeoutAfter: 'P1D', timeoutNext: 'cible' }),
+      q2('cible'),
+    ])
+    await wrapper.findAll('[data-testid="step-remove"]')[1].trigger('click')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = vi.mocked(api.saveParcours).mock.calls[0][2].steps
+    expect(saved.map((s) => s.id)).toEqual(['q'])
+    expect(saved[0].params.timeoutNext).toBeUndefined()
+    expect(saved[0].params.timeoutAfter).toBe('P1D')
+  })
 })

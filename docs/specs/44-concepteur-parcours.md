@@ -175,3 +175,65 @@ compilation puis la publication réelles), `ParcoursArtifactsTest` (l'import blo
 erreur), `ParcoursView.spec.ts` (opérations proposées, effacement au changement d'instance, indice de requête
 périmée, mappage inséré et suppressions sans référence morte, requête visible quand le type d'instance est inconnu)
 et `e2e/pilotage-mise-en-service.spec.ts` (E2E-SETUP-5).
+
+## 13. Rappel et expiration sur une question (#315, lot 2)
+
+Sur les étapes **QUESTION** et **EXTERNAL** seulement, deux paramétrages facultatifs, dans le même bloc replié
+« Rappel et expiration » de l'éditeur :
+
+- **Rappel** : `reminderAfter` (durée ISO 8601, même grammaire et même contrôle que `duration` de l'étape WAIT),
+  `reminderTo` (même grammaire de destinataire que `notificationTo` : adresse littérale, `dossierField:<nom>`,
+  `variable:<nom>`), `reminderSubject`, `reminderBody`. Le compilateur produit un `boundaryEvent` **non
+  interrompant** (`cancelActivity="false"`) à `timeDuration` **littérale**, suivi de la brique « Notifier » existante
+  (`notificationDispatchTask`, canaux `EMAIL` littéraux) puis d'une **fin propre au rappel** (`<etape>ReminderEnd`) :
+  la branche du rappel ne rejoint jamais le chemin principal. **Un seul** rappel, sans répétition.
+- **Expiration** : `timeoutAfter` (durée ISO 8601) et `timeoutNext` (identifiant d'étape ou `end`), **toujours
+  ensemble** — l'un sans l'autre est refusé. Le compilateur produit un `boundaryEvent` **interrompant**
+  (`cancelActivity="true"`) à `timeDuration` littérale, et `timeoutNext` devient une **vraie arête du graphe** :
+  atteignabilité et boucles la parcourent, mais elle ne prouve pas qu'une sortie normale existe (l'« issue sans
+  sortie » se juge sur les arêtes normales seules). Quand un rappel existe aussi, sa durée doit **précéder**
+  l'expiration (comparaison des durées ISO quand elles sont comparables). Le compilateur **avertit** quand une
+  décision joignable depuis la cible de l'expiration lit une variable produite uniquement par l'étape qui expire :
+  sur ce chemin, la variable n'est jamais posée et l'aiguillage bloquerait.
+
+Aucune brique nouvelle : le delegate `notificationDispatchTask` existant, aucun élargissement de liste blanche ni du
+scanner — la `timeDuration` **littérale** passe les contrôles existants, prouvé par un déploiement réel dans les tests
+d'intégration. Les identifiants produits (`<etape>Reminder`, `<etape>ReminderNotify`, `<etape>ReminderEnd`,
+`<etape>Timeout`) sont vérifiés sans collision avec les identifiants d'étapes et les clés de processus existantes. Un
+parcours enregistré sans minuteurs compile **octet pour octet** comme avant (test figeant le XML produit), et une
+nouvelle version compilée ne touche pas les instances en cours (elles gardent leur définition).
+
+**Exécution, prouvé sur le vrai moteur** (`ParcoursTimerProcessIT`, déploiement par la vraie API, démarrage par le
+vrai chemin applicatif) :
+
+- le rappel sonne **sans interrompre** la tâche : un seul e-mail, la tâche reste ouverte, la fin du parcours attend
+  la tâche **et** la fin de la branche du rappel ;
+- l'expiration **interrompt** : la tâche disparaît, le flux rejoint `timeoutNext`, le parcours finit et le lien
+  dossier/workflow se clôt ;
+- une tâche traitée avant l'échéance ne laisse **aucun minuteur** derrière elle ;
+- l'échec d'envoi du rappel : le déclenchement de la bordure et l'envoi forment **une seule transaction** — l'échec
+  annule les deux, le jeton du rappel ne s'installe jamais. L'échec est visible comme incident (`RETRYING`, message
+  réservé aux administrateurs), le moteur retente et chaque tentative n'envoie l'e-mail qu'**une fois** ; la tâche
+  principale reste traitable et le parcours finit quand même (le lien se clôt, le workflow suivant peut démarrer) ;
+  le job en échec part avec l'instance à sa fin ;
+- sur une étape EXTERNAL, l'expiration **révoque le lien portail** (raison `TASK_GONE`, test `ParcoursTimerPortalIT`
+  avec le portail activé) et la réponse tardive du tiers — consultation comme soumission — reçoit le refus neutre.
+
+**Écran** : le bloc « Rappel et expiration » n'existe que sur QUESTION et EXTERNAL, replié par défaut et ouvert quand
+un minuteur est réglé ; la durée se saisit en nombre + unité (minutes, heures, jours) avec le repli ISO 8601 toujours
+visible et modifiable ; le destinataire se choisit dans les listes habituelles (champs du type, variables du
+parcours) ; `timeoutNext` est vidé comme un `defaultNext` quand sa cible est supprimée ; libellés fr/en, champs
+libellés pour les lecteurs d'écran.
+
+**Limites** (registre §195) : durées calendaires uniquement — pas de jours ouvrables ni de fuseau propre au parcours
+(l'échéance calculée de la plateforme, §115, reste le mécanisme adapté) ; un seul rappel, sans répétition ; pas
+d'échéance calculée ni de report dynamique dans le parcours ; après la fin du processus, la trace d'un rappel en
+échec ne survit que dans l'historique et les journaux du moteur (le job est supprimé avec l'instance).
+
+Tests de référence : `ParcoursCompilerTest` (paramètres acceptés et refusés, durées, ordre rappel/expiration,
+identifiants sans collision, XML d'avant figé octet pour octet, avertissement de variable jamais posée, sorties
+normales vs expiration), `ParcoursTimerProcessIT` (vrai moteur : rappel non interrompant, expiration interrompante,
+tâche traitée avant l'échéance, échec d'envoi visible et non bloquant avec un seul e-mail par retente, nouvelle
+version sans effet sur les instances en cours), `ParcoursTimerPortalIT` (portail activé : lien révoqué, réponse
+tardive refusée), `ParcoursView.spec.ts` (bloc replié, durée nombre + unité avec repli ISO, enregistrement exact des
+paramètres, suppression de la cible d'expiration).

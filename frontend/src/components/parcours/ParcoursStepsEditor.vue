@@ -12,6 +12,7 @@ import { listNotificationTemplates, type NotificationTemplate } from '@/api/noti
 import { getConnector } from '@/api/admin'
 import type { DocumentTemplate, DossierType, FieldDefinition } from '@/api/types'
 import ReferenceSelect from '@/components/common/ReferenceSelect.vue'
+import DurationInput from '@/components/parcours/DurationInput.vue'
 import ExpressionInput from '@/components/parcours/ExpressionInput.vue'
 import FieldMappingEditor from '@/components/parcours/FieldMappingEditor.vue'
 import { languageGroups, type SuggestionGroup } from '@/components/expression/suggestions'
@@ -341,6 +342,22 @@ function templateChosen(step: ParcoursStep, name: string) {
 
 const fromInput = (value: string | undefined) => /^(dossierField|variable):/.test(value ?? '')
 
+/**
+ * #315 (lot 2) — écrit un paramètre du bloc « Rappel et expiration » : une valeur vidée disparaît du paramètre au lieu
+ * de rester une chaîne vide que le compilateur refuserait comme durée ou destinataire.
+ */
+function setTimerParam(step: ParcoursStep, name: string, value: string | null | undefined) {
+  if (value == null || value === '') delete step.params[name]
+  else step.params[name] = value
+}
+
+/** Le bloc « Rappel et expiration » n’existe que sur les étapes QUESTION et EXTERNAL, et s’ouvre si l’un est réglé. */
+const TIMED_KINDS: StepKind[] = ['QUESTION', 'EXTERNAL']
+const TIMER_KEYS = ['reminderAfter', 'reminderTo', 'reminderSubject', 'reminderBody', 'timeoutAfter', 'timeoutNext']
+function hasTimers(step: ParcoursStep): boolean {
+  return TIMER_KEYS.some((k) => !!step.params[k])
+}
+
 function stepOption(id: string): string {
   const step = definition.value.steps.find((s) => s.id === id)
   return step?.label?.trim() ? `${id} — ${step.label.trim()}` : id
@@ -425,6 +442,8 @@ function removeStep(i: number) {
       }
     }
     if (s.defaultNext === removed.id) s.defaultNext = null
+    // #315 (lot 2) : la cible d’expiration suit le sort du `defaultNext` — vidée, l’utilisateur choisit.
+    if (s.params.timeoutNext === removed.id) delete s.params.timeoutNext
     for (const b of s.branches ?? []) {
       if (b.next === removed.id) b.next = ''
     }
@@ -552,6 +571,47 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
           <button v-if="s.kind === 'CONNECTOR' && (s.params.connectorOperation || s.params.connectorRequest)" type="button" class="parcours__map" data-testid="add-output-mapping" @click="addOutputMapping(i)">
             {{ t('admin.parcours.mapOutputs') }}
           </button>
+          <details v-if="TIMED_KINDS.includes(s.kind)" class="parcours__timers" data-testid="step-timers" :open="hasTimers(s)">
+            <summary>{{ t('admin.parcours.timers.title') }}</summary>
+            <p class="parcours__hint">{{ t('admin.parcours.timers.hint') }}</p>
+            <fieldset class="parcours__timer">
+              <legend>{{ t('admin.parcours.timers.reminder') }}</legend>
+              <label class="parcours__param">{{ t('admin.parcours.params.reminderAfter') }}
+                <DurationInput :model-value="s.params.reminderAfter" testid="param-reminderAfter"
+                  @update:model-value="setTimerParam(s, 'reminderAfter', $event)" />
+              </label>
+              <label class="parcours__param">{{ t('admin.parcours.params.reminderTo') }}
+                <ReferenceSelect :model-value="s.params.reminderTo" :options="recipientOptions" allow-custom
+                  testid="param-reminderTo" @update:model-value="setTimerParam(s, 'reminderTo', $event)" />
+                <small v-if="fromInput(s.params.reminderTo)" class="parcours__warn" data-testid="recipient-warning">
+                  {{ t('admin.parcours.recipientFromInput') }}
+                </small>
+              </label>
+              <label class="parcours__param">{{ t('admin.parcours.params.reminderSubject') }}
+                <input :value="s.params.reminderSubject" :data-testid="'param-reminderSubject'"
+                  @input="setTimerParam(s, 'reminderSubject', ($event.target as HTMLInputElement).value)" />
+              </label>
+              <label class="parcours__param">{{ t('admin.parcours.params.reminderBody') }}
+                <textarea :value="s.params.reminderBody" rows="2" :data-testid="'param-reminderBody'"
+                  @input="setTimerParam(s, 'reminderBody', ($event.target as HTMLTextAreaElement).value)" />
+              </label>
+            </fieldset>
+            <fieldset class="parcours__timer">
+              <legend>{{ t('admin.parcours.timers.expiration') }}</legend>
+              <label class="parcours__param">{{ t('admin.parcours.params.timeoutAfter') }}
+                <DurationInput :model-value="s.params.timeoutAfter" testid="param-timeoutAfter"
+                  @update:model-value="setTimerParam(s, 'timeoutAfter', $event)" />
+              </label>
+              <label class="parcours__param">{{ t('admin.parcours.params.timeoutNext') }}
+                <select :value="s.params.timeoutNext" data-testid="param-timeoutNext"
+                  @change="setTimerParam(s, 'timeoutNext', ($event.target as HTMLSelectElement).value)">
+                  <option value="">{{ t('admin.parcours.timers.noTimeout') }}</option>
+                  <option v-for="id in stepIds.filter((x) => x !== s.id)" :key="id" :value="id">{{ stepOption(id) }}</option>
+                  <option value="end">{{ t('admin.parcours.end') }}</option>
+                </select>
+              </label>
+            </fieldset>
+          </details>
           <label class="parcours__param">{{ t('admin.parcours.next') }}
             <select v-model="s.next"><option :value="null">{{ t('admin.parcours.nextStep') }}</option><option v-for="id in stepIds.filter((x) => x !== s.id)" :key="id" :value="id">{{ stepOption(id) }}</option><option value="end">{{ t('admin.parcours.end') }}</option></select>
           </label>
@@ -591,4 +651,7 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
 .parcours__map { align-self: flex-start; margin: 0.3rem 0; }
 .parcours__warn { color: #8a4b08; }
 .parcours__close { display: flex; gap: 0.4rem; align-items: center; margin-top: 0.8rem; }
+.parcours__timers { border: 1px dashed var(--color-border, #ccc); border-radius: 6px; padding: 0.4rem 0.6rem; margin: 0.3rem 0; }
+.parcours__timers summary { cursor: pointer; font-weight: 500; }
+.parcours__timer { border: none; padding: 0; margin: 0.3rem 0; }
 </style>

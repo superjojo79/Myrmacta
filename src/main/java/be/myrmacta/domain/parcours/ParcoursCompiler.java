@@ -54,6 +54,37 @@ public final class ParcoursCompiler {
         return step.kind() == Kind.CONNECTOR
                 && (step.params().containsKey("connectorOperation") || step.params().containsKey("connectorRequest"));
     }
+
+    /** Lot 2 (#315) — rappel et expiration : uniquement sur une question ou une tâche externe. */
+    private static final Set<String> TIMER_KEYS = Set.of("reminderAfter", "reminderTo", "reminderSubject",
+            "reminderBody", "timeoutAfter", "timeoutNext");
+
+    private static boolean isTimed(Step step) {
+        return step.kind() == Kind.QUESTION || step.kind() == Kind.EXTERNAL;
+    }
+
+    private static boolean hasReminder(Step step) {
+        return isTimed(step) && step.params().containsKey("reminderAfter");
+    }
+
+    private static boolean hasTimeout(Step step) {
+        return isTimed(step) && step.params().containsKey("timeoutAfter");
+    }
+
+    /** Identifiants BPMN générés pour les minuteurs d'une étape (collision refusée, registre §195). */
+    private static List<String> timerElementIds(Step step) {
+        List<String> ids = new ArrayList<>();
+        if (hasReminder(step)) {
+            ids.add(step.id() + "Reminder");
+            ids.add(step.id() + "ReminderNotify");
+            ids.add(step.id() + "ReminderEnd");
+        }
+        if (hasTimeout(step)) {
+            ids.add(step.id() + "Timeout");
+        }
+        return ids;
+    }
+
     private static final Set<String> RESERVED_IDS = Set.of("start", "end", CLOSE_ID);
     private static final Set<String> DOCUMENT_KEYS = Set.of("documentType", "documentVariant", "documentLocale", "attach");
     private static final Set<String> NOTIFY_KEYS = Set.of("notificationChannels", "notificationTo", "notificationSubject",
@@ -93,7 +124,8 @@ public final class ParcoursCompiler {
             throw new InvalidParcoursException("the process key is camelCase (letters and digits, starting with a lowercase letter)");
         }
         if (RESERVED_IDS.contains(processKey) || steps.stream().anyMatch(s -> s.id().equals(processKey)
-                || (s.kind() == Kind.DOCUMENT && (s.id() + "Attach").equals(processKey)))) {
+                || (s.kind() == Kind.DOCUMENT && (s.id() + "Attach").equals(processKey))
+                || timerElementIds(s).contains(processKey))) {
             throw new InvalidParcoursException("the process key '" + processKey + "' clashes with a step id or a reserved id");
         }
         if (label == null || label.isBlank() || label.length() > 200 || label.contains("${") || label.contains("#{")
@@ -115,7 +147,7 @@ public final class ParcoursCompiler {
         }
         Graph graph = graph(steps, byId);
         checkReachabilityAndExit(steps, graph);
-        List<String> warnings = warnings(steps, schemaFields, schemaFieldTypes);
+        List<String> warnings = warnings(steps, schemaFields, schemaFieldTypes, graph);
         return new Writer(processKey, label, steps, graph, warnings, definition.closesDossierOnEnd()).write();
     }
 
@@ -135,6 +167,12 @@ public final class ParcoursCompiler {
         for (Step step : steps) {
             if (step.kind() == Kind.DOCUMENT && byId.containsKey(step.id() + "Attach")) {
                 throw new InvalidParcoursException("step id '" + step.id() + "Attach' clashes with the attachment of step '" + step.id() + "'");
+            }
+            for (String generated : timerElementIds(step)) {
+                if (byId.containsKey(generated)) {
+                    throw new InvalidParcoursException("step id '" + generated
+                            + "' clashes with a timer element of step '" + step.id() + "' (reminder or expiration)");
+                }
             }
             taken.add(step.id());
         }
@@ -186,18 +224,22 @@ public final class ParcoursCompiler {
         }
         switch (step.kind()) {
             case QUESTION -> {
-                allowOnly(step, Set.of("schemaKey", "candidateGroups"));
+                allowOnly(step, Set.of("schemaKey", "candidateGroups", "reminderAfter", "reminderTo", "reminderSubject",
+                        "reminderBody", "timeoutAfter", "timeoutNext"));
                 requireKey(step, "schemaKey");
                 String group = step.params().get("candidateGroups");
                 if (group != null && !UserGroup.isValidCode(group)) {
                     throw new InvalidParcoursException("step " + step.id() + ": candidateGroups is the code of one user group");
                 }
+                validateTimers(step, byId);
             }
             case EXTERNAL -> {
-                allowOnly(step, Set.of("schemaKey", "portalRecipient", "portalLinkTtlDays"));
+                allowOnly(step, Set.of("schemaKey", "portalRecipient", "portalLinkTtlDays", "reminderAfter", "reminderTo",
+                        "reminderSubject", "reminderBody", "timeoutAfter", "timeoutNext"));
                 requireKey(step, "schemaKey");
                 require(step, "portalRecipient");
                 optionalInt(step, "portalLinkTtlDays", 1, 365);
+                validateTimers(step, byId);
             }
             case DOCUMENT -> {
                 allowOnly(step, DOCUMENT_KEYS);
@@ -333,6 +375,56 @@ public final class ParcoursCompiler {
         }
     }
 
+    /**
+     * Lot 2 (#315, registre §195, D-PARCOURS-TIMERS) — rappel et expiration d'une question ou d'une tâche externe.
+     * Durées : même grammaire
+     * ISO 8601 que WAIT (littérale, jamais calculée). Le rappel réutilise la brique « Notifier » : son destinataire suit
+     * la grammaire de {@code notificationTo} (contrôlée au déploiement comme toute brique), l'objet et le corps sont
+     * facultatifs. L'expiration va vers {@code timeoutNext}, une vraie arête du graphe ; les deux vont ensemble.
+     */
+    private static void validateTimers(Step step, Map<String, Step> byId) {
+        Map<String, String> p = step.params();
+        String reminderAfter = p.get("reminderAfter");
+        if (reminderAfter == null) {
+            for (String companion : List.of("reminderTo", "reminderSubject", "reminderBody")) {
+                if (p.containsKey(companion)) {
+                    throw new InvalidParcoursException("step " + step.id() + ": " + companion + " requires reminderAfter");
+                }
+            }
+        } else {
+            checkDuration(step, "reminderAfter", reminderAfter);
+            if (!p.containsKey("reminderTo")) {
+                throw new InvalidParcoursException("step " + step.id()
+                        + ": a reminder needs reminderTo (the email recipient, same grammar as notificationTo)");
+            }
+        }
+        String timeoutAfter = p.get("timeoutAfter");
+        String timeoutNext = p.get("timeoutNext");
+        if ((timeoutAfter == null) != (timeoutNext == null)) {
+            throw new InvalidParcoursException("step " + step.id() + ": timeoutAfter and timeoutNext go together");
+        }
+        if (timeoutAfter != null) {
+            checkDuration(step, "timeoutAfter", timeoutAfter);
+            requireTarget(step, timeoutNext, byId, "timeoutNext");
+            if (timeoutNext.equals(step.id())) {
+                throw new InvalidParcoursException("step " + step.id()
+                        + ": timeoutNext may not loop back to the step itself (the expiration would replace it forever)");
+            }
+        }
+        // La grammaire (jours, heures, minutes) rend toujours les durées comparables : le rappel sonne avant l'expiration.
+        if (reminderAfter != null && timeoutAfter != null
+                && !java.time.Duration.parse(reminderAfter).minus(java.time.Duration.parse(timeoutAfter)).isNegative()) {
+            throw new InvalidParcoursException("step " + step.id()
+                    + ": the reminder must fire before the expiration (reminderAfter earlier than timeoutAfter)");
+        }
+    }
+
+    private static void checkDuration(Step step, String name, String duration) {
+        if (!DURATION.matcher(duration).matches() || duration.equals("P") || !duration.matches(".*[1-9].*")) {
+            throw new InvalidParcoursException("step " + step.id() + ": " + name + " is an ISO 8601 duration such as PT24H, PT30M or P2D");
+        }
+    }
+
     private static boolean attach(Step step) {
         return !"false".equals(step.params().get("attach"));
     }
@@ -340,7 +432,7 @@ public final class ParcoursCompiler {
     // ---------------------------------------------------------------- graphe
 
     /** Arêtes sortantes de chaque étape, dans l'ordre : suivant naturel, ou {@code next}, ou les branches puis le défaut. */
-    private record Edge(String from, String to, Branch branch, boolean isDefault) {}
+    private record Edge(String from, String to, Branch branch, boolean isDefault, boolean isTimeout) {}
 
     private record Graph(Map<String, List<Edge>> out) {}
 
@@ -351,12 +443,16 @@ public final class ParcoursCompiler {
             List<Edge> edges = new ArrayList<>();
             if (step.kind() == Kind.DECISION) {
                 for (Branch b : step.branches()) {
-                    edges.add(new Edge(step.id(), b.next(), b, false));
+                    edges.add(new Edge(step.id(), b.next(), b, false, false));
                 }
-                edges.add(new Edge(step.id(), step.defaultNext(), null, true));
+                edges.add(new Edge(step.id(), step.defaultNext(), null, true, false));
             } else {
                 String to = step.next() != null ? step.next() : i + 1 < steps.size() ? steps.get(i + 1).id() : "end";
-                edges.add(new Edge(step.id(), to, null, false));
+                edges.add(new Edge(step.id(), to, null, false, false));
+                // L'expiration est une vraie arête du graphe (registre §195) : atteignabilité, diagramme, « end ».
+                if (hasTimeout(step)) {
+                    edges.add(new Edge(step.id(), step.params().get("timeoutNext"), null, false, true));
+                }
             }
             out.put(step.id(), edges);
         }
@@ -386,9 +482,11 @@ public final class ParcoursCompiler {
         if (!reachesEnd) {
             throw new InvalidParcoursException("the parcours never ends: no path leads to the end");
         }
-        // Chaque étape doit pouvoir atteindre la fin : sinon une boucle sans sortie piégerait le dossier.
+        // Chaque étape doit pouvoir atteindre la fin PAR LE CHEMIN NORMAL : une expiration ne suffit pas à elle seule
+        // à prouver que l'étape a une sortie normale (registre §195).
         Map<String, Set<String>> reverse = new HashMap<>();
-        graph.out().forEach((from, edges) -> edges.forEach(e -> reverse.computeIfAbsent(e.to(), k -> new HashSet<>()).add(from)));
+        graph.out().forEach((from, edges) -> edges.stream().filter(e -> !e.isTimeout())
+                .forEach(e -> reverse.computeIfAbsent(e.to(), k -> new HashSet<>()).add(from)));
         Set<String> canEnd = new HashSet<>();
         ArrayDeque<String> back = new ArrayDeque<>();
         back.add("end");
@@ -406,8 +504,28 @@ public final class ParcoursCompiler {
         }
     }
 
+    /** Étapes atteignables depuis une cible (elle-même comprise), toutes arêtes ; « end » n'a pas de suite. */
+    private static Set<String> reachableFrom(Graph graph, String start) {
+        Set<String> seen = new HashSet<>();
+        if (start == null || "end".equals(start)) {
+            return seen;
+        }
+        ArrayDeque<String> queue = new ArrayDeque<>();
+        queue.add(start);
+        seen.add(start);
+        while (!queue.isEmpty()) {
+            for (Edge e : graph.out().getOrDefault(queue.poll(), List.of())) {
+                if (!"end".equals(e.to()) && seen.add(e.to())) {
+                    queue.add(e.to());
+                }
+            }
+        }
+        return seen;
+    }
+
     private static List<String> warnings(
-            List<Step> steps, Function<String, Set<String>> schemaFields, Function<String, Map<String, FieldType>> schemaFieldTypes) {
+            List<Step> steps, Function<String, Set<String>> schemaFields, Function<String, Map<String, FieldType>> schemaFieldTypes,
+            Graph graph) {
         List<String> warnings = new ArrayList<>();
         Map<String, FieldType> types = new HashMap<>();
         for (Step s : steps) {
@@ -429,9 +547,11 @@ public final class ParcoursCompiler {
         }
         boolean unknownProducers = steps.stream().anyMatch(s -> s.kind() == Kind.DMN || s.kind() == Kind.CONNECTOR || s.kind() == Kind.MAP_FIELDS);
         Set<String> produced = new HashSet<>();
+        Map<String, Set<String>> producerIds = new HashMap<>(); // variable -> étapes qui la posent
         for (Step s : steps) {
             if (s.kind() == Kind.EXPRESSION) {
                 produced.add(s.params().get("formulaResult"));
+                producerIds.computeIfAbsent(s.params().get("formulaResult"), k -> new HashSet<>()).add(s.id());
             }
             if (s.kind() == Kind.QUESTION || s.kind() == Kind.EXTERNAL) {
                 Set<String> fields = schemaFields == null ? null : schemaFields.apply(s.params().get("schemaKey"));
@@ -440,6 +560,9 @@ public final class ParcoursCompiler {
                     warnings.add("step " + s.id() + ": the question schema '" + s.params().get("schemaKey") + "' was not found");
                 } else {
                     produced.addAll(fields);
+                    for (String field : fields) {
+                        producerIds.computeIfAbsent(field, k -> new HashSet<>()).add(s.id());
+                    }
                 }
             }
         }
@@ -448,6 +571,26 @@ public final class ParcoursCompiler {
                 for (Branch b : s.branches()) {
                     if (!produced.contains(b.variable())) {
                         warnings.add("step " + s.id() + ": no step produces the variable '" + b.variable() + "' (question field or expression result)");
+                    }
+                }
+            }
+        }
+        // Après une expiration, les réponses attendues sont absentes : une condition qui lit une variable jamais posée
+        // peut bloquer la passerelle (ELException). Avertissement au même titre que les autres, pas un refus (§195).
+        for (Step s : steps) {
+            if (!hasTimeout(s)) {
+                continue;
+            }
+            Set<String> afterExpiration = reachableFrom(graph, s.params().get("timeoutNext"));
+            for (Step d : steps) {
+                if (d.kind() != Kind.DECISION || !afterExpiration.contains(d.id())) {
+                    continue;
+                }
+                for (Branch b : d.branches()) {
+                    Set<String> producers = producerIds.get(b.variable());
+                    if (producers != null && producers.size() == 1 && producers.contains(s.id())) {
+                        warnings.add("step " + d.id() + ": after the expiration of step " + s.id() + " the variable '"
+                                + b.variable() + "' is never set (a branch that reads it would block the gateway)");
                     }
                 }
             }
@@ -518,7 +661,26 @@ public final class ParcoursCompiler {
             for (Step step : steps) {
                 String from = exitOf.get(step.id());
                 for (Edge e : graph.out().get(step.id())) {
+                    if (e.isTimeout()) {
+                        continue; // l'expiration part de son événement de bordure, pas de la tâche
+                    }
                     flow(from, entryOf.get(e.to()), e);
+                }
+            }
+            // Flux des minuteurs (registre §195) : la branche du rappel vit sa vie, l'expiration rejoint sa cible.
+            for (Step step : steps) {
+                if (!isTimed(step)) {
+                    continue;
+                }
+                Map<String, String> p = step.params();
+                if (p.containsKey("reminderAfter")) {
+                    flow(step.id() + "Reminder", step.id() + "ReminderNotify", null);
+                    flow(step.id() + "ReminderNotify", step.id() + "ReminderEnd", null);
+                }
+                if (p.containsKey("timeoutAfter")) {
+                    // « end » désigne la clôture quand le parcours la demande, pour l'expiration comme pour toute arête.
+                    String to = entryOf.get(p.get("timeoutNext"));
+                    flow(step.id() + "Timeout", to, null);
                 }
             }
             if (closeDossier) {
@@ -535,11 +697,17 @@ public final class ParcoursCompiler {
             entryOf.put(id, id);
             exitOf.put(id, id);
             switch (step.kind()) {
-                case QUESTION -> task(id, "userTask", name,
-                        " flowable:formKey=\"user-question:" + esc(p.get("schemaKey")) + "\"" + attrs(p, List.of("candidateGroups")) + async(id), "");
-                case EXTERNAL -> task(id, "userTask", name,
-                        " flowable:formKey=\"user-question:" + esc(p.get("schemaKey")) + "\" flowable:portalRecipient=\"" + esc(p.get("portalRecipient")) + "\""
-                                + (p.containsKey("portalLinkTtlDays") ? " flowable:portalLinkTtlDays=\"" + esc(p.get("portalLinkTtlDays").trim()) + "\"" : "") + async(id), "");
+                case QUESTION -> {
+                    task(id, "userTask", name,
+                            " flowable:formKey=\"user-question:" + esc(p.get("schemaKey")) + "\"" + attrs(p, List.of("candidateGroups")) + async(id), "");
+                    timers(step);
+                }
+                case EXTERNAL -> {
+                    task(id, "userTask", name,
+                            " flowable:formKey=\"user-question:" + esc(p.get("schemaKey")) + "\" flowable:portalRecipient=\"" + esc(p.get("portalRecipient")) + "\""
+                                    + (p.containsKey("portalLinkTtlDays") ? " flowable:portalLinkTtlDays=\"" + esc(p.get("portalLinkTtlDays").trim()) + "\"" : "") + async(id), "");
+                    timers(step);
+                }
                 case DOCUMENT -> {
                     task(id, "serviceTask", name, delegate("documentGenerationTask") + attrs(p, List.of("documentType", "documentVariant", "documentLocale")) + async(id), "");
                     if (attach(step)) {
@@ -581,6 +749,44 @@ public final class ParcoursCompiler {
 
         private static String delegate(String bean) {
             return " flowable:delegateExpression=\"${" + bean + "}\"";
+        }
+
+        /**
+         * Éléments BPMN des minuteurs d'une question ou d'une tâche externe (registre §195). Le rappel : bordure non
+         * interrompante à {@code timeDuration} littérale, puis la brique « Notifier » existante (canal EMAIL, mêmes
+         * attributs littéraux, destinataire de la même grammaire que {@code notificationTo}), puis sa PROPRE fin —
+         * jamais la clôture du dossier ni la fin principale. L'expiration : bordure interrompante vers
+         * {@code timeoutNext} (le flux part dans {@link #write()}).
+         */
+        private void timers(Step step) {
+            Map<String, String> p = step.params();
+            String id = step.id();
+            if (p.containsKey("reminderAfter")) {
+                boundary(id + "Reminder", "Rappel", id, false, p.get("reminderAfter"));
+                StringBuilder attributes = new StringBuilder(delegate("notificationDispatchTask"))
+                        .append(" flowable:notificationChannels=\"EMAIL\"")
+                        .append(" flowable:notificationTo=\"").append(esc(p.get("reminderTo"))).append("\"");
+                if (p.containsKey("reminderSubject")) {
+                    attributes.append(" flowable:notificationSubject=\"").append(esc(p.get("reminderSubject"))).append("\"");
+                }
+                if (p.containsKey("reminderBody")) {
+                    attributes.append(" flowable:notificationBody=\"").append(esc(p.get("reminderBody"))).append("\"");
+                }
+                task(id + "ReminderNotify", "serviceTask", esc(step.label()) + " (rappel)", attributes.toString(), "");
+                nodes.add(new Node(id + "ReminderEnd", "Fin du rappel", "endEvent", 36, 36));
+                process.append("    <endEvent id=\"").append(id).append("ReminderEnd\" name=\"Fin du rappel\"/>\n");
+            }
+            if (p.containsKey("timeoutAfter")) {
+                boundary(id + "Timeout", "Expiration", id, true, p.get("timeoutAfter"));
+            }
+        }
+
+        private void boundary(String id, String name, String attachedTo, boolean interrupting, String duration) {
+            nodes.add(new Node(id, name, "boundaryEvent", 36, 36));
+            process.append("    <boundaryEvent id=\"").append(id).append("\" name=\"").append(name)
+                    .append("\" attachedToRef=\"").append(attachedTo).append("\" cancelActivity=\"").append(interrupting).append("\">\n")
+                    .append("      <timerEventDefinition><timeDuration>").append(esc(duration)).append("</timeDuration></timerEventDefinition>\n")
+                    .append("    </boundaryEvent>\n");
         }
 
         /** {@code flowable:async="true"} si l'élément suit directement un appel (ou en est un). */
@@ -677,8 +883,14 @@ public final class ParcoursCompiler {
             List<Node> ordered = new ArrayList<>();
             ordered.add(nodes.getFirst()); // start
             for (Step step : steps) {
+                // la tâche, sa jointure éventuelle, puis ses minuteurs (bordure, notification, fin du rappel)
+                List<String> ids = new ArrayList<>(List.of(step.id()));
+                if (step.kind() == Kind.DOCUMENT && attach(step)) {
+                    ids.add(step.id() + "Attach");
+                }
+                ids.addAll(timerElementIds(step));
                 for (Node n : nodes) {
-                    if (n.id().equals(step.id()) || (n.id().equals(step.id() + "Attach"))) {
+                    if (ids.contains(n.id())) {
                         ordered.add(n);
                     }
                 }

@@ -657,22 +657,33 @@ webhook entrant continue de fonctionner.
 **Mettre à niveau une instance enregistrée avant cette règle.** Une instance existante qui porte un `authHeaderValue` (ou des identifiants
 `BASIC`, ou des `customHeaders`) sans `baseUrl` ne peut plus être appelée : l'appel sortant échoue **avant toute connexion**, avec un message qui
 dit de renseigner `baseUrl` — la requête n'est jamais envoyée sans son en-tête (le webhook entrant, lui, continue ; désactiver ou renommer
-l'instance reste possible, seule une réactivation ou un changement de configuration sans `baseUrl` est refusé). Procédure, **dont les deux premières étapes se font avant
-d'installer la version qui applique cette règle** :
+l'instance reste possible, seule une réactivation ou un changement de configuration sans `baseUrl` est refusé).
 
-1. repérer les instances concernées : dans **Admin → Connecteurs**, ce sont les instances `http-rest` dont la configuration montre un secret
-   (`authHeaderValue`, `basicPassword` ou `customHeaders` dans la ligne « secrets ») sans `baseUrl` renseignée ; le bilan de mise en service
-   d'un type de dossier signale aussi, une fois la version installée (`CONNECTOR_INCOMPLETE`) un processus qui appelle une telle instance ;
-2. **laisser finir les dossiers en cours** qui doivent encore appeler cette instance. Après l'installation, leur appel échoue dans tous les cas :
-   sans `baseUrl`, la règle le refuse ; avec un `baseUrl`, c'est leur `url` absolue (ou leur entrée par la variable `connectorInput`) qui est
-   refusée. Relancer l'incident rejoue la même définition et échoue de nouveau, il n'y a pas de migration d'instances de processus ;
-3. après l'installation, ajouter `baseUrl` (l'URL de base https de l'API appelée) à l'instance — par l'API (`PATCH /api/connectors/{id}` avec
-   `{"config": {"baseUrl": "…"}}`) ou l'outil MCP `define_connector_instance` : le secret chiffré est conservé, il n'y a pas à le ressaisir ;
-4. dans les processus et parcours qui appellent cette instance, remplacer l'`url` absolue par un `path` relatif (une `url` est refusée quand
-   l'instance a un `baseUrl`) et faire porter l'entrée par l'attribut littéral `flowable:connectorRequest` (avec un `baseUrl`, un appel depuis un
-   processus n'accepte plus la variable `connectorInput`) — par exemple `'url': 'https://sirh.exemple.com/api/v1/employees'` devient
-   `baseUrl = https://sirh.exemple.com/api/v1`, `flowable:connectorRequest` construit `{'path': '/employees'}` ;
-5. republisher le BPMN (ou le parcours), puis vérifier un appel.
+Un dossier en cours garde la définition BPMN de son démarrage. Si elle appelle une telle instance par une `url` absolue, son appel échoue
+dès l'installation de cette règle : sans `baseUrl`, la règle le refuse ; avec un `baseUrl`, c'est l'`url` qui est refusée. Relancer l'incident
+échoue de nouveau et il n'y a pas de migration d'instances de processus. La bascule se prépare donc **avant** d'installer la version ; la version
+précédente accepte déjà `baseUrl` et `flowable:connectorRequest`.
+
+**Avant l'installation :**
+
+1. repérer les instances concernées : dans **Admin → Connecteurs**, les instances `http-rest` qui ont un secret d'appel (`authHeaderValue`,
+   `basicPassword` ou `customHeaders`) sans `baseUrl` ;
+2. pour chacune, créer une **seconde instance** avec le même secret (à ressaisir), un `baseUrl` et
+   `webhookEnabled` décoché. Ne pas ajouter le `baseUrl` à l'ancienne : cela
+   bloquerait tout de suite les dossiers en cours ;
+3. dans les processus et parcours, viser la nouvelle instance, remplacer l'`url` absolue par un `path` relatif et construire la requête dans
+   l'attribut `flowable:connectorRequest` (avec un `baseUrl`, la variable `connectorInput` est refusée). Par exemple,
+   `'url': 'https://sirh.exemple.com/api/v1/employees'` devient `baseUrl = https://sirh.exemple.com/api/v1` et `{'path': '/employees'}` ;
+4. republier et vérifier un appel : les nouveaux dossiers passent par la nouvelle instance ;
+5. **laisser finir les dossiers en cours** qui doivent encore appeler l'ancienne instance.
+
+**Après l'installation :** désactiver l'ancienne instance, sauf si elle reçoit un webhook entrant : il continue de fonctionner tant
+qu'elle reste active. Le bilan de mise en service d'un type de dossier signale (`CONNECTOR_INCOMPLETE`) un processus qui appelle
+encore une instance non conforme.
+
+Si aucun dossier en cours n'appelle l'instance, il suffit de lui ajouter `baseUrl` (`PATCH /api/connectors/{id}` avec
+`{"config": {"baseUrl": "…"}}`, ou l'outil MCP `define_connector_instance`) : le secret est conservé sans être ressaisi. Adapter ensuite les
+processus comme à l'étape 3.
 
 Aucune migration automatique n'est prévue : l'URL correcte ne peut pas être devinée. Effacer le secret pour garder l'URL libre n'est pas
 possible non plus : un champ secret vide ou masqué est conservé à la mise à jour — l'administrateur ajoute `baseUrl`, il ne peut pas retirer le

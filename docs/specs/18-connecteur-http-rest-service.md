@@ -256,8 +256,8 @@ sans `baseUrl`), ajoute `baseUrl` — la mise à jour partielle conserve le secr
 l'entrée `connectorInput` par l'attribut littéral `flowable:connectorRequest` dans les processus et parcours (avec un `baseUrl`, un appel depuis
 un processus n'accepte que `connectorRequest`, TODO §112 ; procédure dans le GUIDE-UTILISATEUR). Les dossiers déjà en cours gardent la définition
 BPMN de leur démarrage : dès l'installation de cette règle, leur prochain appel construit sur `url` ou `connectorInput` échoue (incident), sans
-`baseUrl` comme avec ; une relance rejoue la même définition et échoue de nouveau, aucune migration d'instances de processus n'existe — les
-laisser finir **avant d'installer la version**. Effacer le secret pour garder l'URL libre n'est pas possible : une valeur vide ou masquée est conservée par la fusion.
+`baseUrl` comme avec ; une relance rejoue la même définition et échoue de nouveau, aucune migration d'instances de processus n'existe — préparer la
+bascule **avant d'installer la version**, par une seconde instance avec `baseUrl` (procédure du GUIDE-UTILISATEUR). Effacer le secret pour garder l'URL libre n'est pas possible : une valeur vide ou masquée est conservée par la fusion.
 
 Tests de référence : `HttpRestConnectorTest.validate_authHeaderValue*`, `execute_instanceSecretWithoutBaseUrl_*`,
 `execute_legacyAuthModeNameIsRefusedLikeStaticHeader`, `onEvent_webhookOfALegacyInstanceWithAuthHeaderValue_*` ;

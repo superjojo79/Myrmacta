@@ -22,7 +22,8 @@ absent reste possible sans `baseUrl` (pas de secret d'instance : un `Authorizati
 1. *Administrabilité.* La mise à jour d'une instance ne revalide sa configuration que si celle-ci change, ou si l'instance passe de désactivée à
    activée (`ManageConnectorInstanceUseCaseImpl.update`). Désactiver (l'interrupteur de l'écran envoie `{"enabled": false}`) ou renommer une
    instance d'avant la règle reste donc possible — sans cela, son webhook entrant serait resté impossible à couper. Réactiver, ou toucher à la
-   configuration, revalide et refuse aux mêmes conditions.
+   configuration, revalide et refuse aux mêmes conditions. Restaurer une instance supprimée ne revalide pas (comportement d'avant) : la garde
+   d'exécution refuse alors ses appels sortants.
 2. *Prédicat partagé.* Validation, garde d'exécution et envoi (`call`) partagent `sendsStaticAuthHeaderValue` : l'instance envoie son
    `authHeaderValue` pour tout mode qui n'est ni OAuth2 ni BASIC — un nom de mode hérité ou inconnu (`static_header`, `LEGACY`) compris, comme
    `call` le fait. Ce qui est couvert à l'envoi est exactement ce qui exige un `baseUrl` ; les trois ne peuvent plus diverger.
@@ -42,8 +43,8 @@ ajouter un `baseUrl` — la mise à jour partielle conserve le secret chiffré, 
 un `baseUrl`, un appel depuis un processus n'accepte que `connectorRequest`, §112). **Dossiers en cours** : ils gardent la définition BPMN sur
 laquelle ils ont démarré ; dès l'installation de cette règle, leur prochain appel construit sur `url` ou `connectorInput` échoue et crée un
 incident, sans `baseUrl` (garde d'exécution) comme avec (`url` refusée, §112). Relancer l'incident rejoue la même définition et échoue de
-nouveau ; il n'existe pas de migration d'instances de processus — laisser finir ces dossiers **avant d'installer la version**, sinon leur appel
-restera bloqué. Effacer le secret pour garder l'URL libre n'est pas
+nouveau ; il n'existe pas de migration d'instances de processus. La bascule se fait donc **avant d'installer la version** : seconde instance avec
+`baseUrl`, processus republiés vers elle, dossiers en cours laissés à finir sur l'ancienne (procédure du GUIDE-UTILISATEUR). Effacer le secret pour garder l'URL libre n'est pas
 possible aujourd'hui : une valeur vide ou masquée est conservée par la fusion (comportement d'avant ce point, inchangé ici) ; désactiver ou
 renommer l'instance reste possible (voir la revue adversariale).
 

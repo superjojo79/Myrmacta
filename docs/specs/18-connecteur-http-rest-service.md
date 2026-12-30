@@ -238,19 +238,31 @@ de l'appelant passe), et un `authHeaderValue` ignoré en `BASIC` ou `OAUTH2_CLIE
 
 À l'**exécution** (instance enregistrée avant la règle) : l'appel échoue avant toute résolution DNS — donc avant toute connexion — par
 `IllegalStateException` qui dit de renseigner `baseUrl` ; la requête n'est jamais envoyée sans son en-tête. La garde couvre aussi une instance
-`BASIC` ou à `customHeaders` non vide sans `baseUrl` (protégées jusqu'ici à l'enregistrement seulement). Tous les chemins d'appel sortant
+`BASIC` ou à `customHeaders` non vide sans `baseUrl` (protégées jusqu'ici à l'enregistrement seulement). Validation, garde d'exécution et envoi
+(`call`) partagent le prédicat `sendsStaticAuthHeaderValue` : le secret est envoyé pour tout mode qui n'est ni `OAUTH2_CLIENT_CREDENTIALS` ni
+`BASIC` — un nom de mode hérité ou inconnu (`static_header`, `LEGACY`) compris — donc exactement cet ensemble exige `baseUrl`, sans divergence
+possible entre les trois. Tous les chemins d'appel sortant
 (délégué BPMN, exécution manuelle admin et M2M, opérations de contrat, lectures d'interface, étape connecteur d'un parcours) passent par
 `HttpRestConnector.execute`. Le webhook entrant (`onEvent`) d'une instance existante continue de fonctionner, et une instance sans secret
 d'instance garde l'URL absolue et transmet l'`Authorization` de l'appelant.
 
+**Administrabilité d'une instance d'avant la règle** : la mise à jour (`ManageConnectorInstanceUseCaseImpl.update`) ne revalide la configuration
+que si elle change, ou si l'instance passe de désactivée à activée. Désactiver (l'interrupteur de l'écran envoie `{"enabled": false}`) ou
+renommer reste donc possible — sinon le webhook entrant d'une telle instance serait resté impossible à couper. Réactiver, ou modifier la
+configuration, revalide et refuse aux mêmes conditions.
+
 Aucune migration ni changeSet : l'URL correcte ne peut pas être devinée. Un administrateur repère les instances concernées (un `authHeaderValue`
-sans `baseUrl`), ajoute `baseUrl` — la mise à jour partielle conserve le secret chiffré, sans le ressaisir — et remplace `url` par `path` dans
-les processus et parcours (procédure dans le GUIDE-UTILISATEUR). Effacer le secret pour garder l'URL libre n'est pas possible : une valeur vide
-ou masquée est conservée par la fusion.
+sans `baseUrl`), ajoute `baseUrl` — la mise à jour partielle conserve le secret chiffré, sans le ressaisir — et remplace `url` par `path` et
+l'entrée `connectorInput` par l'attribut littéral `flowable:connectorRequest` dans les processus et parcours (avec un `baseUrl`, un appel depuis
+un processus n'accepte que `connectorRequest`, TODO §112 ; procédure dans le GUIDE-UTILISATEUR). Les dossiers déjà en cours gardent la définition
+BPMN de leur démarrage : dès l'installation de cette règle, leur prochain appel construit sur `url` ou `connectorInput` échoue (incident), sans
+`baseUrl` comme avec ; une relance rejoue la même définition et échoue de nouveau, aucune migration d'instances de processus n'existe — les
+laisser finir **avant d'installer la version**. Effacer le secret pour garder l'URL libre n'est pas possible : une valeur vide ou masquée est conservée par la fusion.
 
 Tests de référence : `HttpRestConnectorTest.validate_authHeaderValue*`, `execute_instanceSecretWithoutBaseUrl_*`,
-`onEvent_webhookOfALegacyInstanceWithAuthHeaderValue_*` ; `ConnectorAdminApiTest.createConnector_authHeaderValueWithoutBaseUrl_*`,
-`updateConnector_legacyAuthHeaderValueWithoutBaseUrl_*` ; `McpToolCallIntegrationTest.defineConnectorInstance_refusesAuthHeaderValueWithoutBaseUrl` ;
+`execute_legacyAuthModeNameIsRefusedLikeStaticHeader`, `onEvent_webhookOfALegacyInstanceWithAuthHeaderValue_*` ;
+`ConnectorAdminApiTest.createConnector_authHeaderValueWithoutBaseUrl_*`, `updateConnector_legacyAuthHeaderValueWithoutBaseUrl_*` ;
+`McpToolCallIntegrationTest.defineConnectorInstance_refusesAuthHeaderValueWithoutBaseUrl` ;
 `ImportConfigurationUseCaseImplTest.anHttpRestConnectorWithAuthHeaderValueButNoBaseUrlBlocksThePlan`.
 
 ## Implémentation — PATCH (TODO §116, issue #261)

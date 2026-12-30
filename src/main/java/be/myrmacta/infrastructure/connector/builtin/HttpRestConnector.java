@@ -387,8 +387,7 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
             throw new ConnectorValidationException(
                     "customHeaders requires baseUrl so headers cannot leave the base host; to clear, send {}");
         }
-        if (!hasBaseUrl && STATIC_HEADER.equals(authMode)
-                && config.get("authHeaderValue") instanceof String authValue && !authValue.isBlank()) {
+        if (!hasBaseUrl && sendsStaticAuthHeaderValue(config)) {
             // Le message ne répète jamais la valeur : elle est secrète (registre §196).
             throw new ConnectorValidationException("authHeaderValue requires baseUrl so the secret cannot leave "
                     + "the base host; set baseUrl and give a path instead of a url in processes and parcours");
@@ -664,8 +663,8 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
 
     /**
      * TODO §196 (D-HTTP-STATIC-AUTH-BASEURL) — garde d'exécution pour une instance enregistrée avant la règle
-     * d'enregistrement : sans {@code baseUrl}, un secret d'instance (`authHeaderValue` en STATIC_HEADER, identifiants
-     * BASIC, en-têtes {@code customHeaders}) partirait vers l'URL libre donnée à chaque appel. L'appel échoue avant
+     * d'enregistrement : sans {@code baseUrl}, un secret d'instance (`authHeaderValue` pour tout mode ni OAuth2 ni
+     * BASIC, identifiants BASIC, en-têtes {@code customHeaders}) partirait vers l'URL libre donnée à chaque appel. L'appel échoue avant
      * toute résolution DNS plutôt que d'envoyer la requête sans son en-tête. OAuth2 n'est pas concerné : son jeton ne
      * part que vers {@code oauthAllowedHosts} (§77). Une instance sans secret d'instance garde le comportement d'avant
      * (URL absolue, `Authorization` de l'appelant transmis) et le webhook entrant n'est pas bloqué.
@@ -676,14 +675,24 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
             return;
         }
         String mode = stringOr(config.get("authMode"), STATIC_HEADER);
-        boolean staticAuth = STATIC_HEADER.equals(mode)
-                && config.get("authHeaderValue") instanceof String authValue && !authValue.isBlank();
         boolean instanceHeaders = !parseCustomHeaders(config.get("customHeaders")).isEmpty();
-        if (staticAuth || BASIC.equals(mode) || instanceHeaders) {
+        if (sendsStaticAuthHeaderValue(config) || BASIC.equals(mode) || instanceHeaders) {
             throw new IllegalStateException("http-rest: this connector instance sends an authentication header or "
                     + "static headers but has no baseUrl, so they would go to the URL given by each call; "
                     + "set baseUrl in the connector configuration (and a path instead of a url in processes)");
         }
+    }
+
+    /**
+     * TODO §196 (D-HTTP-STATIC-AUTH-BASEURL) — l'instance envoie son {@code authHeaderValue} statique pour tout mode
+     * qui n'est ni OAuth2 ni BASIC (nom de mode hérité ou inconnu compris, comme {@code call} le fait). Validation,
+     * garde d'exécution et envoi partagent ce seul prédicat pour ne pas diverger : ce qu'il couvre à l'envoi est
+     * exactement ce qui exige un {@code baseUrl}.
+     */
+    private static boolean sendsStaticAuthHeaderValue(Map<String, Object> config) {
+        String mode = stringOr(config.get("authMode"), STATIC_HEADER);
+        return !OAuth2TokenProvider.MODE.equals(mode) && !BASIC.equals(mode)
+                && config.get("authHeaderValue") instanceof String authValue && !authValue.isBlank();
     }
 
     /**
@@ -983,9 +992,10 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
             boolean oauth) {
         Map<String, String> headers = new LinkedHashMap<>();
         boolean basic = BASIC.equals(stringOr(instance.config().get("authMode"), STATIC_HEADER));
-        String staticAuth = !oauth && !basic
-                && instance.config().get("authHeaderValue") instanceof String authValue && !authValue.isBlank()
-                ? authValue : null;
+        // TODO §196 : même prédicat que la validation et la garde d'exécution (sendsStaticAuthHeaderValue).
+        String staticAuth = sendsStaticAuthHeaderValue(instance.config())
+                ? (String) instance.config().get("authHeaderValue")
+                : null;
         applyHeaders(headers, inputParams.get("headers"));
         if (oauth || basic || staticAuth != null) {
             // D-HTTP-AUTH-PRECEDENCE : l'authentification de l'instance prévaut toujours, quel que soit le mode ;

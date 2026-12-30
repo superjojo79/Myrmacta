@@ -1013,6 +1013,30 @@ class HttpRestConnectorTest {
     }
 
     @Test
+    void execute_legacyAuthModeNameIsRefusedLikeStaticHeader() {
+        // Revue §196 : call() envoie l'authHeaderValue pour tout mode qui n'est ni OAUTH2 ni BASIC — un nom de mode
+        // hérité ou inconnu (« static_header », « LEGACY ») compris. La garde d'exécution suit le même prédicat,
+        // sinon le secret partirait quand même vers l'URL libre.
+        connector = new HttpRestConnector(
+                new SimpleJsonPathMapper(),
+                new OutboundUrlGuard(false, host -> new InetAddress[] {InetAddress.getByName("93.184.216.34")}),
+                JsonMapper.builder().build(),
+                DEFAULT_PROPERTIES,
+                httpSender);
+
+        for (String legacyMode : List.of("static_header", "LEGACY")) {
+            var instance = new ConnectorInstanceData(
+                    UUID.randomUUID(), "tenant_dev", "http-rest-service", "http-rest", true,
+                    Map.of("webhookEnabled", false, "authMode", legacyMode, "authHeaderValue", "Bearer secret-token"));
+            assertThatThrownBy(() -> connector.execute(instance, Map.of("url", "https://example.com/hook")))
+                    .as(legacyMode)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("baseUrl");
+        }
+        assertThat(httpSender.last).isNull();
+    }
+
+    @Test
     void execute_withoutBaseUrlAndWithoutInstanceSecret_stillWorks() throws Exception {
         // Sans secret d'instance, un connecteur sans baseUrl garde le comportement d'avant (URL absolue, Authorization
         // de l'appelant transmis) — la garde ne bloque que les instances qui portent un secret.

@@ -101,6 +101,7 @@ const admin: typeof fr = {
     namePlaceholder: 'name',
     typePlaceholder: 'type',
     noConfig: 'No instance configuration for this type.',
+    invalidJson: 'Invalid JSON object for {name}: a JSON object is expected (between curly braces, with double quotes).',
     create: 'Create',
     enabled: 'enabled',
     disabled: 'disabled',

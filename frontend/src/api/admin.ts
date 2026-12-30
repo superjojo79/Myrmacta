@@ -61,6 +61,7 @@ export type ConfigFieldType =
   | 'BOOLEAN'
   | 'SELECT'
   | 'SECRET_TEXTAREA'
+  | 'JSON'
 
 export interface ConfigField {
   name: string

@@ -797,8 +797,9 @@ Si les variables du §3 viennent d'un `.env` sourcé (`set -a; source .env; set 
 **Canal eBox (optionnel).** Pour montrer le canal eBox dans cette démo, un faux serveur eBox Enterprise tourne à part, en
 conteneur ([§193](../decisions/193-faux-serveur-ebox-demo.md)) : `podman compose -f exemples/digital-mail-room/ebox/compose.yml up -d`
 (ou `docker compose`), la clé de démonstration par `exemples/digital-mail-room/ebox/generer-cle-demo.sh`, puis le connecteur
-par `exemples/digital-mail-room/ebox/creer-connecteur-ebox-demo.sh` (l'écran « Admin → Connecteurs » ne sait pas encore
-saisir ses champs structurés ; le script passe par l'API, avec la session et le CSRF de l'administrateur de démonstration).
+par `exemples/digital-mail-room/ebox/creer-connecteur-ebox-demo.sh` (l'écran « Admin → Connecteurs » permet aussi de
+saisir ses champs structurés ; le script automatise la création par l'API, avec la session et le CSRF de l'administrateur
+de démonstration).
 Un avis de cotisation (démo) arrive alors comme courrier `EBOX`, par le vrai pipeline. Sans ce conteneur, la démo reste
 complète en un seul processus ; aucune garde n'est relâchée (la boucle locale en `http` est celle du profil `local`, §132).
 Attention : la base de la démo est partagée par toutes les copies du dépôt (`~/.myrmacta/embedded-db` par défaut) et un

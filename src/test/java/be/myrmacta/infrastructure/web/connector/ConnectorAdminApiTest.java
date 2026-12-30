@@ -25,6 +25,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -149,6 +150,38 @@ class ConnectorAdminApiTest {
                 .andExpect(jsonPath("$.content[*].type", hasItem("mail-deposit")))
                 .andExpect(jsonPath("$.content[*].type", hasItem("ebox-inbound")))
                 .andExpect(jsonPath("$.content[*].type", hasItem("ebox-outbound")));
+    }
+
+    @Test
+    void listDefinitions_declaresStructuredFieldsAsJsonObjects() throws Exception {
+        // #326 : le formulaire d'admin envoie un objet JSON (jamais une chaîne) pour ces champs.
+        // customHeaders reste SECRET_TEXTAREA (chiffré au repos) et uiReads reste STRING (texte JSON).
+        mockMvc.perform(get("/api/connector-definitions")
+                        .param("size", "50")
+                        .with(user("connector-admin", "TENANT_ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(fieldType("http-rest", "mapping", "JSON"))
+                .andExpect(fieldType("http-rest", "customHeaders", "SECRET_TEXTAREA"))
+                .andExpect(fieldType("http-rest", "uiReads", "STRING"))
+                .andExpect(fieldType("flowable-signal", "mapping", "JSON"))
+                .andExpect(fieldType("flowable-callback", "mapping", "JSON"))
+                .andExpect(fieldType("batch-import", "mapping", "JSON"))
+                .andExpect(fieldType("kafka", "mapping", "JSON"))
+                .andExpect(fieldType("azure-service-bus", "mapping", "JSON"))
+                .andExpect(fieldType("imap-inbound", "mapping", "JSON"))
+                .andExpect(fieldType("graph-mail-inbound", "mapping", "JSON"))
+                .andExpect(fieldType("sftp-pdf-inbound", "mapping", "JSON"))
+                .andExpect(fieldType("sftp-pdf-inbound", "defaultFields", "JSON"))
+                .andExpect(fieldType("ebox-inbound", "mapping", "JSON"))
+                .andExpect(fieldType("ebox-inbound", "defaultFields", "JSON"))
+                .andExpect(fieldType("mail-deposit", "defaultFields", "JSON"));
+    }
+
+    private static ResultMatcher fieldType(String connectorType, String fieldName, String expectedType) {
+        return jsonPath(
+                "$.content[?(@.type=='%s')].configSchema[?(@.name=='%s')].type"
+                        .formatted(connectorType, fieldName),
+                hasItem(expectedType));
     }
 
     @Test

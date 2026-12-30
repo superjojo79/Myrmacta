@@ -90,6 +90,59 @@ describe('ConnectorsAdminView generated config form', () => {
     })
   })
 
+  it('posts JSON structured fields as objects, not strings (#326)', async () => {
+    const structuredSchema: ConfigField[] = [
+      { name: 'processKey', label: 'Process key', type: 'STRING', required: true },
+      { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+      { name: 'defaultFields', label: 'Valeurs par défaut', type: 'JSON', required: false },
+    ]
+    vi.mocked(adminApi.listConnectorDefinitions).mockResolvedValue([
+      { type: 'ebox-inbound', label: 'eBox', configSchema: structuredSchema },
+    ])
+    const wrapper = await mountView()
+    await flushPromises()
+    await wrapper.get('input[placeholder="nom"]').setValue('eBox')
+    await wrapper.get('[data-testid="connector-config-field-processKey"]').setValue('signal-smoke')
+    await wrapper
+      .get('[data-testid="connector-config-field-mapping"]')
+      .setValue('{"fields":{"objet":"$.objet"},"variables":{"montant":"$.montant"}}')
+    await wrapper
+      .get('[data-testid="connector-config-field-defaultFields"]')
+      .setValue('{"canal":"EBOX"}')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminApi.createConnector).toHaveBeenCalledWith({
+      name: 'eBox',
+      connectorType: 'ebox-inbound',
+      enabled: true,
+      config: {
+        processKey: 'signal-smoke',
+        mapping: { fields: { objet: '$.objet' }, variables: { montant: '$.montant' } },
+        defaultFields: { canal: 'EBOX' },
+      },
+    })
+  })
+
+  it('flags invalid JSON on the field before sending and does not post (#326)', async () => {
+    const structuredSchema: ConfigField[] = [
+      { name: 'processKey', label: 'Process key', type: 'STRING', required: true },
+      { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+    ]
+    vi.mocked(adminApi.listConnectorDefinitions).mockResolvedValue([
+      { type: 'ebox-inbound', label: 'eBox', configSchema: structuredSchema },
+    ])
+    const wrapper = await mountView()
+    await flushPromises()
+    await wrapper.get('input[placeholder="nom"]').setValue('eBox')
+    await wrapper.get('[data-testid="connector-config-field-mapping"]').setValue('{"fields":')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="connector-config-error-mapping"]').text()).toContain(
+      'Objet JSON invalide pour Mapping',
+    )
+    expect(adminApi.createConnector).not.toHaveBeenCalled()
+  })
+
   it('submits empty config for a type with an empty schema', async () => {
     vi.mocked(adminApi.listConnectorDefinitions).mockResolvedValue([
       { type: 'smtp', label: 'SMTP', configSchema: [] },

@@ -716,13 +716,16 @@ ce même catalogue, avec un formulaire généré depuis leur `configSchema`.
 2. **Type** — sélectionné dans le catalogue ci-dessus. Changer de type réinitialise les champs
    de configuration (les valeurs du type précédent ne sont pas réutilisées).
 3. **Config** — **formulaire champ par champ** généré depuis le schéma du type : texte, mot de
-   passe, liste, URL, entier, case à cocher. Un texte d'aide s'affiche sous le champ lorsqu'il
-   est fourni par le schéma (ex. longueur minimale du secret HMAC). Les types sans configuration
-   d'instance (`smtp`, `document-storage`) n'affichent aucun champ — valider suffit.
+   passe, liste, URL, entier, case à cocher, secret multiligne et objet JSON. Un texte d'aide
+   s'affiche sous le champ lorsqu'il est fourni par le schéma (ex. longueur minimale du secret
+   HMAC). Les champs d'objet JSON (`mapping`, `defaultFields` par exemple) se saisissent entre
+   accolades dans une zone de texte ; une saisie qui n'est pas un objet JSON valide est signalée
+   sous le champ avant l'envoi et empêche la création. Les types sans configuration d'instance
+   (`smtp`, `document-storage`) n'affichent aucun champ — valider suffit.
 
    La validation métier (secret trop court, cron invalide, etc.) reste faite **par le serveur** :
-   le formulaire bloque seulement les champs requis vides. Les secrets ne sont jamais réaffichés
-   dans la liste après création.
+   le formulaire bloque les champs requis vides et les objets JSON invalides. Les secrets ne sont
+   jamais réaffichés dans la liste après création.
 4. Valider — le connecteur est créé actif par défaut.
 
 Dans la liste, chaque connecteur affiche son nom, son type, son statut et les **clés** des

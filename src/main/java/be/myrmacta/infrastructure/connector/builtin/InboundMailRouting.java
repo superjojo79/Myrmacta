@@ -62,7 +62,7 @@ final class InboundMailRouting {
                                 + "the message to that dossier; otherwise (or when the dossier does not exist) a new one is created."),
                 new ConfigField("processKey", "Process key", ConfigFieldType.STRING, true, null, List.of(), null),
                 new ConfigField("dossierTypeCode", "Dossier type", ConfigFieldType.STRING, true, null, List.of(), null),
-                new ConfigField("mapping", "Message mapping", ConfigFieldType.STRING, false, null, List.of(),
+                new ConfigField("mapping", "Message mapping", ConfigFieldType.JSON, false, null, List.of(),
                         "JSON object: {\"fields\": {\"objet\": \"$.subject\", \"texte\": \"$.body\", \"expediteur\": \"$.from\"}, "
                                 + "\"variables\": {...}}. Available: messageId, from, fromName, subject, body, sentAt, attachmentCount, inReplyTo, references, conversationId."));
     }

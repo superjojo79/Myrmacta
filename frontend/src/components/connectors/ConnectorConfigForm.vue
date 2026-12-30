@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import type { ConfigField } from '@/api/admin'
-import type { FormValue, FormValues } from './connectorConfig'
+import { isJsonFieldInvalid, type FormValue, type FormValues } from './connectorConfig'
 
 const props = defineProps<{
   schema: ConfigField[]
 }>()
 
+const { t } = useI18n()
 const values = defineModel<FormValues>({ required: true })
 
 function inputType(type: ConfigField['type']): string {
@@ -56,6 +58,18 @@ function isRequired(field: ConfigField): boolean {
         @change="setField(field.name, ($event.target as HTMLInputElement).checked)"
       />
       <textarea
+        v-else-if="field.type === 'JSON'"
+        :data-testid="`connector-config-field-${field.name}`"
+        :value="values[field.name] == null ? '' : String(values[field.name])"
+        :required="isRequired(field)"
+        :aria-invalid="isJsonFieldInvalid(field, values[field.name]) ? 'true' : undefined"
+        autocomplete="off"
+        spellcheck="false"
+        rows="5"
+        class="connector-config-form__json-textarea"
+        @input="setField(field.name, ($event.target as HTMLTextAreaElement).value)"
+      ></textarea>
+      <textarea
         v-else-if="field.type === 'SECRET_TEXTAREA'"
         :data-testid="`connector-config-field-${field.name}`"
         :value="values[field.name] == null ? '' : String(values[field.name])"
@@ -75,6 +89,14 @@ function isRequired(field: ConfigField): boolean {
         :autocomplete="field.type === 'PASSWORD' ? 'new-password' : undefined"
         @input="setField(field.name, ($event.target as HTMLInputElement).value)"
       />
+      <p
+        v-if="field.type === 'JSON' && isJsonFieldInvalid(field, values[field.name])"
+        :data-testid="`connector-config-error-${field.name}`"
+        class="connector-config-form__error"
+        role="alert"
+      >
+        {{ t('admin.connectors.invalidJson', { name: field.label }) }}
+      </p>
       <small
         v-if="field.helpText"
         :data-testid="`connector-config-help-${field.name}`"
@@ -105,9 +127,16 @@ function isRequired(field: ConfigField): boolean {
   border-radius: 4px;
 }
 
-.connector-config-form__secret-textarea {
+.connector-config-form__secret-textarea,
+.connector-config-form__json-textarea {
   font-family: ui-monospace, monospace;
   resize: vertical;
+}
+
+.connector-config-form__error {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #b42318;
 }
 
 .connector-config-form__help {

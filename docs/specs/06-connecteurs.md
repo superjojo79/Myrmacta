@@ -49,18 +49,17 @@ public interface ConnectorDefinition {
 ```
 
 Le schéma de configuration est déclaratif — il décrit les champs attendus (nom, type, requis...) sans
-connaître le connecteur à l'avance. **Cible produit :** un formulaire d'admin généré dynamiquement à
-partir de ce schéma. **V1 livré :** `GET /api/connector-definitions` renvoie bien `configSchema` dans
-la réponse JSON (voir `ConnectorDefinitionResponse`), mais rien ne le consomme encore aujourd'hui —
-ni l'UI (voir « Écran d'admin » ci-dessous) ni la validation, qui reste un contrôle manuel indépendant
-écrit dans chaque `validate(config)` :
+connaître le connecteur à l'avance. `GET /api/connector-definitions` expose `configSchema` (voir
+`ConnectorDefinitionResponse`) ; l'écran d'admin consomme ce schéma pour générer son formulaire (voir
+« Écran d'admin » ci-dessous). La validation métier reste un contrôle manuel indépendant écrit dans
+chaque `validate(config)` :
 
 ```java
 @Value @Builder
 public class ConfigField {
     String        name;
     String        label;
-    FieldType     type;        // STRING, PASSWORD, URL, INTEGER, BOOLEAN, SELECT
+    FieldType     type;        // STRING, PASSWORD, URL, INTEGER, BOOLEAN, SELECT, SECRET_TEXTAREA, JSON
     boolean       required;
     String        defaultValue;
     List<String>  options;     // pour type SELECT
@@ -74,11 +73,16 @@ public class ConfigField {
 alimenté par `GET /api/connector-definitions` pour choisir le type. Le frontend lit `type`,
 `label` et **`configSchema`** (`ConnectorDefinition` dans `frontend/src/api/admin.ts`) et génère
 un formulaire champ par champ (`ConnectorConfigForm.vue`) — SELECT, PASSWORD, STRING, URL,
-INTEGER, BOOLEAN — à la place du `<textarea>` JSON de la première livraison. Un type au schéma
-vide (`smtp`, `document-storage`) n'affiche aucun champ de config et poste `config: {}`.
-La validation métier (`ConnectorDefinition.validate(config)`, longueur de secret, cron, etc.)
-reste côté serveur. Un textarea JSON n'est conservé qu'en repli si le catalogue n'a pas pu
-être chargé. Pour `http-rest` / `flowable-callback`, la liste affiche l'URL d'entrée à donner
+INTEGER, BOOLEAN, SECRET_TEXTAREA, JSON — à la place du `<textarea>` JSON de la première livraison.
+Les champs `JSON` (`mapping`, `defaultFields` des connecteurs qui les déclarent) sont saisis dans
+une zone de texte et envoyés comme **objets JSON**, jamais comme chaînes ; une saisie qui n'est pas
+un objet JSON valide est signalée sous le champ avant l'envoi et bloque la création. Un champ JSON
+facultatif laissé vide est omis de la configuration. Les champs texte destinés à contenir du JSON
+brut sans contrat d'objet (`customHeaders`, `uiReads`) restent de type `SECRET_TEXTAREA` ou
+`STRING`. Un type au schéma vide (`smtp`, `document-storage`) n'affiche aucun champ de config et
+poste `config: {}`. La validation métier (`ConnectorDefinition.validate(config)`, longueur de secret,
+cron, etc.) reste côté serveur. Un textarea JSON n'est conservé qu'en repli si le catalogue n'a pas
+pu être chargé. Pour `http-rest` / `flowable-callback`, la liste affiche l'URL d'entrée à donner
 au partenaire (`POST …/api/webhooks/{id}` ou `POST …/api/callbacks/{id}`, préfixe tenant
 inclus) avec un bouton Copier.
 

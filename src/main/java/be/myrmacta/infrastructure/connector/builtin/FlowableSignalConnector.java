@@ -84,7 +84,7 @@ public class FlowableSignalConnector implements ConnectorDefinition, ServiceConn
                 new ConfigField(
                         "mapping",
                         "Payload mapping",
-                        ConfigFieldType.STRING,
+                        ConfigFieldType.JSON,
                         false,
                         null,
                         List.of(),

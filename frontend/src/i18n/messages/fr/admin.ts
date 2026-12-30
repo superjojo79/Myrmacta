@@ -99,6 +99,7 @@ export default {
     namePlaceholder: 'nom',
     typePlaceholder: 'type',
     noConfig: "Aucune configuration d'instance pour ce type.",
+    invalidJson: 'Objet JSON invalide pour {name} : un objet JSON est attendu (entre accolades, guillemets doubles).',
     create: 'Créer',
     enabled: 'actif',
     disabled: 'inactif',

@@ -104,7 +104,7 @@ public class FlowableMessageCallbackConnector implements ConnectorDefinition, Ca
                 new ConfigField(
                         "mapping",
                         "Payload mapping",
-                        ConfigFieldType.STRING,
+                        ConfigFieldType.JSON,
                         false,
                         null,
                         List.of(),

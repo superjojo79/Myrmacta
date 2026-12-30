@@ -134,7 +134,7 @@ public class BatchImportConnector implements ConnectorDefinition, TriggerConnect
                 new ConfigField(
                         "mapping",
                         "Row mapping",
-                        ConfigFieldType.STRING,
+                        ConfigFieldType.JSON,
                         false,
                         null,
                         List.of(),

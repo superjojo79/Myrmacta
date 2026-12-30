@@ -121,9 +121,9 @@ tourne à part, en conteneur (option A de l'issue #141, [§193](../../docs/decis
 2. Générer la clé de démonstration : depuis `exemples/digital-mail-room/ebox`, `./generer-cle-demo.sh` (Git Bash, openssl).
    La clé et le certificat restent dans `ebox/cle-demo/`, jamais committés ; le script affiche l'empreinte et la clé.
 3. Créer le connecteur : depuis `exemples/digital-mail-room/ebox`, `./creer-connecteur-ebox-demo.sh` (Git Bash, curl).
-   L'écran « Admin → Connecteurs » ne sait pas encore saisir les champs structurés (`mapping`, `defaultFields`) de ce
-   connecteur : le script passe par l'API existante (`POST /api/connectors`), avec la session de l'administrateur de
-   démonstration (login Keycloak, puis jeton CSRF), et lit `config/connecteur-ebox-demo.exemple.json` en y reportant le
+   L'écran « Admin → Connecteurs » permet aussi de saisir les champs structurés (`mapping`, `defaultFields`) de ce
+   connecteur ; le script automatise la création par l'API existante (`POST /api/connectors`), avec la session de
+   l'administrateur de démonstration (login Keycloak, puis jeton CSRF), et lit `config/connecteur-ebox-demo.exemple.json` en y reportant le
    client, la clé et l'empreinte générés — aucun contrôle n'est contourné, et la clé privée n'est jamais affichée.
    Aucune garde n'est relâchée : `allowedHostSuffixes` garde ses valeurs par défaut, et c'est la boucle locale en `http`
    permise en profil `local` ([§132](../../docs/decisions/132-boucle-locale-reservee-a-l-environnement-local.md))

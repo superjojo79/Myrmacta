@@ -133,6 +133,45 @@ describe('ConnectorConfigForm', () => {
     })
   })
 
+  it('renders a textarea for JSON and shows an inline error only for invalid non-empty JSON (#326)', async () => {
+    const wrapper = mount(ConnectorConfigForm, {
+      props: {
+        schema: [
+          {
+            name: 'mapping',
+            label: 'Mapping',
+            type: 'JSON',
+            required: false,
+            helpText: 'Objet JSON',
+          },
+        ],
+        modelValue: { mapping: '' },
+      },
+    })
+    const field = wrapper.get('[data-testid="connector-config-field-mapping"]')
+    expect(field.element.tagName).toBe('TEXTAREA')
+    expect(wrapper.find('[data-testid="connector-config-error-mapping"]').exists()).toBe(false)
+
+    await field.setValue('{"fields":{"objet":"$.objet"}}')
+    expect(wrapper.find('[data-testid="connector-config-error-mapping"]').exists()).toBe(false)
+    expect(field.attributes('aria-invalid')).toBeUndefined()
+    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({
+      mapping: '{"fields":{"objet":"$.objet"}}',
+    })
+
+    await field.setValue('{pas du json')
+    expect(wrapper.get('[data-testid="connector-config-error-mapping"]').text()).toContain(
+      'Objet JSON invalide pour Mapping',
+    )
+    expect(field.attributes('aria-invalid')).toBe('true')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({
+      mapping: '{pas du json',
+    })
+
+    await field.setValue('{ "fields": {} }')
+    expect(wrapper.find('[data-testid="connector-config-error-mapping"]').exists()).toBe(false)
+  })
+
   it('offers a blank option for a non-required SELECT', () => {
     const wrapper = mount(ConnectorConfigForm, {
       props: {

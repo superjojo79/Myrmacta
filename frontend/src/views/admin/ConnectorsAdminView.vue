@@ -21,6 +21,7 @@ import {
   configFromFormValues,
   defaultsFromSchema,
   ingressUrlFor,
+  invalidJsonFields,
   schemaOf,
   type FormValues,
 } from '@/components/connectors/connectorConfig'
@@ -108,6 +109,12 @@ function resetForm() {
 
 async function create() {
   try {
+    if (
+      catalogueLoaded.value &&
+      invalidJsonFields(activeSchema.value, configValues.value).length > 0
+    ) {
+      return
+    }
     const config = catalogueLoaded.value
       ? configFromFormValues(activeSchema.value, configValues.value)
       : (JSON.parse(form.value.configJson) as Record<string, unknown>)

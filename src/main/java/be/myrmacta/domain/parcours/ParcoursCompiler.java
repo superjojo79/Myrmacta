@@ -773,7 +773,8 @@ public final class ParcoursCompiler {
                 // admise au déploiement (200).
                 String subject = p.containsKey("reminderSubject") ? p.get("reminderSubject") : "Rappel : " + step.label();
                 if (subject.length() > 200) {
-                    subject = subject.substring(0, 200);
+                    // jamais au milieu d'une paire de substitution (emoji) : la moitié restante serait un caractère invalide
+                    subject = subject.substring(0, Character.isHighSurrogate(subject.charAt(199)) ? 199 : 200);
                 }
                 String body = p.containsKey("reminderBody") ? p.get("reminderBody")
                         : "Une réponse à l'étape « " + step.label() + " » est attendue.";

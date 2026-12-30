@@ -1040,6 +1040,12 @@ class ParcoursCompilerTest {
         int subjectStart = truncated.indexOf("flowable:notificationSubject=\"") + "flowable:notificationSubject=\"".length();
         int subjectEnd = truncated.indexOf('"', subjectStart);
         assertThat(truncated.substring(subjectStart, subjectEnd)).hasSize(200).startsWith("Rappel : ");
+
+        // un emoji à cheval sur la limite n'est pas coupé en deux
+        String emojiLabel = "a".repeat(190) + "\uD83D\uDCC5" + "b".repeat(8);
+        String withEmoji = compile(definition(
+                new Step("saisie", emojiLabel, Kind.QUESTION, Map.of("schemaKey", "avis", "reminderAfter", "P2D", "reminderTo", "a@b.fr"), null, null, null))).xml();
+        assertThat(withEmoji).contains("flowable:notificationSubject=\"Rappel : " + "a".repeat(190) + "\"");
     }
 
     @ParameterizedTest

@@ -218,6 +218,7 @@ class ConnectorAdminApiTest {
                                     "webhookSecret": "plain-secret-0123456789",
                                     "processKey": "smokeProcess",
                                     "dossierTypeCode": "CLAIM",
+                                    "baseUrl": "https://93.184.216.34/api/v1",
                                     "authHeaderValue": "Bearer plain-credential-0123456789"
                                   }
                                 }
@@ -286,7 +287,7 @@ class ConnectorAdminApiTest {
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(httpRestPayload(name, "SHARED_SECRET_TOKEN").replace("\"config\": {",
-                                "\"config\": {\"authHeaderValue\": \"Bearer legacy-credential-0123\",")))
+                                "\"config\": {\"baseUrl\": \"https://93.184.216.34/api/v1\", \"authHeaderValue\": \"Bearer legacy-credential-0123\",")))
                 .andExpect(status().isCreated()).andReturn();
         String id = JsonMapper.builder().build().readTree(created.getResponse().getContentAsString()).get("id").asString();
 
@@ -302,6 +303,121 @@ class ConnectorAdminApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.config.authMode").value("OAUTH2_CLIENT_CREDENTIALS"))
                 .andExpect(jsonPath("$.config.oauthClientSecret").value("********"));
+    }
+
+    /** TODO §196 : authHeaderValue sans baseUrl refusé à l'enregistrement, sans répéter la valeur. */
+    @Test
+    void createConnector_authHeaderValueWithoutBaseUrl_returns400WithoutRepeatingTheValue() throws Exception {
+        MvcResult refused = mockMvc.perform(post("/api/connectors")
+                        .with(user("connector-admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(httpRestPayload("Static header " + UUID.randomUUID(), "SHARED_SECRET_TOKEN")
+                                .replace("\"config\": {", "\"config\": {\"authHeaderValue\": \"Bearer refus-0123\", ")))
+                .andReturn();
+        org.assertj.core.api.Assertions.assertThat(refused.getResponse().getStatus()).isEqualTo(400);
+        String body = refused.getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(body).contains("baseUrl");
+        org.assertj.core.api.Assertions.assertThat(body).doesNotContain("refus-0123");
+    }
+
+    /**
+     * TODO §196 : instance enregistrée avant la règle (authHeaderValue, pas de baseUrl) — l'administrateur ajoute
+     * baseUrl sans ressaisir le secret : la fusion garde le secret chiffré, la validation passe. Vider le secret
+     * reste impossible (vide ou masque = conservé) : l'administrateur ajoute baseUrl, il ne peut pas effacer le secret.
+     */
+    @Test
+    void updateConnector_legacyAuthHeaderValueWithoutBaseUrl_addingBaseUrlKeepsTheSecret() throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/connectors")
+                        .with(user("connector-admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(httpRestPayload("Legacy header " + UUID.randomUUID(), "SHARED_SECRET_TOKEN")
+                                .replace("\"config\": {",
+                                        "\"config\": {\"baseUrl\": \"https://93.184.216.34/api/v1\", \"authHeaderValue\": \"Bearer ancien-0123\", ")))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String id = JsonMapper.builder().build().readTree(created.getResponse().getContentAsString()).get("id").asString();
+        // État « d'avant la règle » : le baseUrl est retiré en base, le secret (chiffré) reste.
+        jdbc.update("update connector_instance set config = ((config::jsonb - 'baseUrl')::text)::json where id = ?::uuid", id);
+
+        // Un PATCH au secret vide ne change pas la configuration (la fusion le conserve, effacement impossible) :
+        // rien n'est revalidé, l'instance reste administrable, le secret reste en place.
+        mockMvc.perform(patch("/api/connectors/{id}", id)
+                        .with(user("connector-admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"config\": {\"authHeaderValue\": \"\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.config.baseUrl").doesNotExist())
+                .andExpect(jsonPath("$.config.authHeaderValue").value("********"))
+                .andExpect(jsonPath("$.secretConfigured.authHeaderValue").value(true));
+
+        // L'administrateur ajoute baseUrl sans ressaisir le secret : la fusion le conserve.
+        mockMvc.perform(patch("/api/connectors/{id}", id)
+                        .with(user("connector-admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"config\": {\"baseUrl\": \"https://93.184.216.34/api/v2\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.config.baseUrl").value("https://93.184.216.34/api/v2"))
+                .andExpect(jsonPath("$.config.authHeaderValue").value("********"))
+                .andExpect(jsonPath("$.secretConfigured.authHeaderValue").value(true));
+
+        mockMvc.perform(get("/api/connectors/{id}", id).with(user("connector-admin", "TENANT_ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.secretConfigured.authHeaderValue").value(true));
+    }
+
+    @Test
+    void updateConnector_legacyAuthHeaderValueWithoutBaseUrl_disableAndRenameStayPossible() throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/connectors")
+                        .with(user("connector-admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(httpRestPayload("Legacy header " + UUID.randomUUID(), "SHARED_SECRET_TOKEN")
+                                .replace("\"config\": {",
+                                        "\"config\": {\"baseUrl\": \"https://93.184.216.34/api/v1\", \"authHeaderValue\": \"Bearer ancien-0123\", ")))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String id = JsonMapper.builder().build().readTree(created.getResponse().getContentAsString()).get("id").asString();
+        // État « d'avant la règle » : le baseUrl est retiré en base, le secret (chiffré) reste.
+        jdbc.update("update connector_instance set config = ((config::jsonb - 'baseUrl')::text)::json where id = ?::uuid", id);
+
+        // L'interrupteur tel que l'écran l'envoie (PATCH {"enabled": false}) : désactiver une instance d'avant la
+        // règle doit rester possible, sinon son webhook entrant resterait actif sans moyen de l'éteindre.
+        mockMvc.perform(patch("/api/connectors/{id}", id)
+                        .with(user("connector-admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"enabled\": false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false));
+
+        // Renommer non plus : la configuration inchangée n'est pas revalidée.
+        mockMvc.perform(patch("/api/connectors/{id}", id)
+                        .with(user("connector-admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"Legacy header renomme\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Legacy header renomme"));
+
+        // Réactiver reste refusé : le passage de désactivé à activé revalide la configuration (secrète, sans baseUrl).
+        mockMvc.perform(patch("/api/connectors/{id}", id)
+                        .with(user("connector-admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"enabled\": true}"))
+                .andExpect(status().isBadRequest());
+
+        // Tout changement de configuration reste validé : le refus tient toujours.
+        mockMvc.perform(patch("/api/connectors/{id}", id)
+                        .with(user("connector-admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"config\": {\"webhookEnabled\": false}}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

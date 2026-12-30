@@ -212,6 +212,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 192 | [Champs inconnus d'un modèle signalés au bilan de mise en service](192-champs-inconnus-modele-document.md) | clos | — |
 | 193 | [Faux serveur eBox pour la démo de la mail room](193-faux-serveur-ebox-demo.md) | clos | — |
 | 194 | [Requêtes HTTP dans le parcours](194-requetes-http-dans-le-parcours.md) | clos | — |
+| 196 | [http-rest : authHeaderValue exige baseUrl](196-http-rest-authheadervalue-exige-baseurl.md) | clos | — |
 
 ## Sections de l'ancien registre
 

@@ -110,9 +110,16 @@ public final class ManageConnectorInstanceUseCaseImpl implements ManageConnector
         Map<String, Object> merged = mergeConfig(existing.connectorType(), existing.config(), command.config());
 
         ConnectorDefinition definition = catalog.get(existing.connectorType());
-        definition.validate(merged);
-        assertKnownConfigKeys(definition, merged);
-        if (enabled && !existing.enabled()) {
+        // TODO §196 (D-HTTP-STATIC-AUTH-BASEURL) : une instance enregistrée avant la règle (secret sans baseUrl) doit
+        // rester administrable — désactiver (couper son webhook entrant) ou renommer ne change pas sa configuration et
+        // ne revalide donc rien. Toute modification de configuration, et le passage de désactivé à activé, revalident.
+        boolean configChanged = !merged.equals(existing.config());
+        boolean enabling = enabled && !existing.enabled();
+        if (configChanged || enabling) {
+            definition.validate(merged);
+            assertKnownConfigKeys(definition, merged);
+        }
+        if (enabling) {
             assertWithinQuota(existing.tenantId(), existing.connectorType(), existing.id());
         }
 

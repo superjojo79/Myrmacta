@@ -105,7 +105,9 @@ Haut ; elle confirme H1, M1, M3 et M4. Corrigés, avec un test de régression ch
 - Un seul `connectorResult` : on recopie dans le dossier (ou une variable) ce qu'un appel suivant doit relire.
 - Réessayer rejoue la requête : l'idempotence est l'affaire de l'application appelée.
 - Sans `baseUrl`, l'en-tête d'authentification part vers l'URL fournie à l'appel (comportement d'avant, rappelé dans les
-  guides).
+  guides). *(Renvoi : depuis le [§196](196-http-rest-authheadervalue-exige-baseurl.md), cette limite ne vaut plus pour un secret
+  d'instance — un `authHeaderValue` réellement utilisé exige `baseUrl` et l'appel d'une instance en base qui en porterait un sans
+  `baseUrl` échoue avant toute connexion ; le texte ci-dessus reste celui d'avant §196.)*
 - Sans assignation par groupe ([#190](https://github.com/superjojo79/Myrmacta/issues/190)), toute personne qui a le droit EDIT
   peut prendre une tâche de validation.
 - Une étape « connecteur » d'un parcours (`ParcoursCompiler`) ne porte pas `connectorRequest` : vers une instance à `baseUrl`,

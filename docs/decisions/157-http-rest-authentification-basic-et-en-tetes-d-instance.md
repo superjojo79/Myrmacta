@@ -33,5 +33,9 @@ OAuth2 : l'instance prime dans tous les modes. Avant, l'appelant pouvait écrase
 dépôt n'en dépend. Si `authHeaderValue` est vide ou absent, il n'y a pas d'authentification d'instance et l'`Authorization`
 de l'appelant est transmis tel quel.
 
+*(Renvoi : la limite « `authHeaderValue` reste inchangé » ci-dessus est fermée depuis le
+[§196](196-http-rest-authheadervalue-exige-baseurl.md) — un `authHeaderValue` réellement utilisé exige désormais `baseUrl`, à
+l'enregistrement comme à l'exécution ; le texte ci-dessus reste celui d'avant §196.)*
+
 **Impacte :** `docs/specs/06-connecteurs.md`, `docs/specs/18-connecteur-http-rest-service.md`,
 `docs/guides/GUIDE-UTILISATEUR.md`.

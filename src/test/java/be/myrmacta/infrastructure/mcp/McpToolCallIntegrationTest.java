@@ -458,6 +458,7 @@ class McpToolCallIntegrationTest {
                     "name": "%s",
                     "connectorType": "http-rest",
                     "config": {
+                      "baseUrl": "https://93.184.216.34",
                       "webhookAuthType": "HMAC_SHA256",
                       "webhookSecret": "supersecretvalue1234",
                       "processKey": "wf-mcp-it",
@@ -486,6 +487,30 @@ class McpToolCallIntegrationTest {
                 """);
         String listBody = listCall.getResponse().getContentAsString();
         assertThat(listBody).as("body: %s", listBody).doesNotContain("plaincredential5678");
+    }
+
+    /** TODO §196 : via MCP aussi, un authHeaderValue sans baseUrl est refusé sans répéter la valeur. */
+    @Test
+    void defineConnectorInstance_refusesAuthHeaderValueWithoutBaseUrl() throws Exception {
+        MvcResult createCall = callMcp(sessionId, TENANT, "API_SERVICE", 2, "tools/call", """
+                {
+                  "name": "define_connector_instance",
+                  "arguments": {
+                    "name": "MCP IT Refused %s",
+                    "connectorType": "http-rest",
+                    "config": {
+                      "webhookAuthType": "HMAC_SHA256",
+                      "webhookSecret": "supersecretvalue1234",
+                      "processKey": "wf-mcp-it",
+                      "dossierTypeCode": "MCPIT",
+                      "authHeaderValue": "Bearer mcprefused42"
+                    }
+                  }
+                }
+                """.formatted(UUID.randomUUID()));
+        String body = createCall.getResponse().getContentAsString();
+        assertThat(body).as("body: %s", body).contains("\"isError\":true").contains("baseUrl");
+        assertThat(body).doesNotContain("mcprefused42");
     }
 
     /** D3a : un secret OAuth2 défini via le canal M2M est chiffré en base puis masqué dans get/list et dans la réponse. */

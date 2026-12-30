@@ -65,6 +65,8 @@ from the admin import screen.
 - Calling a connector by type or inline configuration: BPMN references the instance (its UUID on an instance; `{{connector:NAME}}` in a bundle or flavor,
   which the import replaces by the UUID of the instance with that name).
 - A BPMN that references a decision table which is still a draft is BLOCKED on import: publish the DMN first, then import again.
+- An `http-rest` instance whose config carries an outbound secret (`authHeaderValue`, `BASIC` credentials, `customHeaders`) without `baseUrl` is refused:
+  without a base host, the secret would go to whatever URL each call gives. Set `baseUrl` and have the BPMN give a `path`, not a `url`.
 
 ## Validation limits (what `deploy_workflow` with `dryRun=true` refuses)
 - `flowable:notificationLocale` is at most **20 characters, `variable:` included** (`variable:langue` passes, `variable:langueEmploye` does not);

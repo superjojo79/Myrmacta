@@ -367,9 +367,9 @@ class HttpRestConnectorTest {
         httpSender.stub(200, "ok");
         var instance = new ConnectorInstanceData(
                 UUID.randomUUID(), "tenant_dev", "http-rest-service", "http-rest", true,
-                Map.of("authHeaderValue", "Bearer secret-token"));
+                Map.of("baseUrl", "https://example.com/v1", "authHeaderValue", "Bearer secret-token"));
 
-        connector.execute(instance, Map.of("url", "https://example.com/hook"));
+        connector.execute(instance, Map.of("path", "/hook"));
 
         assertThat(httpSender.last.headers()).containsEntry("Authorization", "Bearer secret-token");
     }
@@ -400,9 +400,9 @@ class HttpRestConnectorTest {
         httpSender.stub(200, "ok");
         var instance = new ConnectorInstanceData(
                 UUID.randomUUID(), "tenant_dev", "http-rest-service", "http-rest", true,
-                Map.of("authHeaderValue", "Bearer secret-token"));
+                Map.of("baseUrl", "https://example.com/v1", "authHeaderValue", "Bearer secret-token"));
 
-        Map<String, Object> result = connector.execute(instance, Map.of("url", "https://example.com/hook"));
+        Map<String, Object> result = connector.execute(instance, Map.of("path", "/hook"));
 
         assertThat(result.values()).noneMatch(value -> "Bearer secret-token".equals(value));
         assertThat(result).doesNotContainKey("authHeaderValue");
@@ -413,11 +413,11 @@ class HttpRestConnectorTest {
         httpSender.stub(200, "ok");
         var instance = new ConnectorInstanceData(
                 UUID.randomUUID(), "tenant_dev", "http-rest-service", "http-rest", true,
-                Map.of("authHeaderValue", "Bearer config-token"));
+                Map.of("baseUrl", "https://example.com/v1", "authHeaderValue", "Bearer config-token"));
 
         for (String name : List.of("Authorization", "authorization", "AUTHORIZATION", " aUtHoRiZaTiOn ")) {
             connector.execute(instance, Map.of(
-                    "url", "https://example.com/hook", "headers", Map.of(name, "Bearer call-token", "X-A", "1")));
+                    "path", "/hook", "headers", Map.of(name, "Bearer call-token", "X-A", "1")));
 
             assertThat(httpSender.last.headers()).containsEntry("Authorization", "Bearer config-token")
                     .containsEntry("X-A", "1");
@@ -918,6 +918,152 @@ class HttpRestConnectorTest {
             config.put("customHeaders", empty);
             connector.validate(config);
         }
+    }
+
+    // --- TODO §196 (D-HTTP-STATIC-AUTH-BASEURL) : authHeaderValue exige baseUrl ---
+
+    @Test
+    void validate_authHeaderValueRequiresBaseUrl() {
+        // Par défaut (STATIC_HEADER) comme en explicite : sans baseUrl, l'URL est libre à chaque appel et le secret
+        // d'instance partirait vers l'hôte choisi par l'auteur du processus ou du parcours.
+        for (Map<String, Object> extra : List.<Map<String, Object>>of(
+                Map.of("authHeaderValue", "Bearer secret-token"),
+                Map.of("authMode", "STATIC_HEADER", "authHeaderValue", "Bearer secret-token"))) {
+            Map<String, Object> config = new HashMap<>(Map.of("webhookEnabled", false));
+            config.putAll(extra);
+            assertThatThrownBy(() -> connector.validate(config))
+                    .as(extra.toString())
+                    .isInstanceOf(ConnectorValidationException.class)
+                    .hasMessageContaining("authHeaderValue requires baseUrl");
+        }
+        // Un baseUrl vide vaut un baseUrl absent.
+        Map<String, Object> blank = new HashMap<>(Map.of("webhookEnabled", false, "authHeaderValue", "Bearer t"));
+        blank.put("baseUrl", "  ");
+        assertThatThrownBy(() -> connector.validate(blank)).isInstanceOf(ConnectorValidationException.class);
+    }
+
+    @Test
+    void validate_authHeaderValueRefusalDoesNotRepeatTheValue() {
+        assertThatThrownBy(() -> connector.validate(
+                        Map.of("webhookEnabled", false, "authHeaderValue", "Bearer secret-token")))
+                .isInstanceOf(ConnectorValidationException.class)
+                .satisfies(ex -> assertThat(ex.getMessage()).doesNotContain("secret-token"));
+    }
+
+    @Test
+    void validate_authHeaderValueWithoutBaseUrl_passesWhenNotReallyUsed() {
+        // Pas de secret d'instance (vide ou absent) : le comportement d'avant tient, l'Authorization de l'appelant passe.
+        connector.validate(Map.of("webhookEnabled", false));
+        connector.validate(Map.of("webhookEnabled", false, "authHeaderValue", "   "));
+        // Ignoré en OAUTH2 (jamais envoyé) : le jeton ne part que vers oauthAllowedHosts (§77).
+        connector.validate(Map.of(
+                "webhookEnabled", false,
+                "authMode", "OAUTH2_CLIENT_CREDENTIALS",
+                "authHeaderValue", "Bearer x",
+                "oauthTokenUrl", "https://login.example.com/t",
+                "oauthClientId", "app",
+                "oauthClientSecret", "s",
+                "oauthAllowedHosts", "erp.example.com"));
+        // Avec baseUrl : autorisé.
+        connector.validate(Map.of(
+                "webhookEnabled", false,
+                "baseUrl", "https://api.example.com/v1",
+                "authHeaderValue", "Bearer t"));
+    }
+
+    @Test
+    void execute_instanceSecretWithoutBaseUrl_isRefusedBeforeAnyResolutionOrCall() {
+        // Instance enregistrée avant la règle : l'appel sortant échoue avant toute résolution DNS (donc avant toute
+        // connexion), sans envoyer la requête sans son en-tête. La garde couvre aussi BASIC et customHeaders.
+        AtomicInteger lookups = new AtomicInteger();
+        OutboundUrlGuard.HostResolver resolver = host -> {
+            lookups.incrementAndGet();
+            return new InetAddress[] {InetAddress.getByName("93.184.216.34")};
+        };
+        connector = new HttpRestConnector(
+                new SimpleJsonPathMapper(),
+                new OutboundUrlGuard(false, resolver),
+                JsonMapper.builder().build(),
+                DEFAULT_PROPERTIES,
+                httpSender);
+
+        var staticAuth = new ConnectorInstanceData(
+                UUID.randomUUID(), "tenant_dev", "http-rest-service", "http-rest", true,
+                Map.of("webhookEnabled", false, "authHeaderValue", "Bearer secret-token"));
+        assertThatThrownBy(() -> connector.execute(staticAuth, Map.of("url", "https://example.com/hook")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("baseUrl");
+
+        var basic = new ConnectorInstanceData(
+                UUID.randomUUID(), "tenant_dev", "http-rest-service", "http-rest", true,
+                Map.of("webhookEnabled", false, "authMode", "BASIC", "basicUsername", "u", "basicPassword", "p"));
+        assertThatThrownBy(() -> connector.execute(basic, Map.of("url", "https://example.com/hook")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("baseUrl");
+
+        var customHeaders = new ConnectorInstanceData(
+                UUID.randomUUID(), "tenant_dev", "http-rest-service", "http-rest", true,
+                Map.of("webhookEnabled", false, "customHeaders", "{\"X-Api-Key\":\"k1\"}"));
+        assertThatThrownBy(() -> connector.execute(customHeaders, Map.of("url", "https://example.com/hook")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("baseUrl");
+
+        assertThat(httpSender.last).isNull();
+        assertThat(lookups).hasValue(0);
+    }
+
+    @Test
+    void execute_legacyAuthModeNameIsRefusedLikeStaticHeader() {
+        // Revue §196 : call() envoie l'authHeaderValue pour tout mode qui n'est ni OAUTH2 ni BASIC — un nom de mode
+        // hérité ou inconnu (« static_header », « LEGACY ») compris. La garde d'exécution suit le même prédicat,
+        // sinon le secret partirait quand même vers l'URL libre.
+        connector = new HttpRestConnector(
+                new SimpleJsonPathMapper(),
+                new OutboundUrlGuard(false, host -> new InetAddress[] {InetAddress.getByName("93.184.216.34")}),
+                JsonMapper.builder().build(),
+                DEFAULT_PROPERTIES,
+                httpSender);
+
+        for (String legacyMode : List.of("static_header", "LEGACY")) {
+            var instance = new ConnectorInstanceData(
+                    UUID.randomUUID(), "tenant_dev", "http-rest-service", "http-rest", true,
+                    Map.of("webhookEnabled", false, "authMode", legacyMode, "authHeaderValue", "Bearer secret-token"));
+            assertThatThrownBy(() -> connector.execute(instance, Map.of("url", "https://example.com/hook")))
+                    .as(legacyMode)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("baseUrl");
+        }
+        assertThat(httpSender.last).isNull();
+    }
+
+    @Test
+    void execute_withoutBaseUrlAndWithoutInstanceSecret_stillWorks() throws Exception {
+        // Sans secret d'instance, un connecteur sans baseUrl garde le comportement d'avant (URL absolue, Authorization
+        // de l'appelant transmis) — la garde ne bloque que les instances qui portent un secret.
+        httpSender.stub(200, "ok");
+
+        connector.execute(SERVICE_INSTANCE, Map.of(
+                "url", "https://example.com/hook", "headers", Map.of("Authorization", "Bearer call-token")));
+
+        assertThat(httpSender.last.headers()).containsEntry("Authorization", "Bearer call-token");
+    }
+
+    @Test
+    void onEvent_webhookOfALegacyInstanceWithAuthHeaderValue_stillTriggers() {
+        // Le webhook entrant d'une instance existante qui porte un authHeaderValue sans baseUrl continue de
+        // fonctionner : la garde ne concerne que les appels sortants.
+        var instance = instance(Map.of(
+                "processKey", "smokeProcess",
+                "dossierTypeCode", "SINISTRE",
+                "webhookAuthType", WebhookAuthType.HMAC_SHA256.name(),
+                "webhookSecret", "s",
+                "authHeaderValue", "Bearer secret-token",
+                "mapping", Map.of("fields", Map.of("claimNumber", "$.claim.id"))));
+
+        List<WorkflowTriggerEvent> events = connector.onEvent(instance, Map.of("claim", Map.of("id", "C-1")));
+
+        assertThat(events).hasSize(1);
+        assertThat(events.getFirst().dossierFields()).containsEntry("claimNumber", "C-1");
     }
 
     @Test

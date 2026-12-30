@@ -589,7 +589,7 @@ de langue dans le sélecteur recharge le catalogue. Les codes techniques des cha
 
 | Type | Rôle (`capability`) | Champs de config (formulaire généré) |
 |---|---|---|
-| `http-rest` | trigger **et** service (`BOTH`) | `webhookEnabled` (case cochée par défaut ; décochée = instance « service seul », voir ci-dessous), `baseUrl` (optionnel, appels SERVICE), `webhookAuthType` (liste HMAC / token), `webhookSecret`, `processKey`, `dossierTypeCode` (ces quatre-là exigés seulement si le webhook est actif), `authHeaderValue` (optionnel, mot de passe — appels SERVICE), `authMode` (`STATIC_HEADER`, `BASIC` ou OAuth2) avec `basicUsername` / `basicPassword` ou les champs `oauth*` (voir ci-dessous), `customHeaders` (optionnel, en-têtes statiques chiffrés — appels SERVICE), `mapping` (optionnel) |
+| `http-rest` | trigger **et** service (`BOTH`) | `webhookEnabled` (case cochée par défaut ; décochée = instance « service seul », voir ci-dessous), `baseUrl` (appels SERVICE ; obligatoire dès que l'instance porte un secret d'appel sortant), `webhookAuthType` (liste HMAC / token), `webhookSecret`, `processKey`, `dossierTypeCode` (ces quatre-là exigés seulement si le webhook est actif), `authHeaderValue` (optionnel, mot de passe — appels SERVICE, **exige `baseUrl`**), `authMode` (`STATIC_HEADER`, `BASIC` ou OAuth2) avec `basicUsername` / `basicPassword` ou les champs `oauth*` (voir ci-dessous), `customHeaders` (optionnel, en-têtes statiques chiffrés — appels SERVICE), `mapping` (optionnel) |
 | `flowable-signal` | trigger **et** service | `signalName`, `processKey`, `dossierTypeCode`, `mapping` (optionnel) |
 | `scheduler` | trigger | `cronExpression`, `processKey`, `dossierTypeCode` |
 | `flowable-callback` | callback | `webhookAuthType`, `webhookSecret`, `messageName`, `correlationVariableName`, `correlationValuePath`, `mapping` (optionnel) |
@@ -633,8 +633,9 @@ connecteur `http-rest` qui ne sert qu'à appeler une API (SIRH, IAM, ITSM, ERP�
   processus ne donne plus qu'un chemin relatif (`/employees/{id}`) ; une URL absolue est refusée, et l'en-tête d'authentification
   ne part donc jamais vers un autre hôte. Changer d'environnement (recette, production) revient à changer `baseUrl`, pas le BPMN.
   Depuis un processus, une instance avec `baseUrl` n'accepte que la requête écrite dans le BPMN (`connectorRequest`), jamais
-  une variable saisie. **Sans `baseUrl`, l'en-tête d'authentification part vers l'URL donnée à chaque appel** : réservez ce
-  mode aux appels dont l'URL est fixée par le concepteur.
+  une variable saisie. **Sans `baseUrl`, l'URL est donnée à chaque appel** : ce mode reste possible pour une instance **sans secret
+  d'appel sortant** (l'`Authorization` donné par l'appelant est alors transmis tel quel), mais un `authHeaderValue` — comme `BASIC`
+  ou des `customHeaders` — y est refusé à l'enregistrement (TODO §196).
 
 Méthodes acceptées : `GET`, `POST`, `PUT`, `PATCH` et `DELETE` (sans corps pour `GET` et `DELETE` ; `PATCH` porte un corps,
 comme `POST` et `PUT` — mises à jour partielles OData). Un exemple complet coordonne trois applications avec des validations
@@ -645,6 +646,48 @@ humaines : [exemples/onboarding-collaborateur](../../exemples/onboarding-collabo
 ignoré et un `Authorization` donné par le process est écarté ; pas de rejeu sur `401`. `baseUrl` est obligatoire avec `BASIC` (sans elle l'enregistrement est refusé). `customHeaders` ajoute à chaque appel SERVICE des en-têtes fixes, par exemple `{"X-Api-Key":"…","X-Tenant":"acme"}`
 (20 au plus, chiffrés au repos ; `baseUrl` obligatoire, sinon refusé ; pour vider, envoyer `{}` ; valeurs ASCII de 4096 caractères au plus, 16384 au total). `Authorization`, `Host`, les en-têtes de cadrage et `Proxy-*` sont refusés. **L'en-tête de l'instance prime** : un en-tête
 de même nom fourni par le process est ignoré sans erreur.
+
+**`authHeaderValue` exige `baseUrl` (TODO §196).** Un en-tête d'authentification statique (`authHeaderValue`) ne peut plus être enregistré sans
+`baseUrl` : sans elle, l'URL serait libre à chaque appel et le secret partirait vers l'hôte choisi par l'auteur du processus ou du parcours, comme
+`BASIC` et `customHeaders` (TODO §157). L'enregistrement (écran, API, MCP, import) est refusé avec un message qui dit de renseigner `baseUrl` et
+de donner un `path` au lieu d'une `url` dans les processus ; le message ne répète jamais la valeur du secret. Une instance **sans** secret
+d'appel sortant fonctionne comme avant sans `baseUrl` (URL absolue, `Authorization` de l'appelant transmis), et une instance qui ne sert qu'au
+webhook entrant continue de fonctionner.
+
+**Mettre à niveau une instance enregistrée avant cette règle.** Une instance existante qui porte un `authHeaderValue` (ou des identifiants
+`BASIC`, ou des `customHeaders`) sans `baseUrl` ne peut plus être appelée : l'appel sortant échoue **avant toute connexion**, avec un message qui
+dit de renseigner `baseUrl` — la requête n'est jamais envoyée sans son en-tête (le webhook entrant, lui, continue ; désactiver ou renommer
+l'instance reste possible, seule une réactivation ou un changement de configuration sans `baseUrl` est refusé).
+
+Un dossier en cours garde la définition BPMN de son démarrage. Si elle appelle une telle instance par une `url` absolue, son appel échoue
+dès l'installation de cette règle : sans `baseUrl`, la règle le refuse ; avec un `baseUrl`, c'est l'`url` qui est refusée. Relancer l'incident
+échoue de nouveau et il n'y a pas de migration d'instances de processus. La bascule se prépare donc **avant** d'installer la version ; la version
+précédente accepte déjà `baseUrl` et `flowable:connectorRequest`.
+
+**Avant l'installation :**
+
+1. repérer les instances concernées : dans **Admin → Connecteurs**, les instances `http-rest` qui ont un secret d'appel (`authHeaderValue`,
+   `basicPassword` ou `customHeaders`) sans `baseUrl` ;
+2. pour chacune, créer une **seconde instance** avec le même secret (à ressaisir), un `baseUrl` et
+   `webhookEnabled` décoché. Ne pas ajouter le `baseUrl` à l'ancienne : cela
+   bloquerait tout de suite les dossiers en cours ;
+3. dans les processus et parcours, viser la nouvelle instance, remplacer l'`url` absolue par un `path` relatif et construire la requête dans
+   l'attribut `flowable:connectorRequest` (avec un `baseUrl`, la variable `connectorInput` est refusée). Par exemple,
+   `'url': 'https://sirh.exemple.com/api/v1/employees'` devient `baseUrl = https://sirh.exemple.com/api/v1` et `{'path': '/employees'}` ;
+4. republier et vérifier un appel : les nouveaux dossiers passent par la nouvelle instance ;
+5. **laisser finir les dossiers en cours** qui doivent encore appeler l'ancienne instance.
+
+**Après l'installation :** désactiver l'ancienne instance, sauf si elle reçoit un webhook entrant : il continue de fonctionner tant
+qu'elle reste active. Le bilan de mise en service d'un type de dossier signale (`CONNECTOR_INCOMPLETE`) un processus qui appelle
+encore une instance non conforme.
+
+Si aucun dossier en cours n'appelle l'instance, il suffit de lui ajouter `baseUrl` (`PATCH /api/connectors/{id}` avec
+`{"config": {"baseUrl": "…"}}`, ou l'outil MCP `define_connector_instance`) : le secret est conservé sans être ressaisi. Adapter ensuite les
+processus comme à l'étape 3.
+
+Aucune migration automatique n'est prévue : l'URL correcte ne peut pas être devinée. Effacer le secret pour garder l'URL libre n'est pas
+possible non plus : un champ secret vide ou masqué est conservé à la mise à jour — l'administrateur ajoute `baseUrl`, il ne peut pas retirer le
+secret.
 
 **Appeler une API protégée par OAuth2 (Microsoft Entra ID : D365 F&O, Dataverse, Graph).** Sur un connecteur `http-rest`, choisir
 `authMode = OAUTH2_CLIENT_CREDENTIALS` : Myrmacta obtient lui-même le jeton d'accès, le garde en mémoire et le renouvelle avant son

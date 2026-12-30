@@ -88,8 +88,15 @@ public class NotificationDispatchTask implements JavaDelegate {
         String body = templated ? rendered.textBody()
                 : stringOrNull(DeployedActivityParameters.get(execution, "notificationBody"));
         String userId = stringOrNull(DeployedActivityParameters.get(execution, "notificationUserId"));
-        UUID webhookConfigId = parseUuid(DeployedActivityParameters.get(execution, "notificationWebhookConfigId"));
-        Map<String, Object> payload = parsePayload(execution.getVariable("notificationPayload"));
+        // Issue #334 : une variable sans rapport avec le canal demandé ne doit pas faire échouer l'étape.
+        boolean webhookRequested = channels.contains(NotificationChannel.WEBHOOK);
+        boolean payloadUsed = webhookRequested || channels.contains(NotificationChannel.BROWSER);
+        UUID webhookConfigId = webhookRequested
+                ? parseUuid(DeployedActivityParameters.get(execution, "notificationWebhookConfigId"))
+                : null;
+        Map<String, Object> payload = payloadUsed
+                ? parsePayload(execution.getVariable("notificationPayload"))
+                : Map.of();
 
         NotificationEvent event = new NotificationEvent(channels, to, subject, body, userId, webhookConfigId, payload)
                 .withAttachment(attachment(execution))

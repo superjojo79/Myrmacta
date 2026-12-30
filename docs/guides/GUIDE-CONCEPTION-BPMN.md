@@ -1252,8 +1252,8 @@ Pour un message métier explicite (pas juste « ça a bougé »), poser :
 | `notificationVariant` | non | **attribut seulement** : variante du gabarit, littérale ou `variable:<nom>` ; exige `notificationTemplate` |
 | `notificationLocale` | non | **attribut seulement** : langue du gabarit (ex. `fr`), littérale ou `variable:<nom>` ; exige `notificationTemplate` |
 | `notificationUserId` | pour `BROWSER` | **un seul** utilisateur — pour notifier plusieurs intervenants (ex. tous les participants), utiliser un `multiInstanceLoopCharacteristics` Flowable standard sur cette tâche, itérant sur une variable liste, ou combiner avec le mécanisme (b) qui couvre déjà le cas générique |
-| `notificationWebhookConfigId` | pour `WEBHOOK` | UUID de la config webhook tenant |
-| `notificationPayload` | non | `Map` libre, transmis tel quel au canal |
+| `notificationWebhookConfigId` | pour `WEBHOOK` | UUID de la config webhook tenant ; ignoré si `WEBHOOK` n'est pas demandé |
+| `notificationPayload` | pour `WEBHOOK` ou `BROWSER` | `Map` libre, transmise à ces canaux ; ignorée si aucun des deux n'est demandé |
 | `notificationAttachment` | non | **attribut seulement** : source `variable:<nom>` / `dossierField:<champ>` du PDF à joindre à l'e-mail (voir ci-dessous) |
 | `notificationAttachmentName` | non | **attribut seulement** : nom du fichier joint, ex. `autorisation.pdf` |
 

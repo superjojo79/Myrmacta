@@ -1,8 +1,11 @@
 package be.myrmacta.infrastructure.flowable;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -81,6 +84,89 @@ class NotificationDispatchTaskTest {
                 .containsExactly(NotificationChannel.WEBHOOK, NotificationChannel.EMAIL);
         org.assertj.core.api.Assertions.assertThat(captor.getValue().webhookConfigId()).isEqualTo(webhookId);
         org.assertj.core.api.Assertions.assertThat(captor.getValue().payload()).isEmpty();
+    }
+
+    @Test
+    void execute_emailOnly_ignoresMalformedNotificationPayload() {
+        when(execution.getVariable("notificationChannels")).thenReturn("EMAIL");
+        when(execution.getVariable("notificationTo")).thenReturn("a@example.com");
+        when(execution.getVariable("notificationSubject")).thenReturn("Subject");
+        when(execution.getVariable("notificationBody")).thenReturn("Body");
+        when(execution.getVariable("notificationPayload")).thenReturn(List.of("not", "a", "map"));
+
+        task.execute(execution);
+
+        ArgumentCaptor<NotificationEvent> captor = ArgumentCaptor.forClass(NotificationEvent.class);
+        verify(sendNotificationUseCase).send(captor.capture(), eq("tenant_dev"));
+        assertThat(captor.getValue().payload()).isEmpty();
+        verify(execution, never()).getVariable("notificationPayload");
+    }
+
+    @Test
+    void execute_emailOnly_ignoresMalformedWebhookConfigId() {
+        when(execution.getVariable("notificationChannels")).thenReturn("EMAIL");
+        when(execution.getVariable("notificationTo")).thenReturn("a@example.com");
+        when(execution.getVariable("notificationSubject")).thenReturn("Subject");
+        when(execution.getVariable("notificationBody")).thenReturn("Body");
+        when(execution.getVariable("notificationWebhookConfigId")).thenReturn("not-a-uuid");
+
+        task.execute(execution);
+
+        ArgumentCaptor<NotificationEvent> captor = ArgumentCaptor.forClass(NotificationEvent.class);
+        verify(sendNotificationUseCase).send(captor.capture(), eq("tenant_dev"));
+        assertThat(captor.getValue().webhookConfigId()).isNull();
+        verify(execution, never()).getVariable("notificationWebhookConfigId");
+    }
+
+    @Test
+    void execute_browserChannel_ignoresWebhookConfigIdButReadsPayload() {
+        when(execution.getVariable("notificationChannels")).thenReturn("BROWSER");
+        when(execution.getVariable("notificationUserId")).thenReturn("user-1");
+        when(execution.getVariable("notificationWebhookConfigId")).thenReturn("not-a-uuid");
+        when(execution.getVariable("notificationPayload")).thenReturn(Map.of("k", "v"));
+
+        task.execute(execution);
+
+        ArgumentCaptor<NotificationEvent> captor = ArgumentCaptor.forClass(NotificationEvent.class);
+        verify(sendNotificationUseCase).send(captor.capture(), eq("tenant_dev"));
+        assertThat(captor.getValue().webhookConfigId()).isNull();
+        assertThat(captor.getValue().payload()).containsEntry("k", "v");
+        verify(execution, never()).getVariable("notificationWebhookConfigId");
+    }
+
+    @Test
+    void execute_webhookChannel_stillRejectsMalformedWebhookConfigId() {
+        when(execution.getVariable("notificationChannels")).thenReturn("WEBHOOK");
+        when(execution.getVariable("notificationWebhookConfigId")).thenReturn("not-a-uuid");
+
+        assertThatThrownBy(() -> task.execute(execution))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid UUID");
+        verify(sendNotificationUseCase, never()).send(any(), any());
+    }
+
+    @Test
+    void execute_webhookChannel_stillRejectsNonMapPayload() {
+        when(execution.getVariable("notificationChannels")).thenReturn("WEBHOOK");
+        when(execution.getVariable("notificationWebhookConfigId")).thenReturn(UUID.randomUUID().toString());
+        when(execution.getVariable("notificationPayload")).thenReturn(List.of("not", "a", "map"));
+
+        assertThatThrownBy(() -> task.execute(execution))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("notificationPayload must be a Map");
+        verify(sendNotificationUseCase, never()).send(any(), any());
+    }
+
+    @Test
+    void execute_browserChannel_stillRejectsNonMapPayload() {
+        when(execution.getVariable("notificationChannels")).thenReturn("BROWSER");
+        when(execution.getVariable("notificationUserId")).thenReturn("user-1");
+        when(execution.getVariable("notificationPayload")).thenReturn(List.of("not", "a", "map"));
+
+        assertThatThrownBy(() -> task.execute(execution))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("notificationPayload must be a Map");
+        verify(sendNotificationUseCase, never()).send(any(), any());
     }
 
     @Test

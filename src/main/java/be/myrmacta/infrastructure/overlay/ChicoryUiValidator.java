@@ -1,6 +1,7 @@
 package be.myrmacta.infrastructure.overlay;
 
 import be.myrmacta.domain.promotion.port.out.UiValidator;
+import com.dylibso.chicory.compiler.InterpreterFallback;
 import com.dylibso.chicory.compiler.MachineFactoryCompiler;
 import com.dylibso.chicory.runtime.Instance;
 import com.dylibso.chicory.runtime.Machine;
@@ -81,9 +82,16 @@ public final class ChicoryUiValidator implements UiValidator, AutoCloseable {
             if (declaredPages > limits.memoryPages()) {
                 throw new IllegalStateException("the interface validator module declares more memory than allowed");
             }
-            this.machine = MachineFactoryCompiler.compile(module);
+            // l'interpréteur n'est jamais utilisé : un module qu'on ne peut pas compiler entièrement en bytecode est refusé
+            this.machine = MachineFactoryCompiler.builder(module).withInterpreterFallback(InterpreterFallback.FAIL).compile();
         } catch (IllegalStateException e) {
             throw e;
+        } catch (com.dylibso.chicory.wasm.ChicoryException e) {
+            if (ChicoryOverlayRuntime.isFunctionTooLargeForJvmMethod(e)) {
+                // motif distinct : le module est un WASM valide, c'est une fonction trop grande pour une méthode JVM
+                throw new IllegalStateException("the interface validator module has a function too large to compile to Java bytecode (the interpreter is never used)", e);
+            }
+            throw new IllegalStateException("the interface validator module is not a valid WebAssembly module", e);
         } catch (RuntimeException | LinkageError | StackOverflowError e) {
             throw new IllegalStateException("the interface validator module is not a valid WebAssembly module", e);
         }

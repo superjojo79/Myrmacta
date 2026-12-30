@@ -118,6 +118,12 @@ class ChicoryUiValidatorTest {
     }
 
     @Test
+    void aModuleThatCannotBeCompiledToBytecodeIsRefusedAtLoad() {
+        // Une fonction trop grande pour une méthode JVM ne passe jamais par l'interpréteur : refus au chargement, échec fermé
+        assertThatThrownBy(() -> validator(WasmTestModules.withHugeProcess(60_000))).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void anOversizedModuleOrMemoryDeclarationIsRefused() {
         var tiny = new ChicoryUiValidator.Limits(2, 5_000, 2, 8 * 1024 * 1024); // le module en déclare 4
         assertThatThrownBy(() -> new ChicoryUiValidator(UiValidatorTestModules.answering("{}"), tiny)).isInstanceOf(IllegalStateException.class);

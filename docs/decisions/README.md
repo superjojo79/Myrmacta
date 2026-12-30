@@ -214,6 +214,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 194 | [Requêtes HTTP dans le parcours](194-requetes-http-dans-le-parcours.md) | clos | — |
 | 195 | [Rappel et expiration dans le parcours](195-rappel-et-expiration-dans-le-parcours.md) | clos | — |
 | 196 | [http-rest : authHeaderValue exige baseUrl](196-http-rest-authheadervalue-exige-baseurl.md) | clos | — |
+| 197 | [Overlays installables par un opérateur et clôture de la feature](197-overlays-installables-par-un-operateur.md) | clos | — |
 
 ## Sections de l'ancien registre
 

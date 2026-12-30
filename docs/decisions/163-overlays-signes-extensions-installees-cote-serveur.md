@@ -5,7 +5,7 @@
 **Décision (2026-12-08, l'auteur) : option B, avec la reformulation de la condition de §89.** Un premier lot WASM seul : pas
 d'overlay Java, pas de composants d'écran. Réserves du spike reprises dans la conception : tout ou rien tenu par l'hôte (zone de
 transit), plafond sur les flux décompressés des PDF (dans l'overlay ZIP, lot suivant), dimensions des images renvoyées pour les
-miniatures, AOT obligatoire. Comportement livré : [spec 51](../specs/51-overlays.md) ; suite : issue #200.
+miniatures, AOT obligatoire. Comportement livré : [spec 51](../specs/51-overlays.md) ; dernier lot et clôture de la feature : [§197](197-overlays-installables-par-un-operateur.md).
 
 **Énoncé.** Une flavor ne dépasse pas ce que BPMN, DMN, templates, JSONata borné et un service externe derrière un connecteur
 http-rest (§158) expriment. Un *overlay* lèverait ce plafond par du code signé, installé par un administrateur. L'orientation
@@ -17,7 +17,7 @@ Java ne couvrent pas, avec une condition de réouverture : *un cas réel documen
 classpath*. Un overlay WASM est le même moteur d'exécution que LC6 avec un contrat plus large. Sans cas réel, la décision
 cohérente est de ne pas le lancer ; l'issue #200 n'en cite aucun.
 
-**Ce que le spike établit** (détail et reproduction : document de travail `docs/ai/2026-12-08-overlays.md`, Chicory 1.7.5) :
+**Ce que le spike établit** (Chicory 1.7.5) :
 
 - Une boucle infinie est interrompue par `Thread.interrupt()` en moins d'une milliseconde, en interprété comme en AOT, et
   l'instance reste utilisable.
@@ -58,7 +58,7 @@ extrait le ZIP (zip-slip, bombes), lit les EXIF et extrait le texte du DOCX (san
 qualité ; il dépose les pièces dans un espace de travail de l'hôte et ne renvoie que des références. Restent hors de l'overlay : la
 validation du JSON de métadonnées (JSON Schema, hôte), le choix entre créer un dossier et compléter un dossier existant (DMN) et le
 repli vers docling, déployé chez le client et piloté par BPMN et DMN par http-rest (jamais pour un document sensible). Détail,
-mesures sur 16 ZIP et limites : document de travail `docs/ai/2026-12-08-overlays.md`.
+mesures sur 16 ZIP et limites : ci-dessous, « Mesures du prototype ZIP ».
 
 - Ce que le spike établit : zip-slip, bombes ZIP (y compris aux en-têtes mensongers), DOCX piégé (XXE, XML de 30 Mo), EXIF, PDF
   texte et page image sont traités ou rejetés comme prévu, en 70 à 650 ms par ZIP de 3 à 5 Mo en AOT (59 s en interprété :
@@ -158,3 +158,37 @@ révoquer en base ; **pas** de dépôt de paquet par HTTP. Choix, sans option la
   données ne doit pas pouvoir installer ni révoquer.
 - *Non fait* : contrat publié par overlay (entrées, sorties, configuration) lu par le MCP et l'outillage : il faut une zone `contract` **signée**
   dans le manifeste, donc une évolution du format de paquet (point à trancher) ; écran d'administration (l'API suffit à ce stade).
+
+**Mesures du prototype ZIP** (conservées à la clôture de #200, [§197](197-overlays-installables-par-un-operateur.md) ;
+le dossier du spike `docs/ai/2026-12-08-overlays-spike/` et le document de travail ont été supprimés — lien permanent
+pour l'issue [#330](https://github.com/superjojo79/Myrmacta/issues/330) :
+[dossier du spike](https://github.com/superjojo79/Myrmacta/tree/7fc7a43bc0e14bca8c3c7962f841917f572cd72d/docs/ai/2026-12-08-overlays-spike)
+et [document de travail](https://github.com/superjojo79/Myrmacta/blob/7fc7a43bc0e14bca8c3c7962f841917f572cd72d/docs/ai/2026-12-08-overlays.md)
+au commit `7fc7a43b` ; module Rust `--release` LTO de 573 Ko, dépendances `zip`, `kamadak-exif`, `quick-xml`, `lopdf` ;
+Chicory 1.7.5 AOT, JDK 21, 16 ZIP : 3 valides et 13 piégés — utile si le lot #330 est repris) :
+
+| Entrée | Résultat |
+|---|---|
+| Compilation AOT | 0,75 à 1,15 s une fois par module ; instances ensuite à ~1 ms |
+| ZIP valide, 3 photos (5 Mo) + DOCX | 135 ms à chaud (647 ms au premier appel), 14 Mio de mémoire invité, soit environ 3 fois l'entrée |
+| ZIP valide, PDF texte + photo de 3,3 Mo | 72 ms à chaud, 12 Mio |
+| Interprété (sans AOT), mêmes ZIP | 3 à 5 s : inutilisable pour cet usage |
+| Zip-slip (`../x`, `/etc/x`, `..\x`, `C:/x`) | refusés (`ZIP_SLIP`), 1 à 2 ms, avant tout dépôt |
+| Bombe ZIP (90 Mo de zéros) | refusée sur la taille déclarée, 4 ms |
+| Bombe ZIP aux en-têtes mensongers (200 Mo déclarés à 1 Ko) | refusée par la borne d'octets lus (`ZIP_BOMB`), 470 ms, 130 Mio de pic ; avec un plafond mémoire de 16 Mio, erreur propre, sans trappe |
+| 250 entrées | refusées (`ZIP_TOO_MANY`) |
+| DOCX `document.xml` de 30 Mo, DOCTYPE/XXE | refusés (`DOCX_BOMB`, `DOCX_XXE`) |
+| Type non prévu (`.exe`), pas de JSON, octets aléatoires | refusés |
+| PDF à arbre de pages cyclique | 0 page, pas de boucle |
+| PDF à flux Flate de 300 Mo (306 Ko) | accepté : 1,6 s (plafond 64 Mio) à 5,6 s (256 Mio) ; `lopdf` tronque en silence ; interrompu proprement par le délai (`TIMEOUT` à 800 ms) |
+| EXIF (marque, modèle, date, orientation, GPS) | lus ; la position n'est jamais copiée dans le résultat, seulement `gps: true` |
+| PDF sans texte (page image) | `chars: 0`, `emptyPages: 1` : détecté pour le repli |
+
+Limites mesurées (valables pour un futur lot, pas pour le socle livré) : le tout ou rien n'est pas tenu par l'overlay
+seul (zone de transit hôte nécessaire) ; aucune bombe de décompression d'image (aucun pixel décodé — le risque passe
+aux miniatures, qui doivent refuser sur les dimensions lues dans l'en-tête, jamais les EXIF forgeables) ; la borne
+d'octets lus et le délai protègent plus que le plafond mémoire ; un indicateur de qualité ne détecte pas une troncature
+(`chars: 3`, `readable: 1.0` sur le PDF piégé) ; seuls des PDF et DOCX synthétiques, jamais réels ; pic mémoire d'environ
+3 fois l'entrée (copies), donc un plafond mémoire supérieur à 300 Mio pour une borne de 96 Mo décompressés ; l'argument
+overlay contre un connecteur Java est l'isolation d'analyseurs non fiables (plafond mémoire et délai par appel), pas la
+capacité — il tient surtout pour les PDF.

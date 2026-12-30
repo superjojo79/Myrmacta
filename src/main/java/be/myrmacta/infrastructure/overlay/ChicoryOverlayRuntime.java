@@ -8,6 +8,7 @@ import be.myrmacta.domain.overlay.model.OverlayManifest;
 import be.myrmacta.domain.overlay.model.OverlayNames;
 import be.myrmacta.domain.overlay.model.OverlayResult;
 import be.myrmacta.domain.overlay.port.out.OverlayRuntimePort;
+import com.dylibso.chicory.compiler.InterpreterFallback;
 import com.dylibso.chicory.compiler.MachineFactoryCompiler;
 import com.dylibso.chicory.runtime.HostFunction;
 import com.dylibso.chicory.runtime.ImportValues;
@@ -79,7 +80,8 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
             MEMORY_DECLARED_TOO_LARGE,
             TABLE_TOO_LARGE,
             TOO_MANY_GLOBALS,
-            ALREADY_LOADED
+            ALREADY_LOADED,
+            FUNCTION_TOO_LARGE
         }
 
         private final Code code;
@@ -160,6 +162,20 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
         return slots.availablePermits();
     }
 
+    /**
+     * Une {@code ChicoryException} de compilation dont la cause (directe ou enveloppée) est une méthode JVM trop grande :
+     * repli {@code FAIL} sur une fonction du module, ou méthode générée trop grande. Les autres causes (saut arrière
+     * inattendu, opcode non géré par le compilateur — source Chicory 1.7.5) ne sont pas ce motif.
+     */
+    static boolean isFunctionTooLargeForJvmMethod(Throwable e) {
+        for (Throwable c = e; c != null; c = c.getCause()) {
+            if (c instanceof org.objectweb.asm.MethodTooLargeException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Arrête les fils d'appel (interrompt ceux en cours) ; plus aucun appel n'est accepté ensuite. */
     @Override
     public void close() {
@@ -181,7 +197,22 @@ public final class ChicoryOverlayRuntime implements OverlayRuntimePort, AutoClos
             if (declared > overlay.manifest().limits().memoryPages()) {
                 throw new ModuleRejection(ModuleRejection.Code.MEMORY_DECLARED_TOO_LARGE);
             }
-            Function<Instance, Machine> machine = MachineFactoryCompiler.compile(module);
+            Function<Instance, Machine> machine;
+            try {
+                machine = MachineFactoryCompiler.builder(module)
+                        // l'interpréteur n'est jamais utilisé : un module qu'on ne peut pas compiler entièrement en bytecode
+                        // (fonction trop grande pour une méthode JVM) est refusé au chargement, pas replié sur l'interpréteur
+                        .withInterpreterFallback(InterpreterFallback.FAIL)
+                        .compile();
+            } catch (com.dylibso.chicory.wasm.ChicoryException e) {
+                // motif distinct pour l'opérateur : le module est un WASM valide, c'est sa taille qui dépasse les limites JVM.
+                // Les autres refus du compilateur (saut arrière inattendu, opcode non géré) ne portent pas ce motif et
+                // restent des modules refusés (MODULE_INVALID) par le garde-fou général.
+                if (isFunctionTooLargeForJvmMethod(e)) {
+                    throw new ModuleRejection(ModuleRejection.Code.FUNCTION_TOO_LARGE);
+                }
+                throw e;
+            }
             loaded.put(id, new Loaded(overlay.manifest(), module, machine, declared, ownSlots.computeIfAbsent(id, k -> new Semaphore(maxPerOverlay))));
         } catch (ModuleRejection r) {
             throw r;

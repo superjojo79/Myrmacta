@@ -430,6 +430,7 @@ const admin: typeof fr = {
       GROUP_NO_KNOWN_MEMBER: 'No known member for group {value}: members come from the directory when they sign in.',
       GROUP_PARTIAL_ACCESS: 'Only part of group {value} has the EDIT right: grant it to the group.',
       LANGUAGE_MISSING: 'No active version in the requested language: {value}. Another language will be used.',
+      TEMPLATE_UNKNOWN_FIELD: 'Template {value} cites a field the type does not declare: generating the document would fail.',
       ALLOWED_TEMPLATE_NOT_ACTIVE: 'Template {value}, offered to agents for this type, is not active.',
       CALENDAR_WITHOUT_HOLIDAYS: 'A deadline counts working days but the calendar has no holiday.',
       SLA_ALERTS_OFF: 'A target delay is set but SLA alerts are off.',

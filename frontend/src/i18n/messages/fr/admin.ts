@@ -428,6 +428,7 @@ export default {
       GROUP_NO_KNOWN_MEMBER: 'Aucun membre connu pour le groupe {value} : ses membres viennent de l’annuaire à leur connexion.',
       GROUP_PARTIAL_ACCESS: 'Seule une partie du groupe {value} a le droit EDIT : accordez-le au groupe.',
       LANGUAGE_MISSING: 'Pas de version active dans la langue demandée : {value}. Une autre langue sera utilisée.',
+      TEMPLATE_UNKNOWN_FIELD: 'Le modèle {value} cite un champ que le type ne déclare pas : la génération du document échouerait.',
       ALLOWED_TEMPLATE_NOT_ACTIVE: 'Le template {value}, proposé aux agents pour ce type, n’est pas actif.',
       CALENDAR_WITHOUT_HOLIDAYS: 'Une échéance compte en jours ouvrables mais le calendrier n’a aucun jour férié.',
       SLA_ALERTS_OFF: 'Un délai cible est défini mais les alertes SLA sont coupées.',

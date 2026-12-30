@@ -37,7 +37,32 @@ final class SafeThymeleafExpressionSupport {
     private SafeThymeleafExpressionSupport() {}
 
     static void assertAllowed(String raw) {
-        new Parser(raw, null, null).parseTop();
+        new Parser(raw, null, null, null).parseTop();
+    }
+
+    /**
+     * §192 — noms cités après {@code dossierFields} dans les expressions d'un contenu <b>déjà décodé</b> (entités HTML
+     * défaites) : {@code ${dossierFields.x}}, {@code *{…}}, {@code #vars.dossierFields.x}, arguments d'utilitaires
+     * imbriqués. Seul le premier segment compte ; un texte littéral entre guillemets n'est pas une citation. Un contenu
+     * dont une expression est illisible ne lève jamais : elle ne cite rien, les autres sont lues. Ce parcours n'évalue
+     * rien (contexte absent) et ne change ni le rendu ni la validation.
+     */
+    static Set<String> dossierFieldReferences(String decodedHtml) {
+        Set<String> names = new java.util.LinkedHashSet<>();
+        List<String> expressions;
+        try {
+            expressions = extractVariableExpressions(decodedHtml == null ? "" : decodedHtml);
+        } catch (RuntimeException unreadable) {
+            return names;
+        }
+        for (String expression : expressions) {
+            try {
+                new Parser(expression, null, null, names).parseTop();
+            } catch (RuntimeException ignored) {
+                // une expression illisible ne cite rien, le bilan continue
+            }
+        }
+        return names;
     }
 
     static Object evaluate(IContext context, String raw) {
@@ -180,12 +205,19 @@ final class SafeThymeleafExpressionSupport {
         private final String source;
         private final IContext context;
         private final ExpressionLimits limits;
+        /** §192 — non nul seulement pour {@link #dossierFieldReferences(String)} : noms collectés, jamais au rendu. */
+        private final Set<String> dossierFieldNames;
         private int index;
 
         private Parser(String raw, IContext context, ExpressionLimits limits) {
+            this(raw, context, limits, null);
+        }
+
+        private Parser(String raw, IContext context, ExpressionLimits limits, Set<String> dossierFieldNames) {
             this.source = raw == null ? "" : raw.trim();
             this.context = context;
             this.limits = limits;
+            this.dossierFieldNames = dossierFieldNames;
             this.index = 0;
         }
 
@@ -301,6 +333,7 @@ final class SafeThymeleafExpressionSupport {
             if (peek('(')) {
                 throw unsupported(source);
             }
+            collectDossierField(first, rest);
             if (validateOnly()) {
                 return null;
             }
@@ -327,6 +360,7 @@ final class SafeThymeleafExpressionSupport {
                 }
                 rest.add(next);
             }
+            collectDossierField(first, rest);
             if (validateOnly()) {
                 return null;
             }
@@ -338,6 +372,13 @@ final class SafeThymeleafExpressionSupport {
                 current = readProperty(current, property, source);
             }
             return current;
+        }
+
+        /** §192 — {@code dossierFields.<nom>…} : seul le premier segment après {@code dossierFields} est collecté. */
+        private void collectDossierField(String first, List<String> rest) {
+            if (dossierFieldNames != null && "dossierFields".equals(first) && !rest.isEmpty()) {
+                dossierFieldNames.add(rest.get(0));
+            }
         }
 
         private List<Object> parseArgList() {

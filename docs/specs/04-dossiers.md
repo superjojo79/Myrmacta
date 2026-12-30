@@ -1178,5 +1178,7 @@ détail dans [06-connecteurs.md](06-connecteurs.md) § « Implémentation — li
 `domain/readiness` calcule à la demande les écarts d'un type de dossier (`AssessDossierTypeReadinessUseCase`), sans
 rien écrire. Entrée : `GET /api/dossier-types/{code}/readiness`, `TENANT_ADMIN` ; réponse : `ready` et une liste
 d'écarts (`check`, `severity`, étape, ressource), blocages d'abord. Liste des contrôles et limites :
-[§183](../decisions/183-bilan-de-mise-en-service.md). Écran : `/admin/dossier-types/:code/readiness`, ouvert depuis la
-liste des types.
+[§183](../decisions/183-bilan-de-mise-en-service.md). Un modèle de document qui cite un champ que le type ne déclare
+pas est un avertissement (`TEMPLATE_UNKNOWN_FIELD`), jamais un blocage : `ready` reste vrai et le type reste activable ;
+extraction et périmètre du contrôle : [§192](../decisions/192-champs-inconnus-modele-document.md). Écran :
+`/admin/dossier-types/:code/readiness`, ouvert depuis la liste des types.

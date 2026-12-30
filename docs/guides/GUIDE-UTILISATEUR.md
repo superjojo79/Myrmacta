@@ -105,7 +105,10 @@ qui part le message, donc qui reçoit les champs que le gabarit cite.
 Ce qui est en cours de saisie (dossier, documents, notifications, étapes) reste en place quand on change d'onglet. Des
 étapes non enregistrées bloquent la mise en service, et quitter l'assistant demande confirmation. Si un modèle de
 document ne se rend pas au moment de générer le PDF, la tâche reste ouverte et l'écran nomme le modèle et la variable
-fautive : corriger le modèle, activer la nouvelle version, puis compléter la tâche.
+fautive : corriger le modèle, activer la nouvelle version, puis compléter la tâche. Le bilan signale aussi, dès la mise
+en service, un modèle qui cite un champ que le type ne déclare pas : c'est un **avertissement**, le type est quand même
+activé — corriger le modèle (le lien « Corriger » ouvre l'éditeur de modèles) avant le premier dossier. Un type qui
+accepte les champs non déclarés ne reçoit pas cet avertissement.
 
 L'assistant n'enregistre rien de propre : on le reprend à tout moment en choisissant le type dans la liste. Il ne modifie
 pas un processus qui ne vient pas d'un parcours (éditeur BPMN) ; il contrôle et active alors seulement le type. Les

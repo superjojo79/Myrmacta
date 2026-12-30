@@ -38,6 +38,11 @@ describe('fixLink', () => {
     expect(fixLink(finding('REFERENCE_MISSING', source, 'x'), 'wf')).toEqual({ path })
   })
 
+  it('sends a template citing an unknown field to the template editor', () => {
+    expect(fixLink(finding('TEMPLATE_UNKNOWN_FIELD', 'documentTemplates', 'lettre (dossierFields.motfi)'), 'wf'))
+      .toEqual({ path: '/admin/templates' })
+  })
+
   it('opens the diagram of the process for process findings', () => {
     for (const check of ['PROCESS_MISSING', 'STEP_WITHOUT_ASSIGNEE']) {
       expect(fixLink(finding(check), 'wf')).toEqual({

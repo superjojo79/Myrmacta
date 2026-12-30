@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import be.myrmacta.domain.connector.model.ConnectorDefinition;
@@ -16,6 +18,7 @@ import be.myrmacta.domain.deadline.port.out.TenantCalendarRepository;
 import be.myrmacta.domain.document.model.DocumentTemplate;
 import be.myrmacta.domain.document.model.TemplateStatus;
 import be.myrmacta.domain.document.port.out.DocumentTemplateRepository;
+import be.myrmacta.domain.document.port.out.TemplateFieldReferences;
 import be.myrmacta.domain.dossier.TenantAdminGuard;
 import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.AccessDeniedException;
@@ -85,6 +88,7 @@ class AssessDossierTypeReadinessUseCaseImplTest {
     private final DmnDraftRepository dmnDrafts = mock(DmnDraftRepository.class);
     private final TaskQuestionSchemaRepository schemas = mock(TaskQuestionSchemaRepository.class);
     private final DocumentTemplateRepository documents = mock(DocumentTemplateRepository.class);
+    private final TemplateFieldReferences fieldReferences = mock(TemplateFieldReferences.class);
     private final NotificationTemplateRepository notifications = mock(NotificationTemplateRepository.class);
     private final ConnectorInstanceRepository connectors = mock(ConnectorInstanceRepository.class);
     private final ConnectorCatalog catalog = mock(ConnectorCatalog.class);
@@ -94,7 +98,7 @@ class AssessDossierTypeReadinessUseCaseImplTest {
     private final AssessDossierTypeReadinessUseCaseImpl useCase = new AssessDossierTypeReadinessUseCaseImpl(
             T, new TenantAdminGuard(), new AssessDossierTypeReadinessUseCaseImpl.Sources(
                     types, personal, byGroup, groups, configs, deployments, bpmnDrafts, bpmn, references, decisions,
-                    dmnDrafts, schemas, documents, notifications, connectors, catalog, calendar, sla));
+                    dmnDrafts, schemas, documents, fieldReferences, notifications, connectors, catalog, calendar, sla));
 
     @BeforeEach
     void healthyType() {
@@ -298,6 +302,97 @@ class AssessDossierTypeReadinessUseCaseImplTest {
     }
 
     @Test
+    void aTemplateThatCitesAFieldTheTypeDoesNotDeclareIsAWarningThatDoesNotBlock() {
+        typeWithFields(false, List.of(field("motif")));
+        String html = "<p th:text=\"${dossierFields.motfi}\"/>";
+        activities(service("d", "Lettre", Map.of("documentType", "lettre")));
+        when(documents.findBestActive(T, "lettre", null, null)).thenReturn(Optional.of(documentCiting(html)));
+        when(fieldReferences.dossierFieldsIn(html)).thenReturn(Set.of("motfi"));
+
+        assertThat(findings()).containsExactly(new ReadinessFinding(
+                TEMPLATE_UNKNOWN_FIELD, "d", "Lettre", "lettre (dossierFields.motfi)", "documentTemplates"));
+        assertThat(assess().ready()).isTrue();
+
+        when(fieldReferences.dossierFieldsIn(html)).thenReturn(Set.of("motif"));
+        assertThat(findings()).isEmpty();
+    }
+
+    @Test
+    void aTypeThatAllowsUnknownFieldsNeverWarnsAboutThem() {
+        typeWithFields(true, List.of(field("motif")));
+        activities(service("d", "Lettre", Map.of("documentType", "lettre")));
+        when(documents.findBestActive(T, "lettre", null, null))
+                .thenReturn(Optional.of(documentCiting("<p th:text=\"${dossierFields.motfi}\"/>")));
+        when(fieldReferences.dossierFieldsIn(any())).thenReturn(Set.of("motfi"));
+
+        assertThat(findings()).isEmpty();
+    }
+
+    @Test
+    void aStepWhoseVariantOrLocaleComesFromAVariableIsNotCheckedForUnknownFields() {
+        typeWithFields(false, List.of(field("motif")));
+        activities(service("d", "Lettre", Map.of("documentType", "lettre", "documentVariant", "variable:v")));
+        when(documents.findBestActive(T, "lettre", null, null))
+                .thenReturn(Optional.of(documentCiting("<p th:text=\"${dossierFields.motfi}\"/>")));
+        when(fieldReferences.dossierFieldsIn(any())).thenReturn(Set.of("motfi"));
+
+        assertThat(findings()).isEmpty();
+    }
+
+    @Test
+    void aTemplateAllowedOnTheTypeAndOfferedInADocumentGenerationFormIsChecked() {
+        typeWithFields(false, List.of(field("motif")), List.of("lettre"));
+        activities(task("g", "bob", List.of(), List.of(), "document-generation", Map.of()));
+        when(documents.findActiveByTemplateKeysIn(T, List.of("lettre")))
+                .thenReturn(List.of(documentCiting("<p th:text=\"${dossierFields.motfi}\"/>")));
+        when(fieldReferences.dossierFieldsIn(any())).thenReturn(Set.of("motfi"));
+
+        assertThat(findings()).containsExactly(new ReadinessFinding(
+                TEMPLATE_UNKNOWN_FIELD, "g", "g", "lettre (dossierFields.motfi)", "documentTemplates"));
+        assertThat(assess().ready()).isTrue();
+    }
+
+    @Test
+    void withoutADocumentGenerationFormTheAllowedTemplatesAreNotChecked() {
+        typeWithFields(false, List.of(field("motif")), List.of("lettre"));
+        activities(task("g", "bob", List.of(), List.of(), null, Map.of()));
+        when(documents.findActiveByTemplateKeysIn(T, List.of("lettre")))
+                .thenReturn(List.of(documentCiting("<p th:text=\"${dossierFields.motfi}\"/>")));
+
+        assertThat(findings()).isEmpty();
+        verify(documents, never()).findActiveByTemplateKeysIn(any(), any());
+    }
+
+    @Test
+    void aTypeThatAllowsUnknownFieldsIsNotCheckedForItsAllowedTemplates() {
+        typeWithFields(true, List.of(field("motif")), List.of("lettre"));
+        activities(task("g", "bob", List.of(), List.of(), "document-generation", Map.of()));
+        when(documents.findActiveByTemplateKeysIn(T, List.of("lettre")))
+                .thenReturn(List.of(documentCiting("<p th:text=\"${dossierFields.motfi}\"/>")));
+
+        assertThat(findings()).isEmpty();
+        verify(documents, never()).findActiveByTemplateKeysIn(any(), any());
+    }
+
+    @Test
+    void everyActiveVersionOfAnAllowedTemplateIsCheckedWithoutDuplicatePerField() {
+        typeWithFields(false, List.of(field("motif")), List.of("lettre"));
+        activities(task("g", "bob", List.of(), List.of(), "document-generation", Map.of()));
+        String citingMotfi = "<p th:text=\"${dossierFields.motfi}\"/>";
+        String citingSujets = "<p th:text=\"${dossierFields.sujets}\"/>";
+        when(documents.findActiveByTemplateKeysIn(T, List.of("lettre"))).thenReturn(List.of(
+                activeVersion(null, "fr", citingMotfi),
+                activeVersion("std", "nl", citingSujets),
+                activeVersion(null, "en", citingMotfi)));
+        when(fieldReferences.dossierFieldsIn(citingMotfi)).thenReturn(Set.of("motfi"));
+        when(fieldReferences.dossierFieldsIn(citingSujets)).thenReturn(Set.of("sujets"));
+
+        assertThat(findings()).containsExactly(
+                new ReadinessFinding(TEMPLATE_UNKNOWN_FIELD, "g", "g", "lettre (dossierFields.motfi)", "documentTemplates"),
+                new ReadinessFinding(TEMPLATE_UNKNOWN_FIELD, "g", "g", "lettre (dossierFields.sujets)", "documentTemplates"));
+    }
+
+    @Test
     void valuesTakenFromVariablesAreNotGuessed_andInactiveTemplatesAreReportedOnce() {
         activities(service("n", "Avis", Map.of("notificationTemplate", "avis", "notificationLocale", "variable:lang")),
                 service("m", "Autre", Map.of("notificationTemplate", "avis", "notificationVariant", "variable:v")),
@@ -369,6 +464,21 @@ class AssessDossierTypeReadinessUseCaseImplTest {
                 "claim", active, false, List.of(), null, false, slaHours, templateKeys, "a", "a")));
     }
 
+    private void typeWithFields(boolean allowUnknownFields, List<be.myrmacta.domain.dossier.model.FieldDefinition> fields) {
+        typeWithFields(allowUnknownFields, fields, List.of());
+    }
+
+    private void typeWithFields(boolean allowUnknownFields, List<be.myrmacta.domain.dossier.model.FieldDefinition> fields,
+            List<String> templateKeys) {
+        when(types.findByCode(T, "CLAIM")).thenReturn(Optional.of(new DossierType(UUID.randomUUID(), T, "CLAIM", "Claim",
+                "claim", true, allowUnknownFields, fields, null, false, null, templateKeys, "a", "a")));
+    }
+
+    private static be.myrmacta.domain.dossier.model.FieldDefinition field(String name) {
+        return new be.myrmacta.domain.dossier.model.FieldDefinition(
+                name, name, be.myrmacta.domain.dossier.model.FieldType.STRING, false, null, List.of(), null, false);
+    }
+
     private ReadinessReport assess() {
         return useCase.assess("CLAIM", ADMIN);
     }
@@ -423,5 +533,15 @@ class AssessDossierTypeReadinessUseCaseImplTest {
     private static DocumentTemplate documentIn(String locale) {
         return new DocumentTemplate(UUID.randomUUID(), "lettre", null, locale, "Lettre", 1, TemplateStatus.ACTIVE,
                 "<p/>", T, NOW, NOW, "a");
+    }
+
+    private static DocumentTemplate documentCiting(String htmlContent) {
+        return new DocumentTemplate(UUID.randomUUID(), "lettre", null, null, "Lettre", 1, TemplateStatus.ACTIVE,
+                htmlContent, T, NOW, NOW, "a");
+    }
+
+    private static DocumentTemplate activeVersion(String variant, String locale, String htmlContent) {
+        return new DocumentTemplate(UUID.randomUUID(), "lettre", variant, locale, "Lettre", 1, TemplateStatus.ACTIVE,
+                htmlContent, T, NOW, NOW, "a");
     }
 }

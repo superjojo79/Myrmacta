@@ -5,12 +5,15 @@ import be.myrmacta.domain.connector.port.out.ConnectorCatalog;
 import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
 import be.myrmacta.domain.deadline.model.TenantCalendar;
 import be.myrmacta.domain.deadline.port.out.TenantCalendarRepository;
+import be.myrmacta.domain.document.model.DocumentTemplate;
 import be.myrmacta.domain.document.port.out.DocumentTemplateRepository;
+import be.myrmacta.domain.document.port.out.TemplateFieldReferences;
 import be.myrmacta.domain.dossier.TenantAdminGuard;
 import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.DossierNotFoundException;
 import be.myrmacta.domain.dossier.model.DossierPermission;
 import be.myrmacta.domain.dossier.model.DossierType;
+import be.myrmacta.domain.dossier.model.FieldDefinition;
 import be.myrmacta.domain.dossier.model.DossierTypeAclEntry;
 import be.myrmacta.domain.dossier.model.DossierTypeGroupAclEntry;
 import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
@@ -57,6 +60,7 @@ import java.util.stream.Collectors;
 public final class AssessDossierTypeReadinessUseCaseImpl implements AssessDossierTypeReadinessUseCase {
 
     private static final String USER_QUESTION = "user-question:";
+    private static final String DOCUMENT_GENERATION_FORM = "document-generation";
     private static final String VARIABLE = "variable:";
     private static final String WORKING_DAYS = "OUVRABLE";
 
@@ -75,6 +79,7 @@ public final class AssessDossierTypeReadinessUseCaseImpl implements AssessDossie
             DmnDraftRepository dmnDrafts,
             TaskQuestionSchemaRepository questionSchemas,
             DocumentTemplateRepository documentTemplates,
+            TemplateFieldReferences templateFieldReferences,
             NotificationTemplateRepository notificationTemplates,
             ConnectorInstanceRepository connectors,
             ConnectorCatalog connectorCatalog,
@@ -112,7 +117,7 @@ public final class AssessDossierTypeReadinessUseCaseImpl implements AssessDossie
             checkReferences(processKey, config, xml, activities, findings);
             checkDecisions(xml, findings);
         });
-        activities.forEach(activity -> checkActivity(activity, findings));
+        activities.forEach(activity -> checkActivity(type, activity, findings));
         checkAccess(type, activities, findings);
         checkAllowedTemplates(type, findings);
         checkInstanceSettings(type, activities, findings);
@@ -175,9 +180,12 @@ public final class AssessDossierTypeReadinessUseCaseImpl implements AssessDossie
         });
     }
 
-    private void checkActivity(ProcessActivity activity, List<ReadinessFinding> findings) {
+    private void checkActivity(DossierType type, ProcessActivity activity, List<ReadinessFinding> findings) {
         if (activity.userTask()) {
             checkUserTask(activity, findings);
+            if (DOCUMENT_GENERATION_FORM.equals(activity.formKey())) {
+                checkAllowedTemplateFields(type, activity, findings);
+            }
             return;
         }
         String connectorId = activity.attribute("connectorInstanceId");
@@ -187,15 +195,18 @@ public final class AssessDossierTypeReadinessUseCaseImpl implements AssessDossie
         String notification = activity.attribute("notificationTemplate");
         // Issue #19 : le déploiement ne vérifie pas l'existence d'un gabarit de notification, le bilan la vérifie ici.
         if (notification != null && checkNotificationTemplate(activity, notification, findings)) {
+            Optional<Optional<String>> resolved = sources.notificationTemplates()
+                    .findBestActive(tenantId, notification,
+                            literal(activity.attribute("notificationVariant")), literal(activity.attribute("notificationLocale")))
+                    .map(template -> Optional.ofNullable(template.locale()));
             checkLanguage(activity, "notificationTemplates", notification,
-                    activity.attribute("notificationVariant"), activity.attribute("notificationLocale"), findings);
+                    activity.attribute("notificationVariant"), activity.attribute("notificationLocale"), resolved, findings);
         }
         String document = activity.attribute("documentType");
         // Un template de document absent ou inactif est déjà signalé parmi les références de brique.
         if (document != null
                 && sources.references().status(tenantId, "documentTemplates", document) == ReferenceStatus.ACTIVE) {
-            checkLanguage(activity, "documentTemplates", document,
-                    activity.attribute("documentVariant"), activity.attribute("documentLocale"), findings);
+            checkDocumentTemplate(type, activity, document, findings);
         }
     }
 
@@ -251,18 +262,64 @@ public final class AssessDossierTypeReadinessUseCaseImpl implements AssessDossie
     }
 
     /**
+     * Langue de l'étape et champs cités par la version active que l'exécution choisirait : une seule résolution
+     * {@code findBestActive} pour les deux contrôles. Une variante ou une langue tirée d'une variable n'est connue qu'à
+     * l'exécution : la version ne l'est pas non plus, rien n'est deviné.
+     */
+    private void checkDocumentTemplate(DossierType type, ProcessActivity activity, String key,
+            List<ReadinessFinding> findings) {
+        String variant = activity.attribute("documentVariant");
+        String locale = activity.attribute("documentLocale");
+        Optional<DocumentTemplate> active = sources.documentTemplates()
+                .findBestActive(tenantId, key, literal(variant), literal(locale));
+        checkLanguage(activity, "documentTemplates", key, variant, locale,
+                active.map(template -> Optional.ofNullable(template.locale())), findings);
+        // §192 : un champ cité mais absent du type ferait échouer la génération du PDF ; avertissement seulement.
+        if (type.allowUnknownFields()) {
+            return;
+        }
+        boolean fromVariable = (variant != null && literal(variant) == null) || (locale != null && literal(locale) == null);
+        active.filter(ignored -> !fromVariable)
+                .ifPresent(template -> checkTemplateFields(type, activity, key, template, findings));
+    }
+
+    /** §192 — un avertissement par champ cité absent du type, dans l'esprit de {@code LANGUAGE_MISSING}. */
+    private void checkTemplateFields(DossierType type, ProcessActivity activity, String key, DocumentTemplate template,
+            List<ReadinessFinding> findings) {
+        Set<String> declared = type.fieldDefinitions().stream()
+                .map(FieldDefinition::name).collect(Collectors.toSet());
+        for (String name : sources.templateFieldReferences().dossierFieldsIn(template.htmlContent())) {
+            if (!declared.contains(name)) {
+                findings.add(new ReadinessFinding(ReadinessCheck.TEMPLATE_UNKNOWN_FIELD, activity.id(), nameOf(activity),
+                        key + " (dossierFields." + name + ")", "documentTemplates"));
+            }
+        }
+    }
+
+    /**
+     * §192 — un formulaire « document-generation » laisse la personne choisir un modèle parmi ceux que le type
+     * autorise ({@code type.documentTemplateKeys()}) : la complétion contrôle le choix ({@code DocumentTypeAllowList})
+     * mais pas les champs cités. Toutes les versions actives de ces modèles sont contrôlées — le rapport dédoublonne
+     * un même champ cité par plusieurs versions.
+     */
+    private void checkAllowedTemplateFields(DossierType type, ProcessActivity activity, List<ReadinessFinding> findings) {
+        if (type.allowUnknownFields() || type.documentTemplateKeys().isEmpty()) {
+            return;
+        }
+        for (DocumentTemplate template : sources.documentTemplates()
+                .findActiveByTemplateKeysIn(tenantId, type.documentTemplateKeys())) {
+            checkTemplateFields(type, activity, template.templateKey(), template, findings);
+        }
+    }
+
+    /**
      * La langue et la variante écrites en dur dans l'étape sont contrôlées contre la version active qui serait choisie à
      * l'exécution. Une valeur tirée d'une variable n'est connue qu'à l'exécution : elle est ignorée.
      */
     private void checkLanguage(ProcessActivity activity, String source, String key, String variant, String locale,
-            List<ReadinessFinding> findings) {
+            Optional<Optional<String>> resolved, List<ReadinessFinding> findings) {
         String literalVariant = literal(variant);
         String literalLocale = literal(locale);
-        Optional<Optional<String>> resolved = "documentTemplates".equals(source)
-                ? sources.documentTemplates().findBestActive(tenantId, key, literalVariant, literalLocale)
-                        .map(t -> Optional.ofNullable(t.locale()))
-                : sources.notificationTemplates().findBestActive(tenantId, key, literalVariant, literalLocale)
-                        .map(t -> Optional.ofNullable(t.locale()));
         boolean unknownAtDesign = (variant != null && literalVariant == null) || (locale != null && literalLocale == null);
         if (resolved.isEmpty()) {
             if (!unknownAtDesign) {

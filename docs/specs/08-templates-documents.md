@@ -276,6 +276,16 @@ template. Toutes les variables du processus sont transmises au template, la vari
 calculée comprise. Tester ensuite le template avec `preview_document`, avec et sans les champs
 facultatifs.
 
+**Champ inconnu signalé au bilan de mise en service.** Le bilan du type (§183, [§192](../decisions/192-champs-inconnus-modele-document.md))
+extrait les champs cités après `dossierFields` dans le modèle — mêmes bornes que l'analyseur d'expressions, pas une
+regex — et émet un avertissement (`TEMPLATE_UNKNOWN_FIELD`) pour chaque champ que le type ne déclare pas : l'erreur
+n'attend plus le premier PDF. C'est un avertissement, jamais un blocage : le type reste activable, et un type avec
+`allowUnknownFields` n'est pas contrôlé (un champ non déclaré y est légitime). La variante et la langue venant d'une
+variable ne sont pas contrôlées (la version active n'est pas connue). Les modèles que le type autorise pour un
+formulaire « document-generation » sont contrôlés eux aussi, toutes leurs versions actives : la tâche humaine y
+choisit un modèle et la génération rend avec `dossierFields`. Ne restent hors contrôle l'outil MCP `generate_document`
+et la REST `generate`, où la plateforme ne fournit pas `dossierFields`.
+
 ### Implémentation — coût et pré-traitement (issue #43)
 
 Le rendu (`ThymeleafHtmlTemplateProcessor`) ouvre les mêmes bornes de coût que les gabarits de notification

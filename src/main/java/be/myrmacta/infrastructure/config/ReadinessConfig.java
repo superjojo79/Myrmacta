@@ -4,6 +4,7 @@ import be.myrmacta.domain.connector.port.out.ConnectorCatalog;
 import be.myrmacta.domain.connector.port.out.ConnectorInstanceRepository;
 import be.myrmacta.domain.deadline.port.out.TenantCalendarRepository;
 import be.myrmacta.domain.document.port.out.DocumentTemplateRepository;
+import be.myrmacta.domain.document.port.out.TemplateFieldReferences;
 import be.myrmacta.domain.dossier.TenantAdminGuard;
 import be.myrmacta.domain.dossier.port.out.DossierTypeAclRepository;
 import be.myrmacta.domain.dossier.port.out.DossierTypeGroupAclRepository;
@@ -45,6 +46,7 @@ class ReadinessConfig {
             DmnDraftRepository dmnDrafts,
             TaskQuestionSchemaRepository questionSchemas,
             DocumentTemplateRepository documentTemplates,
+            TemplateFieldReferences templateFieldReferences,
             NotificationTemplateRepository notificationTemplates,
             ConnectorInstanceRepository connectors,
             ConnectorCatalog connectorCatalog,
@@ -53,7 +55,7 @@ class ReadinessConfig {
         return new AssessDossierTypeReadinessUseCaseImpl(tenantProperties.id(), guard,
                 new AssessDossierTypeReadinessUseCaseImpl.Sources(
                         dossierTypes, personalAccess, groupAccess, groups, workflowConfigs, deployments, bpmnDrafts, bpmn,
-                        references, decisions, dmnDrafts, questionSchemas, documentTemplates, notificationTemplates,
-                        connectors, connectorCatalog, calendar, slaSettings));
+                        references, decisions, dmnDrafts, questionSchemas, documentTemplates, templateFieldReferences,
+                        notificationTemplates, connectors, connectorCatalog, calendar, slaSettings));
     }
 }

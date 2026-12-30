@@ -786,6 +786,14 @@ scripts/demo-mailroom.sh start      # depuis la racine du dépôt, avec les vari
   `embedded-db` ; `scripts/check-no-embedded-db-in-jar.sh` vérifie qu'aucun code de démo n'est dans le jar de production.
 - C'est le paquet « mail room » de la démo complète, installé seul.
 
+**Canal eBox (optionnel).** Pour montrer le canal eBox dans cette démo, un faux serveur eBox Enterprise tourne à part, en
+conteneur ([§193](../decisions/193-faux-serveur-ebox-demo.md)) : `podman compose -f exemples/digital-mail-room/ebox/compose.yml up -d`
+(ou `docker compose`), la clé de démonstration par `exemples/digital-mail-room/ebox/generer-cle-demo.sh`, puis le connecteur
+depuis `exemples/digital-mail-room/config/connecteur-ebox-demo.exemple.json` (Admin → Connecteurs). Un avis de cotisation
+ONSS arrive alors comme courrier `EBOX`, par le vrai pipeline. Sans ce conteneur, la démo reste complète en un seul
+processus ; aucune garde n'est relâchée (la boucle locale en `http` est celle du profil `local`, §132). Détails :
+[README de l'exemple](../../exemples/digital-mail-room/README.md), « Canal eBox (démo) ».
+
 ## 19. CI sur un runner auto-hébergé (optionnel)
 
 Quand le compte n'a plus de minutes GitHub Actions, les workflows de `.github/workflows/` tournent tels quels sur une

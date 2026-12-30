@@ -1,0 +1,16 @@
+{
+  "name": "eBox démo — jeton OAuth v5 (client_assertion obligatoire)",
+  "request": {
+    "method": "POST",
+    "urlPath": "/REST/oauth/v5/token",
+    "bodyPatterns": [
+      { "contains": "grant_type=client_credentials" },
+      { "contains": "client_assertion=" }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": { "access_token": "demo-ebox-token", "token_type": "Bearer", "expires_in": 3600 }
+  }
+}

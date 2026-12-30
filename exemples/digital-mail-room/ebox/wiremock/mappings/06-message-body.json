@@ -1,0 +1,15 @@
+{
+  "name": "eBox démo — corps du message",
+  "request": {
+    "method": "GET",
+    "urlPath": "/REST/ebox/enterprise/messageRegistry/v3/ebox/messages/onss-avis-cotisation/body",
+    "headers": { "Authorization": { "equalTo": "Bearer demo-ebox-token" } }
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "fr": "Veuillez trouver l'avis de cotisation du 4e trimestre 2026 en pièce jointe."
+    }
+  }
+}

@@ -47,3 +47,6 @@ src/main/resources/static/**
 .env
 data/documents/
 __pycache__/
+
+# Clé de démonstration du faux serveur eBox (§193) : générée localement, jamais committée
+exemples/digital-mail-room/ebox/cle-demo/

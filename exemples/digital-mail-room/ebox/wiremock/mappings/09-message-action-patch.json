@@ -1,0 +1,11 @@
+{
+  "name": "eBox démo — confirmation d'une action (isExecuted: true)",
+  "request": {
+    "method": "PATCH",
+    "urlPath": "/REST/ebox/enterprise/messageRegistry/v3/ebox/messages/onss-avis-cotisation/messageActions/act-1",
+    "headers": { "Authorization": { "equalTo": "Bearer demo-ebox-token" } }
+  },
+  "response": {
+    "status": 204
+  }
+}

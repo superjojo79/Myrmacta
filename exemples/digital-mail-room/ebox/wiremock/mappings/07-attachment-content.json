@@ -1,0 +1,13 @@
+{
+  "name": "eBox démo — pièce principale (PDF de démonstration)",
+  "request": {
+    "method": "GET",
+    "urlPath": "/REST/ebox/enterprise/messageRegistry/v3/ebox/messages/onss-avis-cotisation/attachments/a-1/content",
+    "headers": { "Authorization": { "equalTo": "Bearer demo-ebox-token" } }
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/pdf" },
+    "bodyFileName": "avis-cotisation-onss.pdf"
+  }
+}

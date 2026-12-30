@@ -14,7 +14,8 @@ Cible : Myrmacta 0.1.x, serveur MCP `myrmacta` 0.1.x (tools, resources et prompt
 2. **Créer l'instance sans secrets** : `define_connector_instance` avec `dryRun=true` d'abord. Lister pour l'humain les champs secrets
    (mot de passe, jeton, clé privée) qu'il saisit dans l'écran d'admin. Ne jamais les demander ni les écrire.
 3. **http-rest** :
-   - `baseUrl` est obligatoire avec `BASIC` ou des en-têtes d'instance ;
+   - `baseUrl` est obligatoire dès que l'instance porte un secret d'appel sortant : `authHeaderValue` (STATIC_HEADER), `BASIC` ou des
+     en-têtes d'instance — sans elle, l'URL serait libre à chaque appel et le secret partirait vers l'hôte choisi par le processus ;
    - authentification : `STATIC_HEADER`, `BASIC` ou `OAUTH2_CLIENT_CREDENTIALS` ;
    - décrire les opérations dans un **contrat** : `define_connector_contract` (JSON Schema) ou `import_openapi_contract` (document
      OpenAPI figé à l'import) ; consulter avec `list_connector_operations` et `describe_connector_operation`.
@@ -26,7 +27,8 @@ Cible : Myrmacta 0.1.x, serveur MCP `myrmacta` 0.1.x (tools, resources et prompt
 
 ## Pièges
 
-- `STATIC_HEADER` : `authHeaderValue` est la valeur **complète de l'en-tête `Authorization`** (`Bearer …`), secret. Un autre nom d'en-tête (clé d'API) se pose par
+- `STATIC_HEADER` : `authHeaderValue` est la valeur **complète de l'en-tête `Authorization`** (`Bearer …`), secret, et exige `baseUrl` (le BPMN donne alors un
+  `path`, pas une `url`). Un autre nom d'en-tête (clé d'API) se pose par
   `customHeaders` (objet JSON `{"X-Api-Key":"…"}`, secret aussi, `baseUrl` obligatoire).
 - Chemin avec marqueurs : `'path': '/users/{id}'` et `'pathParams': {'id': dossier.fields.identifiantIam}` (une valeur par marqueur, encodée comme un segment).
 - `Content-Type` n'est jamais posé tout seul : l'ajouter dans `headers`.

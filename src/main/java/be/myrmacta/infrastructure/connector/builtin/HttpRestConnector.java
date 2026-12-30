@@ -212,7 +212,8 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
                         "Sent verbatim as the Authorization header on SERVICE calls, "
                                 + "e.g. 'Bearer xxx' or 'Basic yyy'. It always wins over a caller-supplied Authorization header. "
                                 + "Leave empty for no auth header (a caller-supplied Authorization is then forwarded). "
-                                + "Ignored (never sent) when authMode is BASIC or OAUTH2_CLIENT_CREDENTIALS."),
+                                + "Ignored (never sent) when authMode is BASIC or OAUTH2_CLIENT_CREDENTIALS. "
+                                + "Requires baseUrl: without it the secret could be sent to the URL given by each call."),
                 new ConfigField(
                         "authMode",
                         "Outbound authentication",
@@ -375,14 +376,22 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
         validateContractModes(config);
         validateUiReads(config);
         Map<String, String> instanceHeaders = validateCustomHeaders(config.get("customHeaders"));
-        // D-HTTP-BASIC / D-HTTP-INSTANCE-HEADERS : sans baseUrl l'URL est libre, les secrets d'instance fuiraient.
+        // D-HTTP-BASIC / D-HTTP-INSTANCE-HEADERS / D-HTTP-STATIC-AUTH-BASEURL : sans baseUrl l'URL est libre,
+        // les secrets d'instance fuiraient vers l'hôte choisi à chaque appel.
         boolean hasBaseUrl = stringOr(config.get("baseUrl"), null) != null;
-        if (!hasBaseUrl && BASIC.equals(stringOr(config.get("authMode"), STATIC_HEADER))) {
+        String authMode = stringOr(config.get("authMode"), STATIC_HEADER);
+        if (!hasBaseUrl && BASIC.equals(authMode)) {
             throw new ConnectorValidationException("BASIC requires baseUrl so credentials cannot leave the base host");
         }
         if (!hasBaseUrl && !instanceHeaders.isEmpty()) {
             throw new ConnectorValidationException(
                     "customHeaders requires baseUrl so headers cannot leave the base host; to clear, send {}");
+        }
+        if (!hasBaseUrl && STATIC_HEADER.equals(authMode)
+                && config.get("authHeaderValue") instanceof String authValue && !authValue.isBlank()) {
+            // Le message ne répète jamais la valeur : elle est secrète (registre §196).
+            throw new ConnectorValidationException("authHeaderValue requires baseUrl so the secret cannot leave "
+                    + "the base host; set baseUrl and give a path instead of a url in processes and parcours");
         }
     }
 
@@ -622,6 +631,9 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
     @Override
     public Map<String, Object> execute(ConnectorInstanceData instance, Map<String, Object> inputParams) {
         Objects.requireNonNull(inputParams, "inputParams");
+        // TODO §196 (D-HTTP-STATIC-AUTH-BASEURL) : instance enregistrée avant la règle — le refus vient avant toute
+        // résolution DNS (donc toute connexion) et la requête n'est jamais envoyée sans son en-tête d'authentification.
+        assertInstanceSecretsHaveBaseHost(instance);
         String method = parseMethod(inputParams);
         Object body = inputParams.get("body");
         if (body != null && BODYLESS_METHODS.contains(method)) {
@@ -648,6 +660,30 @@ public class HttpRestConnector implements ConnectorDefinition, TriggerConnector,
             throw new IllegalStateException("http-rest response exceeds maxResponseBytes");
         }
         return Map.of("status", response.status(), "body", response.body());
+    }
+
+    /**
+     * TODO §196 (D-HTTP-STATIC-AUTH-BASEURL) — garde d'exécution pour une instance enregistrée avant la règle
+     * d'enregistrement : sans {@code baseUrl}, un secret d'instance (`authHeaderValue` en STATIC_HEADER, identifiants
+     * BASIC, en-têtes {@code customHeaders}) partirait vers l'URL libre donnée à chaque appel. L'appel échoue avant
+     * toute résolution DNS plutôt que d'envoyer la requête sans son en-tête. OAuth2 n'est pas concerné : son jeton ne
+     * part que vers {@code oauthAllowedHosts} (§77). Une instance sans secret d'instance garde le comportement d'avant
+     * (URL absolue, `Authorization` de l'appelant transmis) et le webhook entrant n'est pas bloqué.
+     */
+    private void assertInstanceSecretsHaveBaseHost(ConnectorInstanceData instance) {
+        Map<String, Object> config = instance.config();
+        if (stringOr(config.get("baseUrl"), null) != null) {
+            return;
+        }
+        String mode = stringOr(config.get("authMode"), STATIC_HEADER);
+        boolean staticAuth = STATIC_HEADER.equals(mode)
+                && config.get("authHeaderValue") instanceof String authValue && !authValue.isBlank();
+        boolean instanceHeaders = !parseCustomHeaders(config.get("customHeaders")).isEmpty();
+        if (staticAuth || BASIC.equals(mode) || instanceHeaders) {
+            throw new IllegalStateException("http-rest: this connector instance sends an authentication header or "
+                    + "static headers but has no baseUrl, so they would go to the URL given by each call; "
+                    + "set baseUrl in the connector configuration (and a path instead of a url in processes)");
+        }
     }
 
     /**

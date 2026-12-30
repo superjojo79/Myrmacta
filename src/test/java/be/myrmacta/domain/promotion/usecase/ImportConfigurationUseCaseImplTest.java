@@ -120,6 +120,7 @@ class ImportConfigurationUseCaseImplTest {
     private ConnectorInstanceRepository connectors;
     private ManageConnectorInstanceUseCase manageConnector;
     private ConnectorDefinition definition;
+    private ConnectorCatalog catalog;
     private DmnDeploymentPort dmnDeployment;
     private WorkflowDeploymentPort workflowDeployment;
     private WorkflowTypeConfigRepository workflowConfigs;
@@ -138,7 +139,7 @@ class ImportConfigurationUseCaseImplTest {
         SaveTaskQuestionSchemaUseCase saveSchema = mock(SaveTaskQuestionSchemaUseCase.class);
         connectors = mock(ConnectorInstanceRepository.class);
         manageConnector = mock(ManageConnectorInstanceUseCase.class);
-        ConnectorCatalog catalog = mock(ConnectorCatalog.class);
+        catalog = mock(ConnectorCatalog.class);
         definition = mock(ConnectorDefinition.class);
         when(catalog.get(any())).thenReturn(definition);
         when(catalog.isPasswordField(any(), any())).thenReturn(false);
@@ -188,6 +189,32 @@ class ImportConfigurationUseCaseImplTest {
                                 be.myrmacta.domain.notification.template.model.NotificationTemplateLimits.DEFAULTS),
                         emptyUi()),
                 (actor, label) -> new be.myrmacta.domain.promotion.model.ConfigurationBundle(1, java.time.Instant.now(), "", "", List.of()));
+    }
+
+    /** TODO §196 — import/promotion : un connecteur http-rest à authHeaderValue sans baseUrl bloque le plan, sans répéter la valeur. */
+    @Test
+    void anHttpRestConnectorWithAuthHeaderValueButNoBaseUrlBlocksThePlan() {
+        be.myrmacta.infrastructure.connector.builtin.HttpRestConnector httpRest =
+                new be.myrmacta.infrastructure.connector.builtin.HttpRestConnector(
+                        new be.myrmacta.infrastructure.connector.mapping.SimpleJsonPathMapper(),
+                        new be.myrmacta.infrastructure.notification.OutboundUrlGuard(false,
+                                host -> new java.net.InetAddress[] {java.net.InetAddress.getByName("93.184.216.34")}),
+                        tools.jackson.databind.json.JsonMapper.builder().build(),
+                        new be.myrmacta.infrastructure.config.ConnectorProperties(null, null, null, null, null, null));
+        when(catalog.get("http-rest")).thenReturn(httpRest);
+
+        var planned = bundle(2, "recette", connector("SIRH", "http-rest",
+                Map.of("webhookEnabled", false, "authHeaderValue", "Bearer plan-secret-42"), List.of("authHeaderValue")));
+        var entry = useCase.plan(ADMIN, planned, Map.of()).entries().getFirst();
+
+        assertThat(entry.action()).isEqualTo(PlanAction.BLOCKED);
+        assertThat(entry.reason()).contains("baseUrl");
+        assertThat(entry.reason()).doesNotContain("plan-secret-42");
+
+        // Avec baseUrl (le paramètre du bundle), le même connecteur passe.
+        var fixed = bundle(2, "recette", connector("SIRH", "http-rest",
+                Map.of("webhookEnabled", false, "baseUrl", "https://api.example.test"), List.of("authHeaderValue")));
+        assertThat(useCase.plan(ADMIN, fixed, Map.of()).entries().getFirst().action()).isEqualTo(PlanAction.CREATE);
     }
 
     @Test

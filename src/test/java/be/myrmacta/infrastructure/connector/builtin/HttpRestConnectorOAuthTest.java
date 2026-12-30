@@ -229,8 +229,9 @@ class HttpRestConnectorOAuthTest {
     @Test
     void staticHeaderModeIsUnchangedAndNeverRequestsAToken() {
         Map<String, Object> config = new HashMap<>();
+        config.put("baseUrl", "https://erp.example.com/data");
         config.put("authHeaderValue", "Basic abc");
-        connector.execute(instance(config), Map.of("url", API));
+        connector.execute(instance(config), Map.of("path", "/Vendors"));
 
         assertThat(apiCalls().get(0).headers()).containsEntry("Authorization", "Basic abc");
         assertThat(tokenCounter).isZero();
@@ -256,6 +257,7 @@ class HttpRestConnectorOAuthTest {
         Map<String, Object> legacy = oauthConfig();
         legacy.keySet().removeIf(k -> k.startsWith("oauth") || k.equals("authMode"));
         legacy.put("authHeaderValue", "Bearer x");
+        legacy.put("baseUrl", "https://erp.example.com/data");
         connector.validate(legacy);
     }
 

@@ -2,18 +2,18 @@
   "name": "eBox démo — relecture d'un message (rejeu du classement : partition courante)",
   "request": {
     "method": "GET",
-    "urlPath": "/REST/ebox/enterprise/messageRegistry/v3/ebox/messages/onss-avis-cotisation",
+    "urlPath": "/REST/ebox/enterprise/messageRegistry/v3/ebox/messages/demo-avis-cotisation",
     "headers": { "Authorization": { "equalTo": "Bearer demo-ebox-token" } }
   },
   "response": {
     "status": 200,
     "headers": { "Content-Type": "application/json" },
     "jsonBody": {
-      "messageId": "onss-avis-cotisation",
-      "subject": { "fr": "Avis de cotisation ONSS — 4e trimestre 2026" },
-      "sender": { "eboxType": "enterprise", "enterpriseNumber": "0206731645" },
+      "messageId": "demo-avis-cotisation",
+      "subject": { "fr": "Avis de cotisation — 4e trimestre 2026" },
+      "sender": { "eboxType": "enterprise", "enterpriseNumber": "0123456789" },
       "recipient": { "eboxType": "enterprise", "enterpriseNumber": "0212345678", "partition": "myrmacta" },
-      "senderApplicationId": "onss-cotisations",
+      "senderApplicationId": "demo-cotisations",
       "messageTypeId": "avis",
       "receiptDate": "2026-12-15T08:00:00+01:00",
       "expirationDate": "2027-12-31T00:00:00+01:00",
@@ -23,7 +23,7 @@
       "attachments": [
         {
           "attachmentId": "a-1",
-          "fileName": "avis-cotisation-onss.pdf",
+          "fileName": "avis-cotisation-demo.pdf",
           "isMainContent": true,
           "mediaType": "application/pdf",
           "size": 0.452

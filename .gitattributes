@@ -4,4 +4,5 @@ plugins/myrmacta-design/** text eol=lf
 # Scripts shell : toujours LF.
 scripts/mutation.sh text eol=lf
 exemples/digital-mail-room/ebox/generer-cle-demo.sh text eol=lf
+exemples/digital-mail-room/ebox/creer-connecteur-ebox-demo.sh text eol=lf
 exemples/digital-mail-room/ebox/wiremock/__files/*.pdf binary

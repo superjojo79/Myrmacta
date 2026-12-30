@@ -152,7 +152,8 @@ paquet « mail room » (`MailRoomDemoPack`) de la démo complète `demo` ([§127
 
 Le canal eBox s'y montre avec un faux serveur en conteneur, à part (option A de #141, [§193](../decisions/193-faux-serveur-ebox-demo.md)) :
 `exemples/digital-mail-room/ebox/` (compose WireMock, mappings, clé de démonstration générée localement) et un connecteur de démo
-(`config/connecteur-ebox-demo.exemple.json`) ; l'avis de cotisation ONSS devient un courrier `EBOX`. Sans lui, la démo reste
+(`config/connecteur-ebox-demo.exemple.json`, créé par `ebox/creer-connecteur-ebox-demo.sh` : l'écran « Admin → Connecteurs » ne
+sait pas encore saisir ses champs structurés) ; l'avis de cotisation (démo) devient un courrier `EBOX`. Sans lui, la démo reste
 complète en un seul processus ; aucune garde n'est relâchée (la boucle locale en `http` est celle du profil `local`, §132).
 
 Voir [GETTING-STARTED](../guides/GETTING-STARTED.md), « Démo de la Digital Mail Room ».

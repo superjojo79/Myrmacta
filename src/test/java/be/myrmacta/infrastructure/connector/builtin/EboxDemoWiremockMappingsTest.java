@@ -49,6 +49,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -69,11 +70,15 @@ class EboxDemoWiremockMappingsTest {
     private static final Path FILES = EXAMPLE.resolve("ebox/wiremock/__files");
     private static final String DEMO_BASE = "http://localhost:18091";
 
-    private static final ObjectMapper JSON = JsonMapper.builder().build();
+    /** Comme WireMock : le lecteur refuse une propriété inconnue, une faute de frappe dans un mapping fait échouer. */
+    private static final ObjectMapper JSON = JsonMapper.builder()
+            .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .build();
     private static String privateKeyPem;
 
     private final List<Mapping> mappings = new ArrayList<>();
     private final List<String> requests = new CopyOnWriteArrayList<>();
+    private final List<String> unmatched = new CopyOnWriteArrayList<>();
     private final List<String> tokenBodies = new CopyOnWriteArrayList<>();
     private final Map<String, String> authorizations = new LinkedHashMap<>();
     private final MemoryJournal journal = new MemoryJournal();
@@ -119,10 +124,12 @@ class EboxDemoWiremockMappingsTest {
     @AfterEach
     void stop() {
         server.stop(0);
+        // Comme WireMock : une requête qu'aucun mapping ne sert n'est pas tolérée — le connecteur verrait un 404.
+        assertThat(unmatched).as("requêtes sans mapping correspondant").isEmpty();
     }
 
     /** Le lecteur des mappings : le sous-ensemble de WireMock utilisé par le faux serveur de la démo. */
-    record Mapping(Request request, Response response) {}
+    record Mapping(String name, Request request, Response response) {}
 
     record Request(String method, String urlPath, Map<String, Matcher> headers, Map<String, Matcher> queryParameters,
             List<BodyPattern> bodyPatterns) {}
@@ -152,6 +159,7 @@ class EboxDemoWiremockMappingsTest {
             }
         }
         if (matched == null) {
+            unmatched.add(method + " " + path + (exchange.getRequestURI().getRawQuery() == null ? "" : "?" + exchange.getRequestURI().getRawQuery()));
             send(exchange, 404, "application/problem+json", "{}".getBytes(StandardCharsets.UTF_8));
             return;
         }
@@ -260,17 +268,19 @@ class EboxDemoWiremockMappingsTest {
         assertThat(event.processKey()).isEqualTo("triCourrier");
         assertThat(event.dossierTypeCode()).isEqualTo("COURRIER");
         assertThat(event.dossierFields()).containsEntry("canal", "EBOX")
-                .containsEntry("expediteur", "0206731645")
-                .containsEntry("objet", "Avis de cotisation ONSS — 4e trimestre 2026");
+                .containsEntry("expediteur", "0123456789")
+                .containsEntry("objet", "Avis de cotisation — 4e trimestre 2026")
+                .containsEntry("texte", "Veuillez trouver l'avis de cotisation du 4e trimestre 2026 en pièce jointe.");
         assertThat(event.variables())
-                .containsEntry("eboxMessageId", "onss-avis-cotisation")
+                .containsEntry("eboxMessageId", "demo-avis-cotisation")
                 .containsEntry("eboxRegistre", "socsec_v3")
-                .containsEntry("eboxPartition", "myrmacta");
+                .containsEntry("eboxPartition", "myrmacta")
+                .containsEntry("eboxCorps", "Veuillez trouver l'avis de cotisation du 4e trimestre 2026 en pièce jointe.");
         assertThat(event.attachments()).hasSize(1);
         InboundAttachment attachment = event.attachments().getFirst();
-        assertThat(attachment.filename()).isEqualTo("avis-cotisation-onss.pdf");
+        assertThat(attachment.filename()).isEqualTo("avis-cotisation-demo.pdf");
         assertThat(attachment.contentType()).isEqualTo("application/pdf");
-        assertThat(attachment.content()).isEqualTo(Files.readAllBytes(FILES.resolve("avis-cotisation-onss.pdf")));
+        assertThat(attachment.content()).isEqualTo(Files.readAllBytes(FILES.resolve("avis-cotisation-demo.pdf")));
 
         // Le jeton OAuth v5 part bien avec une assertion signée (PRIVATE_KEY_JWT) et revient servir les registres.
         assertThat(tokenBodies).hasSize(1);
@@ -281,13 +291,27 @@ class EboxDemoWiremockMappingsTest {
         assertThat(requests).contains(
                 "GET /REST/ebox/enterprise/federation/documentProviderRegistry/v1/messageRegistries",
                 "GET /REST/ebox/enterprise/messageRegistry/v3/ebox/messages",
-                "GET /REST/ebox/enterprise/messageRegistry/v3/ebox/messages/onss-avis-cotisation/body",
-                "GET /REST/ebox/enterprise/messageRegistry/v3/ebox/messages/onss-avis-cotisation/attachments/a-1/content",
+                "GET /REST/ebox/enterprise/messageRegistry/v3/ebox/messages/demo-avis-cotisation/body",
+                "GET /REST/ebox/enterprise/messageRegistry/v3/ebox/messages/demo-avis-cotisation/attachments/a-1/content",
                 "GET /REST/ebox/enterprise/partition/v1/ebox/0212345678/partitions");
+
+        // Lectures directes du client : l'API Partition et la relecture du message (rejeu du classement).
+        Access access = new Access("demo-ebox-token", null);
+        assertThat(client.partitions(base + "/REST/ebox/enterprise/partition/v1", access, "0212345678"))
+                .containsExactly("myrmacta", "myrmacta-classement");
+        Optional<JsonNode> reread = client.message(base + "/REST/ebox/enterprise/messageRegistry/v3", access,
+                "demo-avis-cotisation");
+        assertThat(reread).isPresent();
+        assertThat(reread.orElseThrow().path("messageId").asString()).isEqualTo("demo-avis-cotisation");
+        assertThat(reread.orElseThrow().path("subject").path("fr").asString())
+                .isEqualTo("Avis de cotisation — 4e trimestre 2026");
+        assertThat(reread.orElseThrow().path("sender").path("enterpriseNumber").asString()).isEqualTo("0123456789");
+        assertThat(reread.orElseThrow().path("attachments").get(0).path("fileName").asString())
+                .isEqualTo("avis-cotisation-demo.pdf");
 
         // Second passage : le journal empêche la reprise du même message.
         assertThat(poll(demoConfig())).isEmpty();
-        assertThat(journal.taken).extracting(EboxTakenMessage::messageId).containsExactly("onss-avis-cotisation");
+        assertThat(journal.taken).extracting(EboxTakenMessage::messageId).containsExactly("demo-avis-cotisation");
     }
 
     // --- actions et classement -------------------------------------------------------------------------------------
@@ -297,15 +321,15 @@ class EboxDemoWiremockMappingsTest {
         String endpoint = base + "/REST/ebox/enterprise/messageRegistry/v3";
         Access access = new Access("demo-ebox-token", null);
 
-        List<JsonNode> statuses = client.actionStatuses(endpoint, access, "onss-avis-cotisation");
+        List<JsonNode> statuses = client.actionStatuses(endpoint, access, "demo-avis-cotisation");
         assertThat(statuses).hasSize(1);
         assertThat(statuses.getFirst().path("messageActionId").asString()).isEqualTo("act-1");
         assertThat(statuses.getFirst().path("isExecuted").asBoolean()).isFalse();
 
-        client.markActionExecuted(endpoint, access, "onss-avis-cotisation", "act-1");
-        client.moveToPartition(endpoint, access, "onss-avis-cotisation", "myrmacta-classement");
+        client.markActionExecuted(endpoint, access, "demo-avis-cotisation", "act-1");
+        client.moveToPartition(endpoint, access, "demo-avis-cotisation", "myrmacta-classement");
         assertThat(requests).contains(
-                "PATCH /REST/ebox/enterprise/messageRegistry/v3/ebox/messages/onss-avis-cotisation/messageActions/act-1",
+                "PATCH /REST/ebox/enterprise/messageRegistry/v3/ebox/messages/demo-avis-cotisation/messageActions/act-1",
                 "POST /REST/ebox/enterprise/messageRegistry/v3/ebox/messages/changePartition");
     }
 

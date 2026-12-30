@@ -12,7 +12,7 @@
       "items": [
         {
           "id": "socsec_v3",
-          "name": { "fr": "ONSS (démo)" },
+          "name": { "fr": "Cotisations sociales (démo)" },
           "description": { "fr": "Registre de messages de démonstration" },
           "endpoints": [
             {

@@ -2,7 +2,7 @@
   "name": "eBox démo — actions demandées par l'expéditeur (une action encore ouverte)",
   "request": {
     "method": "GET",
-    "urlPath": "/REST/ebox/enterprise/messageRegistry/v3/ebox/messages/onss-avis-cotisation/messageActions",
+    "urlPath": "/REST/ebox/enterprise/messageRegistry/v3/ebox/messages/demo-avis-cotisation/messageActions",
     "headers": { "Authorization": { "equalTo": "Bearer demo-ebox-token" } }
   },
   "response": {

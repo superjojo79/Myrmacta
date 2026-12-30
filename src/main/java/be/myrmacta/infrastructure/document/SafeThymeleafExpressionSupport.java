@@ -37,7 +37,53 @@ final class SafeThymeleafExpressionSupport {
     private SafeThymeleafExpressionSupport() {}
 
     static void assertAllowed(String raw) {
-        new Parser(raw, null, null).parseTop();
+        new Parser(raw, null, null, null).parseTop();
+    }
+
+    /**
+     * §192 — noms cités après {@code dossierFields} dans les expressions d'un contenu <b>déjà décodé</b> (entités HTML
+     * défaites) : {@code ${dossierFields.x}}, {@code *{…}}, {@code #vars.dossierFields.x}, arguments d'utilitaires
+     * imbriqués. Seul le premier segment compte ; un texte littéral entre guillemets n'est pas une citation. Une
+     * expression que l'analyseur refuse (opérateur, appel interdit) ne cite rien ; une expression trop imbriquée lève
+     * {@link StackOverflowError} comme au rendu ({@code ThymeleafHtmlTemplateProcessor} l'y borne déjà) : elle ne cite
+     * rien non plus. Dans les deux cas les autres expressions restent lues. Ce parcours n'évalue rien (contexte
+     * absent) et ne change ni le rendu ni la validation.
+     */
+    static Set<String> dossierFieldReferences(String decodedHtml) {
+        Set<String> names = new java.util.LinkedHashSet<>();
+        for (String expression : closedVariableExpressions(decodedHtml == null ? "" : decodedHtml)) {
+            // Collecte à part : les noms ne comptent que si l'expression se parse entièrement.
+            Set<String> cited = new java.util.LinkedHashSet<>();
+            try {
+                new Parser(expression, null, null, cited).parseTop();
+                names.addAll(cited);
+            } catch (RuntimeException | StackOverflowError ignored) {
+                // une expression illisible ou trop imbriquée ne cite rien, le bilan continue
+            }
+        }
+        return names;
+    }
+
+    /**
+     * §192 — mêmes bornes de balayage qu'{@link #extractVariableExpressions} (mêmes helpers), mais une expression non
+     * fermée arrête la lecture au lieu de l'échouer : les expressions complètes qui la précèdent restent rendues.
+     */
+    private static List<String> closedVariableExpressions(String html) {
+        List<String> expressions = new ArrayList<>();
+        int i = 0;
+        while (i < html.length()) {
+            int open = indexOfExprOpen(html, i);
+            if (open < 0) {
+                break;
+            }
+            int end = matchingBrace(html, open + 2);
+            if (end < 0) {
+                break;
+            }
+            expressions.add(html.substring(open + 2, end));
+            i = end + 1;
+        }
+        return expressions;
     }
 
     static Object evaluate(IContext context, String raw) {
@@ -180,12 +226,19 @@ final class SafeThymeleafExpressionSupport {
         private final String source;
         private final IContext context;
         private final ExpressionLimits limits;
+        /** §192 — non nul seulement pour {@link #dossierFieldReferences(String)} : noms collectés, jamais au rendu. */
+        private final Set<String> dossierFieldNames;
         private int index;
 
         private Parser(String raw, IContext context, ExpressionLimits limits) {
+            this(raw, context, limits, null);
+        }
+
+        private Parser(String raw, IContext context, ExpressionLimits limits, Set<String> dossierFieldNames) {
             this.source = raw == null ? "" : raw.trim();
             this.context = context;
             this.limits = limits;
+            this.dossierFieldNames = dossierFieldNames;
             this.index = 0;
         }
 
@@ -301,6 +354,7 @@ final class SafeThymeleafExpressionSupport {
             if (peek('(')) {
                 throw unsupported(source);
             }
+            collectDossierField(first, rest);
             if (validateOnly()) {
                 return null;
             }
@@ -327,6 +381,7 @@ final class SafeThymeleafExpressionSupport {
                 }
                 rest.add(next);
             }
+            collectDossierField(first, rest);
             if (validateOnly()) {
                 return null;
             }
@@ -338,6 +393,13 @@ final class SafeThymeleafExpressionSupport {
                 current = readProperty(current, property, source);
             }
             return current;
+        }
+
+        /** §192 — {@code dossierFields.<nom>…} : seul le premier segment après {@code dossierFields} est collecté. */
+        private void collectDossierField(String first, List<String> rest) {
+            if (dossierFieldNames != null && "dossierFields".equals(first) && !rest.isEmpty()) {
+                dossierFieldNames.add(rest.get(0));
+            }
         }
 
         private List<Object> parseArgList() {

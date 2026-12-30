@@ -209,6 +209,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 189 | [Assistant de mise en service : connexions, tables de décision et suivi](189-assistant-connexions-tables-et-suivi.md) | clos | — |
 | 190 | [Fin d'un processus, clôture du dossier et montants dans les gabarits](190-fin-de-processus-et-montants.md) | clos | — |
 | 191 | [Saisie conservée, connexions préremplies, aperçu et modèle de document fautif](191-saisie-connexions-apercu-et-modele-fautif.md) | clos | — |
+| 192 | [Champs inconnus d'un modèle signalés au bilan de mise en service](192-champs-inconnus-modele-document.md) | clos | — |
 | 193 | [Faux serveur eBox pour la démo de la mail room](193-faux-serveur-ebox-demo.md) | clos | — |
 
 ## Sections de l'ancien registre

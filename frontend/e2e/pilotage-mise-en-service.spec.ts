@@ -204,3 +204,64 @@ test('E2E-SETUP-3 unsaved steps survive a tab change and an inbound connection k
   await page.getByTestId('setup-tab-steps').click()
   await expect(page.getByTestId('step-remove')).toHaveCount(1)
 })
+
+test('E2E-SETUP-4 a template citing an unknown field warns but does not block the activation', async ({ page }) => {
+  await mockSession(page)
+  const type = { id: 't9', tenantId: 't', code: 'CONGE', label: 'Congé', workflowKey: 'conge', active: false, fieldDefinitions: [] }
+  const emptyPage = { content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 }
+  const xml = '<?xml version="1.0"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"><process id="conge"/></definitions>'
+  const parcours = {
+    key: 'conge', label: 'Congé', version: 1, updatedAt: 't', updatedBy: 'u',
+    definition: { statuses: [], allowedDossierStatuses: ['OUVERT'], onStartDossierStatus: null, dossierTypeCode: 'CONGE', steps: [] },
+  }
+  let activated: unknown = null
+
+  await page.route(/\/api\/(dossier-types|document-templates|notification-templates|parcours|user-groups|workflow-bpmn-deployments|admin\/drafts|task-question-schemas|workflow-type-configs)/, async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const method = request.method()
+    if (path === '/api/dossier-types') return route.fulfill(json({ ...emptyPage, content: [type] }))
+    if (path === '/api/dossier-types/CONGE/group-acl') return route.fulfill(json([]))
+    if (path === '/api/dossier-types/CONGE/readiness') {
+      // Avant activation le bilan voit le type inactif ; après, il ne voit plus que l'avertissement.
+      const inactive = activated === null ? [
+        { check: 'TYPE_INACTIVE', severity: 'BLOCKER', stepId: null, stepName: null, value: 'CONGE', source: null },
+      ] : []
+      return route.fulfill(json({
+        dossierTypeCode: 'CONGE', workflowKey: 'conge', ready: false,
+        findings: [
+          ...inactive,
+          { check: 'TEMPLATE_UNKNOWN_FIELD', severity: 'WARNING', stepId: 'courrier', stepName: 'Courrier',
+            value: 'accuse (dossierFields.motfi)', source: 'documentTemplates' },
+        ],
+      }))
+    }
+    if (path === '/api/dossier-types/CONGE' && method === 'PATCH') {
+      activated = request.postDataJSON()
+      return route.fulfill(json({ ...type, active: true }))
+    }
+    if (path === '/api/parcours/conge') return route.fulfill(json(parcours))
+    if (path === '/api/parcours/preview' || path === '/api/parcours/conge/compile') {
+      return route.fulfill(json({ xml, sha256: 'a'.repeat(64), warnings: [], draftWritten: true, replacedExistingDraft: false, draftUpdatedAt: '2026-12-23T10:00:00Z' }))
+    }
+    if (path === '/api/admin/drafts/BPMN/conge/publish') return route.fulfill(json({ id: 'p1', artifactKey: 'conge' }))
+    if (path === '/api/workflow-bpmn-deployments/conge/xml' || path === '/api/workflow-bpmn-deployments/info') return route.fulfill({ status: 204 })
+    if (path === '/api/admin/drafts' || path === '/api/parcours' || path === '/api/user-groups') return route.fulfill(json([]))
+    return route.fulfill(json(emptyPage))
+  })
+
+  await openApp(page)
+  await page.getByRole('link', { name: 'Mise en service' }).click()
+  await page.getByRole('link', { name: 'Congé (CONGE)' }).click()
+  await page.getByTestId('setup-tab-launch').click()
+  await page.getByTestId('setup-go').click()
+
+  // L'avertissement n'empêche pas l'activation : le type passe en service quand même.
+  await expect(page.getByTestId('setup-done')).toBeVisible()
+  expect(activated).toEqual({ active: true })
+  const findings = page.getByTestId('setup-findings')
+  await expect(findings).toContainText('Avertissement')
+  await expect(findings).toContainText('dossierFields.motfi')
+  await expect(findings).toContainText('Courrier')
+  await expect(findings.getByRole('link')).toHaveAttribute('href', '/admin/templates')
+})

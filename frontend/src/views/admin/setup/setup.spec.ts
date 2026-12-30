@@ -254,6 +254,36 @@ describe('§187 — assistant de mise en service', () => {
     expect(wrapper.findAll('[data-testid="setup-findings"] li')).toHaveLength(1)
   })
 
+  it('activates anyway when a template cites an unknown field, and shows the warning', async () => {
+    // Avant activation, le bilan voit le type inactif ; après, il ne voit plus que l'avertissement.
+    vi.mocked(dossierTypes.getDossierTypeReadiness).mockResolvedValueOnce({
+      dossierTypeCode: 'CONGE', workflowKey: 'conge', ready: false,
+      findings: [
+        { check: 'TYPE_INACTIVE', severity: 'BLOCKER', stepId: null, stepName: null, value: 'CONGE', source: null },
+        { check: 'TEMPLATE_UNKNOWN_FIELD', severity: 'WARNING', stepId: 'courrier', stepName: 'Courrier',
+          value: 'accuse (dossierFields.motfi)', source: 'documentTemplates' },
+      ],
+    })
+    vi.mocked(dossierTypes.getDossierTypeReadiness).mockResolvedValue({
+      dossierTypeCode: 'CONGE', workflowKey: 'conge', ready: true,
+      findings: [
+        { check: 'TEMPLATE_UNKNOWN_FIELD', severity: 'WARNING', stepId: 'courrier', stepName: 'Courrier',
+          value: 'accuse (dossierFields.motfi)', source: 'documentTemplates' },
+      ],
+    })
+    vi.mocked(dossierTypes.updateDossierType).mockResolvedValue({ ...conge, active: true })
+    const wrapper = await launchPage()
+    await click(wrapper, 'setup-go')
+    expect(dossierTypes.updateDossierType).toHaveBeenCalledWith('CONGE', { active: true })
+    expect(wrapper.find('[data-testid="setup-done"]').exists()).toBe(true)
+    const findings = wrapper.findAll('[data-testid="setup-findings"] li')
+    expect(findings).toHaveLength(1)
+    expect(findings[0].text()).toContain('Avertissement')
+    expect(findings[0].text()).toContain('accuse (dossierFields.motfi)')
+    expect(findings[0].text()).toContain('Courrier')
+    expect(findings[0].get('a').attributes('href')).toBe('/admin/templates')
+  })
+
   it('asks a confirmation before replacing a published process or a pending draft', async () => {
     vi.mocked(workflows.getDeployedBpmnXml).mockResolvedValue('<old/>')
     vi.mocked(drafts.listPendingDrafts).mockResolvedValue([{ type: 'BPMN', key: 'conge', author: 'agent' } as drafts.PendingDraft])

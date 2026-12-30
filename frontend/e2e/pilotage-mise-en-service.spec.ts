@@ -326,3 +326,64 @@ test('E2E-SETUP-5 a connector step picks a contract operation, writes its reques
   // Relecture #315 (point 1) : un `next` null reste null — l'étape insérée suit déjà dans l'ordre.
   expect(saved?.definition?.steps?.[0].next).toBe(null)
 })
+
+// #315 lot 2 — le bloc « Rappel et expiration » d'une question : replié par défaut, durée en nombre et unité avec
+// ISO en repli, destinataire du rappel proposé depuis les champs du type, expiration vers la fin.
+test('E2E-SETUP-6 a question step sets a reminder and an expiration in the folded timers block', async ({ page }) => {
+  await mockSession(page)
+  const type = {
+    id: 't9', tenantId: 't', code: 'CONGE', label: 'Congé', workflowKey: 'conge', active: false,
+    fieldDefinitions: [{ name: 'email', label: 'Adresse e-mail', type: 'STRING', required: true }],
+  }
+  const emptyPage = { content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 }
+  let saved: { definition?: { steps?: { kind?: string; params?: Record<string, string> }[] } } | null = null
+
+  await page.route(/\/api\/(dossier-types|document-templates|notification-templates|parcours|user-groups|workflow-bpmn-deployments|admin\/drafts|task-question-schemas|workflow-type-configs)/, async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const method = request.method()
+    if (path === '/api/dossier-types') return route.fulfill(json({ ...emptyPage, content: [type] }))
+    if (path === '/api/dossier-types/CONGE/group-acl') return route.fulfill(json([]))
+    if (path === '/api/parcours/conge' && method === 'PUT') {
+      saved = request.postDataJSON()
+      return route.fulfill(json({ key: 'conge', version: 1, updatedAt: 't', updatedBy: 'u', ...saved }))
+    }
+    if (path === '/api/parcours/conge') return route.fulfill(json({ status: 404 }, 404))
+    if (path === '/api/parcours' || path === '/api/admin/drafts') return route.fulfill(json([]))
+    if (path === '/api/workflow-bpmn-deployments/conge/xml' || path === '/api/workflow-bpmn-deployments/info') return route.fulfill({ status: 204 })
+    return route.fulfill(json(emptyPage))
+  })
+
+  await openApp(page)
+  await page.goto('/admin/setup/CONGE')
+  await page.getByTestId('setup-tab-steps').click()
+
+  await page.getByTestId('step-add').click()
+  // Le bloc est replié tant qu'aucun minuteur n'est réglé.
+  await expect(page.getByTestId('param-reminderAfter-amount')).toBeHidden()
+  await page.getByTestId('step-timers').locator('summary').click()
+
+  // Rappel : durée en nombre et unité, ISO synchronisé en repli.
+  await page.getByTestId('param-reminderAfter-amount').fill('2')
+  await expect(page.getByTestId('param-reminderAfter-iso')).toHaveValue('PT2H')
+  await page.getByTestId('param-reminderAfter-unit').selectOption('days')
+  await expect(page.getByTestId('param-reminderAfter-iso')).toHaveValue('P2D')
+  await page.getByTestId('param-reminderTo').selectOption('dossierField:email')
+  await page.getByTestId('param-reminderSubject').fill('Votre avis est attendu')
+  await page.getByTestId('param-reminderBody').fill('Merci de répondre à la question.')
+
+  // Expiration : la durée, puis la cible — la fin du parcours.
+  await page.getByTestId('param-timeoutAfter-amount').fill('1')
+  await page.getByTestId('param-timeoutAfter-unit').selectOption('days')
+  await page.getByTestId('param-timeoutNext').selectOption('end')
+
+  await page.getByTestId('setup-next').click()
+  await expect.poll(() => saved?.definition?.steps?.[0].params).toMatchObject({
+    reminderAfter: 'P2D',
+    reminderTo: 'dossierField:email',
+    reminderSubject: 'Votre avis est attendu',
+    reminderBody: 'Merci de répondre à la question.',
+    timeoutAfter: 'P1D',
+    timeoutNext: 'end',
+  })
+})

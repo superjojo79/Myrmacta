@@ -113,8 +113,9 @@ accepte les champs non déclarés ne reçoit pas cet avertissement.
 L'assistant n'enregistre rien de propre : on le reprend à tout moment en choisissant le type dans la liste. Il ne modifie
 pas un processus qui ne vient pas d'un parcours (éditeur BPMN) ; il contrôle et active alors seulement le type.
 Dans un parcours, une étape « Appeler un connecteur » choisit une opération du contrat de son instance et écrit la
-requête ; aucun secret ne s'y écrit, ils se règlent dans la configuration du connecteur. Les minuteurs posés sur une
-tâche (rappel, expiration), eux, ne s'expriment pas dans un parcours : ils se règlent dans l'éditeur BPMN.
+requête ; aucun secret ne s'y écrit, ils se règlent dans la configuration du connecteur. Sur une question — interne
+ou externe — le parcours règle lui-même un rappel unique par e-mail et une expiration (voir « Parcours », bloc
+« Rappel et expiration ») ; les autres minuteurs (échéance calculée, répétition) restent dans l'éditeur BPMN.
 
 ### Création manuelle
 
@@ -1373,6 +1374,18 @@ administrateur technique doit le configurer (`docs/guides/DEPLOIEMENT.md` §15).
 - **Correspondances** (étape « Renseigner des champs du dossier ») : un tableau « champ du dossier ← valeur », une ligne par champ ; le champ se choisit parmi ceux du type (hors champs
   calculés) et l'écran signale un champ non déclaré, renseigné deux fois ou sans valeur. La case **Éditer en texte** donne la forme brute (`champ = expression`, une ligne par champ).
 - **Aiguillage** : le nom de variable propose les variables connues du parcours.
+- **Rappel et expiration** (question, interne ou externe) : un bloc replié règle, en durée — nombre et unité
+  (minutes, heures, jours), ou ISO 8601 en repli — un **rappel** unique par e-mail (destinataire, objet, message ;
+  un seul, sans répétition) et une **expiration** qui interrompt l'étape et rejoint l'étape choisie ou la fin. Sans
+  objet ni message saisis, le rappel part avec les textes par défaut — objet « Rappel : <étape> », corps « Une
+  réponse à l'étape « <étape> » est attendue. » — indiqués à l'écran tant que rien n'est saisi. S'ils
+  existent tous les deux, le rappel doit précéder l'expiration. Une durée d'expiration réglée **sans cible** est
+  signalée sur l'étape (le parcours serait refusé à l'enregistrement) ; si la cible est supprimée, l'étape montre ce
+  qui manque. L'interruption est acquise dès l'échéance : un échec **en aval** de l'expiration (l'étape cible qui
+  refuse) n'annule rien — l'étape expirée reste fermée, la réponse tardive reste refusée, et l'échec devient un
+  incident visible et relançable dans l'administration. Si l'envoi du rappel échoue, l'échec est un incident
+  visible et le moteur retente ; traiter la tâche termine quand même le parcours. Durées calendaires uniquement :
+  pour une échéance en jours ouvrables ou calculée, préférez l'échéance du type de dossier (§1).
 - **Valeurs de condition** : un nombre entier ou un texte court, sans point, parenthèse, guillemet, `&`, `<`, `>`, `;`. Les nombres négatifs ou décimaux ne s'écrivent pas dans une condition de BPMN ; utilisez un champ calculé.
 - **Enregistrer** vérifie le parcours (étapes atteignables, sortie possible, statuts déclarés) et nomme l'étape fautive. **Aperçu du BPMN** dessine le diagramme généré (le XML reste consultable dessous) et dit si le déploiement le refuserait. **Valider** et
   **Compiler** travaillent sur la version enregistrée (les boutons se bloquent tant qu'il y a des modifications).

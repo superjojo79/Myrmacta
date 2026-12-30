@@ -73,6 +73,7 @@ class FlowableDmnParserAdapter implements DmnParserPort {
     public String extractDecisionKey(byte[] dmnXml) {
         DmnDefinition model;
         try {
+            XmlDoctypeGuard.assertNoDoctype(dmnXml);
             model = new DmnXMLConverter().convertToDmnModel(() -> new ByteArrayInputStream(dmnXml), true, false);
         } catch (Exception ex) {
             throw new InvalidDmnException("File is not a valid DMN 1.3 document: " + ex.getMessage(), ex);

@@ -41,6 +41,9 @@
         <!-- Même scan. Spring Boot 4.2.1 gère commons-codec 1.22.1 : CVE-2026-119078 et -124077, corrigées en 1.23.0.
              À retirer quand le BOM Spring Boot gère 1.23.0 ou plus. -->
         <commons-codec.version>1.23.0</commons-codec.version>
+        <!-- Même scan. Spring Boot 4.2.1 gère commons-lang3 3.21.0 : CVE-2026-159126, corrigée en 3.22.0.
+             À retirer quand le BOM Spring Boot gère 3.22.0 ou plus. -->
+        <commons-lang3.version>3.22.0</commons-lang3.version>
         <!-- Même scan. Chicory 1.7.5 tire ASM 9.9.1 : dix CVE de déni de service, corrigées en 9.11.
              À retirer quand Chicory tire 9.11 ou plus. -->
         <asm.version>9.11.1</asm.version>

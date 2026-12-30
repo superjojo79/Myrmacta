@@ -80,7 +80,7 @@ class FlowableBpmnParserAdapter implements BpmnParserPort {
     public String extractProcessDefinitionKey(byte[] bpmnXml) {
         BpmnModel model;
         try {
-            model = new BpmnXMLConverter().convertToBpmnModel(() -> new ByteArrayInputStream(bpmnXml), true, false);
+            model = convert(bpmnXml);
         } catch (Exception ex) {
             throw new InvalidBpmnException("File is not a valid BPMN 2.0 document: " + ex.getMessage(), ex);
         }
@@ -106,7 +106,7 @@ class FlowableBpmnParserAdapter implements BpmnParserPort {
     public Set<String> extractReferencedDecisionKeys(byte[] bpmnXml) {
         BpmnModel model;
         try {
-            model = new BpmnXMLConverter().convertToBpmnModel(() -> new ByteArrayInputStream(bpmnXml), true, false);
+            model = convert(bpmnXml);
         } catch (Exception ex) {
             throw new InvalidBpmnException("File is not a valid BPMN 2.0 document: " + ex.getMessage(), ex);
         }
@@ -121,7 +121,7 @@ class FlowableBpmnParserAdapter implements BpmnParserPort {
     public List<PortalTaskDefinition> extractPortalTasks(byte[] bpmnXml) {
         BpmnModel model;
         try {
-            model = new BpmnXMLConverter().convertToBpmnModel(() -> new ByteArrayInputStream(bpmnXml), true, false);
+            model = convert(bpmnXml);
         } catch (Exception ex) {
             throw new InvalidBpmnException("File is not a valid BPMN 2.0 document: " + ex.getMessage(), ex);
         }
@@ -136,7 +136,7 @@ class FlowableBpmnParserAdapter implements BpmnParserPort {
     public List<BlockParameterUsage> extractBlockReferences(byte[] bpmnXml) {
         BpmnModel model;
         try {
-            model = new BpmnXMLConverter().convertToBpmnModel(() -> new ByteArrayInputStream(bpmnXml), true, false);
+            model = convert(bpmnXml);
         } catch (Exception ex) {
             throw new InvalidBpmnException("File is not a valid BPMN 2.0 document: " + ex.getMessage(), ex);
         }
@@ -233,7 +233,7 @@ class FlowableBpmnParserAdapter implements BpmnParserPort {
     public List<PrecheckBlock> extractPrecheckBlocks(byte[] bpmnXml) {
         BpmnModel model;
         try {
-            model = new BpmnXMLConverter().convertToBpmnModel(() -> new ByteArrayInputStream(bpmnXml), true, false);
+            model = convert(bpmnXml);
         } catch (Exception ex) {
             throw new InvalidBpmnException("File is not a valid BPMN 2.0 document: " + ex.getMessage(), ex);
         }
@@ -265,9 +265,15 @@ class FlowableBpmnParserAdapter implements BpmnParserPort {
         return startVariables(match);
     }
 
+    /** Seul appel au convertisseur de Flowable : le DOCTYPE est refusé avant (CVE-2026-142703). */
+    private static BpmnModel convert(byte[] bpmnXml) throws Exception {
+        XmlDoctypeGuard.assertNoDoctype(bpmnXml);
+        return new BpmnXMLConverter().convertToBpmnModel(() -> new ByteArrayInputStream(bpmnXml), true, false);
+    }
+
     private static BpmnModel readModel(byte[] bpmnXml) {
         try {
-            return new BpmnXMLConverter().convertToBpmnModel(() -> new ByteArrayInputStream(bpmnXml), true, false);
+            return convert(bpmnXml);
         } catch (InvalidBpmnException ex) {
             throw ex;
         } catch (Exception ex) {
@@ -333,7 +339,7 @@ class FlowableBpmnParserAdapter implements BpmnParserPort {
     public List<SignatureBlockDefinition> extractSignatureBlocks(byte[] bpmnXml) {
         BpmnModel model;
         try {
-            model = new BpmnXMLConverter().convertToBpmnModel(() -> new ByteArrayInputStream(bpmnXml), true, false);
+            model = convert(bpmnXml);
         } catch (Exception ex) {
             throw new InvalidBpmnException("File is not a valid BPMN 2.0 document: " + ex.getMessage(), ex);
         }
@@ -348,7 +354,7 @@ class FlowableBpmnParserAdapter implements BpmnParserPort {
     public List<ProcessActivity> extractActivities(byte[] bpmnXml) {
         BpmnModel model;
         try {
-            model = new BpmnXMLConverter().convertToBpmnModel(() -> new ByteArrayInputStream(bpmnXml), true, false);
+            model = convert(bpmnXml);
         } catch (Exception ex) {
             throw new InvalidBpmnException("File is not a valid BPMN 2.0 document: " + ex.getMessage(), ex);
         }

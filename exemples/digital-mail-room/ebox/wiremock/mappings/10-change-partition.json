@@ -1,0 +1,11 @@
+{
+  "name": "eBox démo — classement d'un message dans une partition",
+  "request": {
+    "method": "POST",
+    "urlPath": "/REST/ebox/enterprise/messageRegistry/v3/ebox/messages/changePartition",
+    "headers": { "Authorization": { "equalTo": "Bearer demo-ebox-token" } }
+  },
+  "response": {
+    "status": 204
+  }
+}

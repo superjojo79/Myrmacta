@@ -1,0 +1,33 @@
+{
+  "_commentaire": "Démo eBox (#141, registre §193) : connecteur de la démo digital-mail-room branché sur le faux serveur eBox du compose exemples/digital-mail-room/ebox (WireMock sur 127.0.0.1:18091). À créer par ebox/creer-connecteur-ebox-demo.sh, après avoir démarré le faux serveur et généré la clé de démonstration (ebox/generer-cle-demo.sh) : le script remplit les trois champs <…> et passe par l'API (l'écran « Admin → Connecteurs » ne sait pas encore saisir mapping et defaultFields en objets). Un reset de la base efface aussi ce connecteur, à recréer par le même script. Aucune garde n'est relâchée : la boucle locale en http est permise par la plateforme en profil local (§132) et allowedHostSuffixes garde ses valeurs par défaut. Sans ce connecteur, la démo reste complète en un seul processus.",
+  "name": "eBox Enterprise de la commune (démo)",
+  "connectorType": "ebox-inbound",
+  "enabled": true,
+  "config": {
+    "enterpriseNumber": "0212345678",
+    "onBehalfOf": false,
+    "partitions": "myrmacta",
+    "registryUrl": "http://localhost:18091/REST/ebox/enterprise/federation/documentProviderRegistry/v1",
+    "partitionApiUrl": "http://localhost:18091/REST/ebox/enterprise/partition/v1",
+    "initialLookbackDays": 14,
+    "language": "fr",
+    "pollSeconds": 60,
+    "oauthTokenUrl": "http://localhost:18091/REST/oauth/v5/token",
+    "oauthClientId": "<client OAuth v5 de démonstration, ex. commune-demo>",
+    "oauthPrivateKey": "<clé privée générée par ebox/generer-cle-demo.sh>",
+    "oauthCertThumbprint": "<empreinte SHA-256 affichée par ebox/generer-cle-demo.sh>",
+    "oauthScope": "scope:document:management:consult:ws-eboxrestentreprise:documentconsumer",
+    "processKey": "triCourrier",
+    "dossierTypeCode": "COURRIER",
+    "mapping": {
+      "fields": {
+        "expediteur": "$.expediteur",
+        "objet": "$.objet",
+        "texte": "$.corps"
+      }
+    },
+    "defaultFields": {
+      "canal": "EBOX"
+    }
+  }
+}

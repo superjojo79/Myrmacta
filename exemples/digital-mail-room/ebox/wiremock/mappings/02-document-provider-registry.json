@@ -1,0 +1,32 @@
+{
+  "name": "eBox démo — Document Provider Registry : un registre de messages 3.8 actif",
+  "request": {
+    "method": "GET",
+    "urlPath": "/REST/ebox/enterprise/federation/documentProviderRegistry/v1/messageRegistries",
+    "headers": { "Authorization": { "equalTo": "Bearer demo-ebox-token" } }
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "items": [
+        {
+          "id": "socsec_v3",
+          "name": { "fr": "Cotisations sociales (démo)" },
+          "description": { "fr": "Registre de messages de démonstration" },
+          "endpoints": [
+            {
+              "endpointId": "1",
+              "url": "http://{{request.host}}:{{request.port}}/REST/ebox/enterprise/messageRegistry/v3",
+              "apiVersion": "3.8",
+              "isTemporarilyDeactivated": false,
+              "activationDate": "2020-01-01"
+            }
+          ]
+        }
+      ],
+      "totalItems": 1
+    },
+    "transformers": [ "response-template" ]
+  }
+}

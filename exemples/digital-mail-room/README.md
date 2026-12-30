@@ -28,6 +28,10 @@ Le **registre du courrier** est la liste des dossiers filtrée sur ce type (Doss
     - une facture d'un fournisseur connu ouvre un **dossier « facture » lié**, dont la tâche va au groupe COMPTABILITE, avec
       une échéance à 30 jours ;
     - le reste part à la **file de tri** du groupe COURRIER ;
+  - un message de l'eBox Enterprise de la commune devient un courrier `EBOX` (partition dédiée, pièces et actions,
+    [§150](../../docs/decisions/150-lecture-ebox-enterprise.md)) : le connecteur de l'exemple est
+    `config/connecteur-ebox.exemple.json` (**non créé**), et la démo dispose d'un faux serveur (voir
+    « Canal eBox (démo) ») ;
   - un e-mail reçu d'un expéditeur **attesté** reçoit un **accusé de réception** (issue #19, §123 D-NOTIF-TPL-ACK) :
     - il est rendu depuis le gabarit `accuse-reception-courrier` (`config/gabarit-accuse-reception.json`) : objet du
       courrier, référence du dossier et date de réception, en texte et en HTML ;
@@ -69,6 +73,9 @@ Le **registre du courrier** est la liste des dossiers filtrée sur ce type (Doss
 | `config/connecteur-imap.exemple.json` | Connecteur `imap-inbound` vers une boîte générique (**non créé**) |
 | `config/connecteur-depot.exemple.json` | Point de dépôt `mail-deposit` de l'écran « Déposer un courrier » (**non créé**) |
 | `config/connecteur-sftp-pdf.exemple.json` | Connecteur `sftp-pdf-inbound` vers le dossier SFTP du partenaire de numérisation, index JSON compagnon (**non créé**) |
+| `config/connecteur-ebox.exemple.json` | Connecteur `ebox-inbound` vers l'eBox Enterprise de la commune (**non créé**) |
+| `config/connecteur-ebox-demo.exemple.json` | Connecteur `ebox-inbound` de la démo, branché sur le faux serveur eBox (**non créé**, voir « Canal eBox (démo) » : créé par le script `ebox/creer-connecteur-ebox-demo.sh`) |
+| `ebox/` | Faux serveur eBox de la démo : compose WireMock, mappings, génération de la clé locale, création du connecteur |
 
 ## Installer
 
@@ -93,6 +100,50 @@ Le **registre du courrier** est la liste des dossiers filtrée sur ce type (Doss
 
 Adapter la table à son organisation se fait sans code : une ligne par règle (canal, domaine de l'expéditeur), avec le
 service, le type de dossier, le process et le délai.
+
+## Canal eBox (démo)
+
+La démo `demo-mailroom` reste complète en un seul processus. Pour y montrer le canal eBox, un faux serveur eBox Enterprise
+tourne à part, en conteneur (option A de l'issue #141, [§193](../../docs/decisions/193-faux-serveur-ebox-demo.md)) :
+
+1. Démarrer le faux serveur : `podman compose -f exemples/digital-mail-room/ebox/compose.yml up -d` (ou `docker compose`).
+   Sans compose, par `podman run` — c'est la voie de l'essai réel, le poste n'avait pas de compose utilisable (win-sshproxy
+   cassé sur sa machine Podman, voir [§193](../../docs/decisions/193-faux-serveur-ebox-demo.md)) — depuis la racine du dépôt,
+   sous Git Bash :
+   `MSYS_NO_PATHCONV=1 podman run -d --name myrmacta-demo-ebox -p 127.0.0.1:18091:8080 -v "$PWD/exemples/digital-mail-room/ebox/wiremock:/home/wiremock:ro" wiremock/wiremock:3.13.3`.
+   Le montage est donné en chemin absolu (`"$PWD/exemples/…"`) : un chemin relatif comme `exemples/…` est lu par Podman
+   comme un nom de volume, et `MSYS_NO_PATHCONV=1` empêche Git Bash de réécrire `/home/wiremock` en chemin Windows.
+   WireMock (image épinglée `wiremock/wiremock:3.13.3`) est publié sur `127.0.0.1:18091` uniquement et sert les mappings
+   de `ebox/wiremock/mappings`, dérivés des réponses du faux serveur des tests : jeton OAuth v5 (une `client_assertion`
+   signée est exigée), Document Provider Registry, registre de messages 3.8, corps et pièce principale, actions, API
+   Partition et classement. Les specs eBox ne sont pas redistribuables ([§155](../../docs/decisions/155-envoi-ebox-citoyen-et-entreprise.md)) :
+   ces mappings sont écrits pour ce dépôt.
+2. Générer la clé de démonstration : depuis `exemples/digital-mail-room/ebox`, `./generer-cle-demo.sh` (Git Bash, openssl).
+   La clé et le certificat restent dans `ebox/cle-demo/`, jamais committés ; le script affiche l'empreinte et la clé.
+3. Créer le connecteur : depuis `exemples/digital-mail-room/ebox`, `./creer-connecteur-ebox-demo.sh` (Git Bash, curl).
+   L'écran « Admin → Connecteurs » ne sait pas encore saisir les champs structurés (`mapping`, `defaultFields`) de ce
+   connecteur : le script passe par l'API existante (`POST /api/connectors`), avec la session de l'administrateur de
+   démonstration (login Keycloak, puis jeton CSRF), et lit `config/connecteur-ebox-demo.exemple.json` en y reportant le
+   client, la clé et l'empreinte générés — aucun contrôle n'est contourné, et la clé privée n'est jamais affichée.
+   Aucune garde n'est relâchée : `allowedHostSuffixes` garde ses valeurs par défaut, et c'est la boucle locale en `http`
+   permise en profil `local` ([§132](../../docs/decisions/132-boucle-locale-reservee-a-l-environnement-local.md))
+   qui rend le faux serveur joignable.
+4. Au passage suivant du connecteur (60 secondes), l'avis de cotisation (démo) de la partition dédiée `myrmacta` devient un
+   courrier `EBOX` avec sa pièce jointe PDF, qui suit le même tri que les autres : sans règle `EBOX` dans la table de
+   routage, il va à la file de tri.
+
+La base de données de la démo est partagée par toutes les copies du dépôt (`~/.myrmacta/embedded-db` par défaut) : un
+`reset` de `demo-mailroom.sh` efface TOUTES ses données, pas seulement celles de cette copie. Pour un essai isolé,
+définir `APP_EMBEDDED_DB_DATA_DIR` vers un répertoire neuf AVANT `start` ; avant tout `reset`, sauvegarder à froid par
+`scripts/embedded-db.sh backup <archive.tar.gz>` (application arrêtée). Si la base existante a été créée avec une autre
+`APP_CONNECTOR_MASTER_KEY`, la création du connecteur échoue (« AES-GCM decrypt failed ») : reprendre l'ancienne clé ou
+utiliser un répertoire neuf — pas `reset`.
+
+Limites du faux serveur : il rend toujours le même message (le journal empêche la reprise ; un `reset` de la base efface
+aussi le connecteur — à recréer par le script — et fait revenir le message), ignore `receivedAfter`, et une action
+confirmée n'y est pas mémorisée. Test de référence :
+`EboxDemoWiremockMappingsTest`, qui sert ces mappings par le serveur HTTP du JDK et fait tourner le vrai connecteur
+dessus, sans Docker ni Podman.
 
 ## Points d'attention
 

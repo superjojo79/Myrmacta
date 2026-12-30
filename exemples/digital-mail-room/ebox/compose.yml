@@ -1,0 +1,17 @@
+# Faux serveur eBox Enterprise de la démo digital-mail-room (#141, registre §193, option A).
+#
+#   podman compose -f exemples/digital-mail-room/ebox/compose.yml up -d
+#   (ou, avec Docker : docker compose -f exemples/digital-mail-room/ebox/compose.yml up -d)
+#
+# WireMock sert les mappings de wiremock/mappings (dérivés des réponses de FakeEboxServer, les specs
+# eBox n'étant pas redistribuables — §155). Publié sur 127.0.0.1 uniquement ; image épinglée par version.
+# Rien n'est ajouté à l'application livrée : la démo sans eBox reste en un seul processus.
+services:
+  ebox:
+    image: wiremock/wiremock:3.13.3
+    container_name: myrmacta-demo-ebox
+    ports:
+      - "127.0.0.1:18091:8080"
+    volumes:
+      - ./wiremock:/home/wiremock:ro
+    restart: unless-stopped

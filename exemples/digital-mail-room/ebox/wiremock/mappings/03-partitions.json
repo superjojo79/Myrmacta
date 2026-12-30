@@ -1,0 +1,19 @@
+{
+  "name": "eBox démo — API Partition : partitions connues de l'eBox 0212345678",
+  "request": {
+    "method": "GET",
+    "urlPath": "/REST/ebox/enterprise/partition/v1/ebox/0212345678/partitions",
+    "headers": { "Authorization": { "equalTo": "Bearer demo-ebox-token" } }
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "items": [
+        { "id": "myrmacta", "name": "myrmacta" },
+        { "id": "myrmacta-classement", "name": "myrmacta-classement" }
+      ],
+      "totalItems": 2
+    }
+  }
+}

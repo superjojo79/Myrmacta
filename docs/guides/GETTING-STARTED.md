@@ -771,6 +771,10 @@ scripts/demo-mailroom.sh build      # jar embedded-db (une fois)
 scripts/demo-mailroom.sh start      # depuis la racine du dépôt, avec les variables OIDC du §3
 ```
 
+Si les variables du §3 viennent d'un `.env` sourcé (`set -a; source .env; set +a`), décharger d'abord
+`SPRING_PROFILES_ACTIVE` (`unset SPRING_PROFILES_ACTIVE`) : le script de la démo fixe ses propres profils
+(`local,embedded-db,demo-mailroom`) et n'utilise sa valeur par défaut que si la variable est absente.
+
 - **Premier démarrage, base vide :** l'exemple [`exemples/digital-mail-room`](../../exemples/digital-mail-room/README.md)
   est installé. Il comprend les groupes, les types, les configurations, la table de routage, les process, le workflow
   réponse, l'échéance de la facture, un point de dépôt et le gabarit (activé) de l'accusé de réception. La facture reçue par
@@ -785,6 +789,20 @@ scripts/demo-mailroom.sh start      # depuis la racine du dépôt, avec les vari
 - **Où :** `APP_DEMO_MAILROOM_DIR` désigne un autre répertoire d'exemple. Le profil n'existe que dans le build
   `embedded-db` ; `scripts/check-no-embedded-db-in-jar.sh` vérifie qu'aucun code de démo n'est dans le jar de production.
 - C'est le paquet « mail room » de la démo complète, installé seul.
+
+**Canal eBox (optionnel).** Pour montrer le canal eBox dans cette démo, un faux serveur eBox Enterprise tourne à part, en
+conteneur ([§193](../decisions/193-faux-serveur-ebox-demo.md)) : `podman compose -f exemples/digital-mail-room/ebox/compose.yml up -d`
+(ou `docker compose`), la clé de démonstration par `exemples/digital-mail-room/ebox/generer-cle-demo.sh`, puis le connecteur
+par `exemples/digital-mail-room/ebox/creer-connecteur-ebox-demo.sh` (l'écran « Admin → Connecteurs » ne sait pas encore
+saisir ses champs structurés ; le script passe par l'API, avec la session et le CSRF de l'administrateur de démonstration).
+Un avis de cotisation (démo) arrive alors comme courrier `EBOX`, par le vrai pipeline. Sans ce conteneur, la démo reste
+complète en un seul processus ; aucune garde n'est relâchée (la boucle locale en `http` est celle du profil `local`, §132).
+Attention : la base de la démo est partagée par toutes les copies du dépôt (`~/.myrmacta/embedded-db` par défaut) et un
+`reset` efface toutes ses données ; pour un essai isolé, définir `APP_EMBEDDED_DB_DATA_DIR` vers un répertoire neuf AVANT
+`start`, et sauvegarder à froid par `scripts/embedded-db.sh backup <archive.tar.gz>` avant tout `reset`. Une base créée
+avec une autre `APP_CONNECTOR_MASTER_KEY` fait échouer la création du connecteur (« AES-GCM decrypt failed ») : reprendre
+l'ancienne clé ou changer de répertoire — pas `reset`.
+Détails : [README de l'exemple](../../exemples/digital-mail-room/README.md), « Canal eBox (démo) ».
 
 ## 19. CI sur un runner auto-hébergé (optionnel)
 

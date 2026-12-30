@@ -150,6 +150,12 @@ paquet « mail room » (`MailRoomDemoPack`) de la démo complète `demo` ([§127
 - une facture arrive par e-mail et est routée vers la COMPTABILITE ;
 - une amende déposée en PDF et un e-mail inconnu vont à la file de tri.
 
+Le canal eBox s'y montre avec un faux serveur en conteneur, à part (option A de #141, [§193](../decisions/193-faux-serveur-ebox-demo.md)) :
+`exemples/digital-mail-room/ebox/` (compose WireMock, mappings, clé de démonstration générée localement) et un connecteur de démo
+(`config/connecteur-ebox-demo.exemple.json`, créé par `ebox/creer-connecteur-ebox-demo.sh` : l'écran « Admin → Connecteurs » ne
+sait pas encore saisir ses champs structurés) ; l'avis de cotisation (démo) devient un courrier `EBOX`. Sans lui, la démo reste
+complète en un seul processus ; aucune garde n'est relâchée (la boucle locale en `http` est celle du profil `local`, §132).
+
 Voir [GETTING-STARTED](../guides/GETTING-STARTED.md), « Démo de la Digital Mail Room ».
 
 ## Implémentation
@@ -172,6 +178,8 @@ Voir [GETTING-STARTED](../guides/GETTING-STARTED.md), « Démo de la Digital Mai
   reçoivent aucun ; sans gabarit actif, l'accusé est en incident mais le courrier est routé ; le gabarit voyage dans le bundle ;
 - `McpEndpointApiTest` : outils de la mail room par la chaîne M2M, appel sans JWT refusé ;
 - `MailRoomDemoSeederIT` (profil `embedded-db`) ;
+- `EboxDemoWiremockMappingsTest` : les mappings WireMock du faux serveur eBox de la démo sont servis par le serveur HTTP du
+  JDK et lus par le vrai connecteur (client HTTP, jeton OAuth v5 et garde réels), sans Docker (§193) ;
 - tests unitaires des briques, du job, des connecteurs et des outils ;
 - Playwright :
   - `pilotage-admin-types` (workflow réponse, échéance) ;

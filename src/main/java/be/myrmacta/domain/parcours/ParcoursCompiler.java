@@ -81,6 +81,7 @@ public final class ParcoursCompiler {
         }
         if (hasTimeout(step)) {
             ids.add(step.id() + "Timeout");
+            ids.add(step.id() + "TimeoutThen");
         }
         return ids;
     }
@@ -379,8 +380,10 @@ public final class ParcoursCompiler {
      * Lot 2 (#315, registre §195, D-PARCOURS-TIMERS) — rappel et expiration d'une question ou d'une tâche externe.
      * Durées : même grammaire
      * ISO 8601 que WAIT (littérale, jamais calculée). Le rappel réutilise la brique « Notifier » : son destinataire suit
-     * la grammaire de {@code notificationTo} (contrôlée au déploiement comme toute brique), l'objet et le corps sont
-     * facultatifs. L'expiration va vers {@code timeoutNext}, une vraie arête du graphe ; les deux vont ensemble.
+     * la grammaire de {@code notificationTo} (contrôlée au déploiement comme toute brique) ; l'objet et le corps sont
+     * facultatifs, mais le BPMN porte alors des textes littéraux par défaut — jamais le repli de la brique sur les
+     * variables de process (relecture lot 2, M2). L'expiration va vers {@code timeoutNext}, une vraie arête du graphe,
+     * et sa suite part dans son propre job asynchrone (relecture lot 2, H) ; les deux vont ensemble.
      */
     private static void validateTimers(Step step, Map<String, Step> byId) {
         Map<String, String> p = step.params();
@@ -680,7 +683,8 @@ public final class ParcoursCompiler {
                 if (p.containsKey("timeoutAfter")) {
                     // « end » désigne la clôture quand le parcours la demande, pour l'expiration comme pour toute arête.
                     String to = entryOf.get(p.get("timeoutNext"));
-                    flow(step.id() + "Timeout", to, null);
+                    flow(step.id() + "Timeout", step.id() + "TimeoutThen", null);
+                    flow(step.id() + "TimeoutThen", to, null);
                 }
             }
             if (closeDossier) {
@@ -763,21 +767,33 @@ public final class ParcoursCompiler {
             String id = step.id();
             if (p.containsKey("reminderAfter")) {
                 boundary(id + "Reminder", "Rappel", id, false, p.get("reminderAfter"));
+                // Relecture lot 2 (M2) — objet et corps TOUJOURS littéraux : sans eux, des textes par défaut (à partir du
+                // libellé) partent au lieu de laisser la brique « Notifier » replier sur les variables de process
+                // notificationSubject/notificationBody (contenu saisi envoyé tel quel) ; l'objet respecte la longueur
+                // admise au déploiement (200).
+                String subject = p.containsKey("reminderSubject") ? p.get("reminderSubject") : "Rappel : " + step.label();
+                if (subject.length() > 200) {
+                    subject = subject.substring(0, 200);
+                }
+                String body = p.containsKey("reminderBody") ? p.get("reminderBody")
+                        : "Une réponse à l'étape « " + step.label() + " » est attendue.";
                 StringBuilder attributes = new StringBuilder(delegate("notificationDispatchTask"))
                         .append(" flowable:notificationChannels=\"EMAIL\"")
-                        .append(" flowable:notificationTo=\"").append(esc(p.get("reminderTo"))).append("\"");
-                if (p.containsKey("reminderSubject")) {
-                    attributes.append(" flowable:notificationSubject=\"").append(esc(p.get("reminderSubject"))).append("\"");
-                }
-                if (p.containsKey("reminderBody")) {
-                    attributes.append(" flowable:notificationBody=\"").append(esc(p.get("reminderBody"))).append("\"");
-                }
+                        .append(" flowable:notificationTo=\"").append(esc(p.get("reminderTo"))).append("\"")
+                        .append(" flowable:notificationSubject=\"").append(esc(subject)).append("\"")
+                        .append(" flowable:notificationBody=\"").append(esc(body)).append("\"");
                 task(id + "ReminderNotify", "serviceTask", esc(step.label()) + " (rappel)", attributes.toString(), "");
                 nodes.add(new Node(id + "ReminderEnd", "Fin du rappel", "endEvent", 36, 36));
                 process.append("    <endEvent id=\"").append(id).append("ReminderEnd\" name=\"Fin du rappel\"/>\n");
             }
             if (p.containsKey("timeoutAfter")) {
                 boundary(id + "Timeout", "Expiration", id, true, p.get("timeoutAfter"));
+                // Relecture lot 2 (H) — la suite de l'expiration vit dans SON PROPRE job asynchrone : l'interruption
+                // (tâche fermée, lien portail révoqué) est validée dans la transaction du minuteur, et un échec en aval
+                // devient un incident relançable au lieu d'annuler l'expiration et de rouvrir la réponse tardive.
+                nodes.add(new Node(id + "TimeoutThen", "Suite de l'expiration", "intermediateThrowEvent", 36, 36));
+                process.append("    <intermediateThrowEvent id=\"").append(id).append("TimeoutThen\"")
+                        .append(" name=\"Suite de l'expiration\" flowable:async=\"true\"/>\n");
             }
         }
 

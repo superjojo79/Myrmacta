@@ -58,6 +58,30 @@ class SendNotificationUseCaseImplTest {
                 });
     }
 
+    /**
+     * Rappel du parcours (#315 lot 2, relecture M2) — un événement EMAIL seul, même s'il porte encore un userId et un
+     * payload venus de variables de process : la ligne e-mail ne contient ni l'un ni l'autre (ils ne servent qu'aux
+     * canaux WEBHOOK et BROWSER), et rien n'est écrit dans la boîte de réception.
+     */
+    @Test
+    void send_emailOnly_neverSnapshotsUserIdOrPayload() {
+        NotificationEvent event = new NotificationEvent(
+                List.of(NotificationChannel.EMAIL),
+                "a@example.com", "Rappel : Votre avis", "Une réponse à l'étape « Votre avis » est attendue.",
+                "utilisateur-detourne", null, Map.of("sensible", "valeur-detournee"));
+
+        useCase.send(event, "tenant_dev");
+
+        ArgumentCaptor<List<PendingOutboxWrite>> writesCaptor = ArgumentCaptor.forClass(List.class);
+        verify(outboxRepository).savePendingBatch(eq("tenant_dev"), writesCaptor.capture(), any());
+        assertThat(writesCaptor.getValue()).hasSize(1);
+        assertThat(writesCaptor.getValue().get(0).payloadJson())
+                .doesNotContain("utilisateur-detourne")
+                .doesNotContain("valeur-detournee")
+                .doesNotContain("sensible");
+        verify(userNotificationRepository, never()).save(any(), anyString(), anyString(), anyString(), any());
+    }
+
     /** Issue #183 — la pièce jointe voyage par référence dans le snapshot e-mail, jamais dans les autres canaux. */
     @Test
     void send_emailWithAttachment_snapshotsTheReferenceOnTheEmailRowOnly() {

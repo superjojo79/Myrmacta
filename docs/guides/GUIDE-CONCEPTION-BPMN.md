@@ -931,7 +931,10 @@ Deux mécanismes, au choix ou ensemble :
     d'**échéance** (§115), qui déclenchent sur une date calculée : elle ne leur interdit pas la forme, elle interdit
     la **variable** hors des deux instants réservés. Une `timeDuration` **littérale** reste une construction admise —
     c'est celle que pose le concepteur de parcours pour le rappel et l'expiration d'une question (registre §195) ;
-    le scanner n'interdit que les expressions.
+    le scanner n'interdit que les expressions. L'expiration du parcours s'enchaîne par un
+    `intermediateThrowEvent` asynchrone (`<etape>TimeoutThen`, `flowable:async="true"`) : l'interruption est validée
+    dans la transaction du minuteur, la suite part dans son propre job, et un échec en aval devient un incident
+    relançable — jamais une expiration annulée ni une passerelle bloquée en silence.
   - Les deux instants sont réservés : ni un démarrage ni une complétion de tâche ne peut les poser, donc repousser le
     minuteur.
   - Exemple, pris de [`traiter-reponse.bpmn20.xml`](../../exemples/digital-mail-room/traiter-reponse.bpmn20.xml) :

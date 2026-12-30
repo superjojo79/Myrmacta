@@ -595,6 +595,9 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
                 <textarea :value="s.params.reminderBody" rows="2" :data-testid="'param-reminderBody'"
                   @input="setTimerParam(s, 'reminderBody', ($event.target as HTMLTextAreaElement).value)" />
               </label>
+              <p v-if="!s.params.reminderSubject || !s.params.reminderBody" class="parcours__hint" data-testid="reminder-defaults">
+                {{ t('admin.parcours.timers.reminderDefaults') }}
+              </p>
             </fieldset>
             <fieldset class="parcours__timer">
               <legend>{{ t('admin.parcours.timers.expiration') }}</legend>
@@ -610,6 +613,9 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
                   <option value="end">{{ t('admin.parcours.end') }}</option>
                 </select>
               </label>
+              <small v-if="s.params.timeoutAfter && !s.params.timeoutNext" class="parcours__warn" data-testid="timeout-missing-target">
+                {{ t('admin.parcours.timers.timeoutMissingTarget') }}
+              </small>
             </fieldset>
           </details>
           <label class="parcours__param">{{ t('admin.parcours.next') }}

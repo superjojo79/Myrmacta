@@ -882,4 +882,34 @@ describe('ParcoursView (LC5)', () => {
     expect(saved[0].params.timeoutNext).toBeUndefined()
     expect(saved[0].params.timeoutAfter).toBe('P1D')
   })
+
+  it('#315 relecture lot 2 : a leftover expiration duration without target shows on the step what is missing', async () => {
+    const wrapper = await openParcoursWith([
+      q2('q', { schemaKey: 'avis', timeoutAfter: 'P1D', timeoutNext: 'cible' }),
+      q2('cible'),
+    ])
+    // cible réglée : aucun avertissement
+    expect(wrapper.find('[data-testid="timeout-missing-target"]').exists()).toBe(false)
+    // la cible est supprimée alors que la durée reste : l'étape montre ce qui manque, au lieu d'un refus sans repère
+    await wrapper.findAll('[data-testid="step-remove"]')[1].trigger('click')
+    const warning = wrapper.get('[data-testid="timeout-missing-target"]')
+    expect(warning.text()).toContain('cible')
+    // réparer la cible fait disparaître l'avertissement
+    await wrapper.get('[data-testid="param-timeoutNext"]').setValue('end')
+    expect(wrapper.find('[data-testid="timeout-missing-target"]').exists()).toBe(false)
+  })
+
+  it('#315 relecture lot 2 : the reminder block documents the default subject and body on screen', async () => {
+    const wrapper = await openParcoursWith([
+      q2('q', { schemaKey: 'avis', reminderAfter: 'PT1H', reminderTo: 'participant@example.org' }),
+    ])
+    // aucun objet ni corps saisi : les textes par défaut sont documentés à l'écran
+    const defaults = wrapper.get('[data-testid="reminder-defaults"]')
+    expect(defaults.text()).toContain('Rappel :')
+    expect(defaults.text()).toContain('attendue')
+    // objet et corps saisis : plus rien à documenter
+    await wrapper.get('[data-testid="param-reminderSubject"]').setValue('Pensez à répondre')
+    await wrapper.get('[data-testid="param-reminderBody"]').setValue('Merci de compléter le dossier.')
+    expect(wrapper.find('[data-testid="reminder-defaults"]').exists()).toBe(false)
+  })
 })

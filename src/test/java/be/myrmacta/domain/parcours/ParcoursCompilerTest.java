@@ -960,11 +960,12 @@ class ParcoursCompilerTest {
         assertThat(flowTarget(closingDocument, "saisieReminder")).isEqualTo("saisieReminderNotify");
         assertThat(flowTarget(closingDocument, "saisieReminderNotify")).isEqualTo("saisieReminderEnd");
         assertThat(closingXml).contains("closeDossierAtEnd");
-        // l'objet et le corps sont facultatifs, le destinataire ne l'est pas
+        // l'objet et le corps sont facultatifs, le destinataire ne l'est pas ; sans eux, des textes par défaut (M2)
         String minimal = compile(definition(
                 new Step("q", "Q", Kind.QUESTION, Map.of("schemaKey", "avis", "reminderAfter", "P2D", "reminderTo", "a@b.fr"), null, null, null))).xml();
         assertThat(minimal).contains("flowable:notificationTo=\"a@b.fr\"")
-                .doesNotContain("notificationSubject").doesNotContain("notificationBody");
+                .contains("flowable:notificationSubject=\"Rappel : Q\"")
+                .contains("flowable:notificationBody=\"Une réponse à l'étape « Q » est attendue.\"");
     }
 
     /** Même brique sur une tâche externe : le rappel ne ferme pas le lien portail, la tâche reste ouverte. */
@@ -976,9 +977,13 @@ class ParcoursCompilerTest {
         assertThat(xml).contains("attachedToRef=\"externe\" cancelActivity=\"false\"").contains("timeDuration>PT30M<");
     }
 
-    /** L'expiration : bordure INTERROMPANTE vers timeoutNext, une vraie arête du graphe (même « end » clôt le dossier). */
+    /**
+     * L'expiration : bordure INTERROMPANTE vers timeoutNext, une vraie arête du graphe (même « end » clôt le dossier).
+     * Relecture lot 2 — la suite de l'expiration part dans SON PROPRE job asynchrone : l'interruption (tâche fermée,
+     * lien révoqué) est validée avant que la cible ne s'exécute, et un échec en aval ne l'annule plus.
+     */
     @Test
-    void anExpirationCompilesToAnInterruptingBoundaryToItsTarget() throws Exception {
+    void anExpirationCompilesToAnInterruptingBoundaryAnAsyncHopThenItsTarget() throws Exception {
         var base = definition(
                 new Step("saisie", "Saisie", Kind.QUESTION, Map.of("schemaKey", "avis", "timeoutAfter", "P3D", "timeoutNext", "fin"),
                         null, null, null),
@@ -987,22 +992,59 @@ class ParcoursCompilerTest {
         String xml = compile(base).xml();
         assertThat(xml).contains("<boundaryEvent id=\"saisieTimeout\" name=\"Expiration\" attachedToRef=\"saisie\" cancelActivity=\"true\">")
                 .contains("<timerEventDefinition><timeDuration>P3D</timeDuration></timerEventDefinition>");
-        assertThat(flowTarget(parse(xml), "saisieTimeout")).isEqualTo("fin");
+        assertThat(xml).contains("<intermediateThrowEvent id=\"saisieTimeoutThen\" name=\"Suite de l'expiration\" flowable:async=\"true\"/>");
+        assertThat(flowTarget(parse(xml), "saisieTimeout")).isEqualTo("saisieTimeoutThen");
+        assertThat(flowTarget(parse(xml), "saisieTimeoutThen")).isEqualTo("fin");
 
         var closing = new ParcoursDefinition(base.statuses(), base.allowedDossierStatuses(), null, base.steps(), null, true);
         var toEnd = definition(
                 new Step("saisie", "Saisie", Kind.QUESTION, Map.of("schemaKey", "avis", "timeoutAfter", "P3D", "timeoutNext", "end"), null, null, null));
         var closingEnd = new ParcoursDefinition(toEnd.statuses(), toEnd.allowedDossierStatuses(), null, toEnd.steps(), null, true);
         // « end » désigne la clôture quand le parcours la demande, pour l'expiration comme pour toute arête
-        assertThat(flowTarget(parse(compile(closingEnd).xml()), "saisieTimeout")).isEqualTo("closeDossierAtEnd");
-        assertThat(flowTarget(parse(compile(toEnd).xml()), "saisieTimeout")).isEqualTo("end");
+        assertThat(flowTarget(parse(compile(closingEnd).xml()), "saisieTimeoutThen")).isEqualTo("closeDossierAtEnd");
+        assertThat(flowTarget(parse(compile(toEnd).xml()), "saisieTimeoutThen")).isEqualTo("end");
         assertThat(compile(closing).xml()).contains("closeDossierAtEnd");
     }
 
+    /**
+     * Relecture lot 2 — la cible de l'expiration est un appel : le saut asynchrone ne change pas la règle §194, l'appel
+     * reste asynchrone avec une seule tentative (R1/PT0S), et sa cible directe reste asynchrone elle aussi.
+     */
+    @Test
+    void anExpirationToAConnectorStepKeepsTheSingleAttemptRule() throws Exception {
+        var d = definition(
+                new Step("saisie", "Saisie", Kind.QUESTION, Map.of("schemaKey", "avis", "timeoutAfter", "PT2H", "timeoutNext", "appel"), null, null, null),
+                new Step("appel", "Appel", Kind.CONNECTOR, Map.of("connectorInstanceId", "i", "connectorOperation", "getUser"), "fin", null, null),
+                step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE")));
+        String xml = compile(d).xml();
+        assertThat(xml).contains("<intermediateThrowEvent id=\"saisieTimeoutThen\" name=\"Suite de l'expiration\" flowable:async=\"true\"/>");
+        assertThat(xml).contains("id=\"appel\"").contains("flowable:async=\"true\"").contains("R1/PT0S");
+    }
+
+    /**
+     * Relecture lot 2 (M2) — un rappel sans objet ni corps n'emprunte JAMAIS les variables notificationSubject,
+     * notificationBody, notificationUserId ou notificationPayload : le BPMN porte des textes littéraux par défaut
+     * (à partir du libellé de l'étape, tronqué à la longueur admise pour l'objet).
+     */
+    @Test
+    void aReminderWithoutSubjectOrBodyStillSendsLiteralTexts() throws Exception {
+        String xml = compile(definition(
+                new Step("saisie", "Votre avis", Kind.QUESTION, Map.of("schemaKey", "avis", "reminderAfter", "P2D", "reminderTo", "a@b.fr"), null, null, null))).xml();
+        assertThat(xml).contains("flowable:notificationSubject=\"Rappel : Votre avis\"");
+        assertThat(xml).contains("flowable:notificationBody=\"Une réponse à l'étape « Votre avis » est attendue.\"");
+
+        // un libellé à la limite (200) : l'objet par défaut reste dans la limite admise au déploiement
+        String longLabel = "L".repeat(200);
+        String truncated = compile(definition(
+                new Step("saisie", longLabel, Kind.QUESTION, Map.of("schemaKey", "avis", "reminderAfter", "P2D", "reminderTo", "a@b.fr"), null, null, null))).xml();
+        int subjectStart = truncated.indexOf("flowable:notificationSubject=\"") + "flowable:notificationSubject=\"".length();
+        int subjectEnd = truncated.indexOf('"', subjectStart);
+        assertThat(truncated.substring(subjectStart, subjectEnd)).hasSize(200).startsWith("Rappel : ");
+    }
+
     @ParameterizedTest
-    @EnumSource(Kind.class)
+    @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = {"QUESTION", "EXTERNAL"})
     void timerParametersOnlyApplyToQuestionAndExternalSteps(Kind kind) {
-        org.junit.jupiter.api.Assumptions.assumeTrue(kind != Kind.QUESTION && kind != Kind.EXTERNAL, "ces deux types les acceptent");
         for (String param : List.of("reminderAfter", "timeoutAfter", "timeoutNext")) {
             assertThatThrownBy(() -> compile(definition(validStep(kind, Map.of(param, "PT1H")))))
                     .as("%s %s", kind, param)
@@ -1070,7 +1112,8 @@ class ParcoursCompilerTest {
                 new Step("q", "q", Kind.QUESTION, Map.of("schemaKey", "avis", "timeoutAfter", "PT1H", "timeoutNext", "relance"), "fin", null, null),
                 new Step("relance", "Relance", Kind.NOTIFY, Map.of("notificationChannels", "EMAIL", "notificationTo", "a@b.fr"), "fin", null, null),
                 step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE")));
-        assertThat(compile(skipped).xml()).contains("sourceRef=\"qTimeout\" targetRef=\"relance\"");
+        assertThat(compile(skipped).xml()).contains("sourceRef=\"qTimeout\" targetRef=\"qTimeoutThen\"")
+                .contains("sourceRef=\"qTimeoutThen\" targetRef=\"relance\"");
     }
 
     @Test
@@ -1090,9 +1133,16 @@ class ParcoursCompilerTest {
                 new Step("saisie", "Saisie", Kind.QUESTION, Map.of("schemaKey", "avis", "timeoutAfter", "PT1H", "timeoutNext", "end"), null, null, null),
                 new Step("saisieTimeout", "x", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE"), "end", null, null));
         assertThatThrownBy(() -> compile(clashTimeout)).isInstanceOf(InvalidParcoursException.class);
+        // le saut asynchrone de l'expiration (relecture lot 2) est un identifiant généré lui aussi
+        var clashTimeoutThen = definition(
+                new Step("saisie", "Saisie", Kind.QUESTION, Map.of("schemaKey", "avis", "timeoutAfter", "PT1H", "timeoutNext", "end"), null, null, null),
+                new Step("saisieTimeoutThen", "x", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE"), "end", null, null));
+        assertThatThrownBy(() -> compile(clashTimeoutThen)).isInstanceOf(InvalidParcoursException.class);
         assertThatThrownBy(() -> ParcoursCompiler.compile("saisieReminder", "L", withReminder, k -> Set.of(), PARSER))
                 .isInstanceOf(InvalidParcoursException.class);
         assertThatThrownBy(() -> ParcoursCompiler.compile("saisieTimeout", "L", withTimeout, k -> Set.of(), PARSER))
+                .isInstanceOf(InvalidParcoursException.class);
+        assertThatThrownBy(() -> ParcoursCompiler.compile("saisieTimeoutThen", "L", withTimeout, k -> Set.of(), PARSER))
                 .isInstanceOf(InvalidParcoursException.class);
         // sans minuteur, ces identifiants restent libres
         assertThat(compile(definition(

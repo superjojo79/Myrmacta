@@ -91,6 +91,7 @@ class ParcoursConnectorProcessIT {
     @Autowired private RepositoryService repositoryService;
     @Autowired private ManagementService managementService;
     @Autowired private RuntimeService runtimeService;
+    @Autowired private org.flowable.engine.TaskService taskService;
     @Autowired private ConnectorInstanceRepository instances;
     @Autowired private ConnectorContractRepository contracts;
     @Autowired private DossierRepository dossiers;
@@ -312,6 +313,67 @@ class ParcoursConnectorProcessIT {
                         .get("/api/admin/incidents").with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("copie")));
+    }
+
+    /**
+     * Relecture lot 2 (#315) — l'expiration d'une question vise un appel : l'interruption est validée dans la
+     * transaction du minuteur, puis la suite part dans son job asynchrone. L'appel reste asynchrone avec une
+     * seule tentative (§194) : un échec en aval ne rejoue jamais le POST, et la tâche fermée ne réapparaît pas.
+     */
+    @Test
+    void anExpiredQuestionCallsTheConnectorOnceAndADownstreamFailureNeverReplaysThePost() throws Exception {
+        UUID instance = instance();
+        List<WorkflowStatusDefinition> statuses = List.of(
+                new WorkflowStatusDefinition("OUVERT", "Ouvert", true, StatusOutcome.NONE));
+        List<ParcoursDefinition.Step> steps = List.of(
+                new ParcoursDefinition.Step("question", "Votre avis", ParcoursDefinition.Kind.QUESTION,
+                        Map.of("schemaKey", "avis", "timeoutAfter", "PT2H", "timeoutNext", "appel"), null, null, null),
+                new ParcoursDefinition.Step("appel", "Appeler l'annuaire", ParcoursDefinition.Kind.CONNECTOR,
+                        Map.of("connectorInstanceId", instance.toString(), "connectorOperation", "createUser",
+                                "connectorRequest", "{'body': {'name': 'Ada'}}"), "copie", null, null),
+                // « inconnu » n'est pas un champ du type PARCOURS : le mapping échoue à l'exécution
+                new ParcoursDefinition.Step("copie", "Copier l'identifiant", ParcoursDefinition.Kind.MAP_FIELDS,
+                        Map.of("fieldMapping", "inconnu = connectorResult.json.id"), null, null, null));
+        ParcoursDefinition def = new ParcoursDefinition(statuses, List.of(DossierStatus.OUVERT), null, steps);
+        String key = "parcoursExpirationAppel" + System.nanoTime();
+        deployThroughApi(key, ParcoursCompiler.compile(key, "Expiration puis appel", def, k -> java.util.Set.of(),
+                new be.myrmacta.infrastructure.expression.JsonataConnectorRequestParser()).xml());
+        Dossier dossier = dossiers.save(new Dossier(UUID.randomUUID(), TENANT, "REF-" + System.nanoTime(), "PARCOURS",
+                "Parcours", DossierStatus.OUVERT, Map.of(), null, 0L, "test", Instant.now(), "test", Instant.now(), null, null, null));
+        mockMvc.perform(post("/api/dossiers/{id}/workflows", dossier.id()).with(admin()).with(csrf())
+                        .header("Idempotency-Key", "expiration-appel-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(MAPPER.writeValueAsString(Map.of("processDefinitionKey", key, "variables", Map.of()))))
+                .andExpect(status().isCreated());
+        org.flowable.engine.runtime.ProcessInstance process = runtimeService.createProcessInstanceQuery()
+                .variableValueEquals("dossierId", dossier.id().toString()).singleResult();
+        assertThat(taskService.createTaskQuery().processInstanceId(process.getId()).count())
+                .as("la question attend une réponse").isEqualTo(1);
+
+        // l'expiration sonne : la question est fermée dans la transaction du minuteur, avant l'appel
+        Job timer = managementService.createTimerJobQuery().processInstanceId(process.getId()).singleResult();
+        managementService.executeJob(managementService.moveTimerToExecutableJob(timer.getId()).getId());
+        assertThat(taskService.createTaskQuery().processInstanceId(process.getId()).count())
+                .as("la question expirée ne réapparaît pas").isZero();
+
+        // le saut asynchrone, puis l'appel dans son propre job : un seul POST
+        managementService.executeJob(managementService.createJobQuery().processInstanceId(process.getId()).singleResult().getId());
+        assertThat(SERVICE.received()).as("l'appel n'a pas encore tourné au saut").isEmpty();
+        managementService.executeJob(managementService.createJobQuery().processInstanceId(process.getId()).singleResult().getId());
+        assertThat(SERVICE.received()).singleElement().satisfies(request ->
+                assertThat(request.line()).isEqualTo("POST /api/users"));
+
+        // le mapping échoue dans son propre job : le POST n'est pas rejoué, la question reste fermée
+        List<Job> mappingJobs = managementService.createJobQuery().processInstanceId(process.getId()).list();
+        assertThatThrownBy(() -> managementService.executeJob(mappingJobs.getFirst().getId()))
+                .hasStackTraceContaining("not declared");
+        assertThat(SERVICE.received()).as("un seul POST malgré l'échec en aval").hasSize(1);
+        Job retried = managementService.createTimerJobQuery().processInstanceId(process.getId()).withException().singleResult();
+        assertThatThrownBy(() -> managementService.executeJob(managementService.moveTimerToExecutableJob(retried.getId()).getId()))
+                .hasStackTraceContaining("not declared");
+        assertThat(SERVICE.received()).as("la retente ne rejoue pas le POST").hasSize(1);
+        assertThat(taskService.createTaskQuery().processInstanceId(process.getId()).count())
+                .as("la question expirée reste fermée malgré l'échec en aval").isZero();
     }
 
     @Test

@@ -147,7 +147,10 @@ class ParcoursTimerProcessIT {
         assertThat(emails()).as("aucun e-mail de plus après la fin").hasSize(1);
     }
 
-    /** L'expiration interrompt : la tâche disparaît, le flux rejoint timeoutNext, le parcours finit. */
+    /**
+     * L'expiration interrompt : la tâche disparaît dans la transaction du minuteur, puis la suite part dans SON
+     * PROPRE job asynchrone (relecture lot 2) et rejoint timeoutNext : le parcours finit.
+     */
     @Test
     void anExpirationInterruptsTheTaskAndFlowsToItsTarget() throws Exception {
         String key = "expirationParcours" + System.nanoTime();
@@ -161,11 +164,126 @@ class ParcoursTimerProcessIT {
 
         assertThat(taskService.createTaskQuery().processInstanceId(started.process.getId()).count())
                 .as("la tâche interrompue disparaît").isZero();
+        // relecture lot 2 : la cible n'a pas encore tourné — un seul job asynchrone attend, aucun e-mail parti
+        assertThat(emails()).as("la cible n'a pas encore tourné").isEmpty();
+        Job hop = managementService.createJobQuery().processInstanceId(started.process.getId()).singleResult();
+        assertThat(hop).as("le saut asynchrone de l'expiration").isNotNull();
+        managementService.executeJob(hop.getId());
+
         // la cible de l'expiration est une étape « Notifier » : le flux y arrive
         assertThat(emails()).hasSize(1);
         assertThat(runtimeService.createProcessInstanceQuery().processInstanceId(started.process.getId()).count())
                 .as("le parcours finit par la cible de l'expiration").isZero();
         assertThat(links.findByProcessInstanceId(TENANT, started.process.getId()).orElseThrow().isTerminated()).isTrue();
+    }
+
+    /**
+     * Relecture lot 2 (bloquant) — un échec en aval de l'expiration ne l'annule plus : l'interruption est validée dans
+     * la transaction du minuteur (la tâche ne réapparaît pas), l'échec devient un incident visible, épuise ses
+     * retentes jusqu'à la lettre morte, puis se rejoue par l'API applicative.
+     */
+    @Test
+    void aDownstreamFailureAfterTheExpirationNeverReopensTheExpiredTask() throws Exception {
+        String key = "expirationEchecAval" + System.nanoTime();
+        deploy(key, decisionTimeoutParcours());
+        Started started = start(key);
+
+        Job timer = managementService.createTimerJobQuery().processInstanceId(started.process.getId()).singleResult();
+        managementService.executeJob(managementService.moveTimerToExecutableJob(timer.getId()).getId());
+        assertThat(taskService.createTaskQuery().processInstanceId(started.process.getId()).count())
+                .as("l'interruption est validée").isZero();
+
+        // la cible est une décision sur une variable jamais posée : le saut asynchrone échoue dans SON job
+        Job hop = managementService.createJobQuery().processInstanceId(started.process.getId()).singleResult();
+        assertThatThrownBy(() -> managementService.executeJob(hop.getId())).hasStackTraceContaining("avis");
+
+        // la tâche ne réapparaît pas, le processus attend : l'échec aval n'a rien annulé
+        assertThat(taskService.createTaskQuery().processInstanceId(started.process.getId()).count())
+                .as("l'échec en aval ne rouvre pas la tâche expirée").isZero();
+        DossierWorkflowLink link = links.findByProcessInstanceId(TENANT, started.process.getId()).orElseThrow();
+        assertThat(incidents(link).size()).as("l'échec aval est un incident visible").isEqualTo(1);
+        assertThat(incidents(link).get(0).get("state").asText()).isEqualTo("RETRYING");
+
+        // les retentes du moteur s'épuisent : lettre morte, incident relançable par l'API applicative
+        int attempts = 0;
+        Job pending = managementService.createTimerJobQuery().processInstanceId(started.process.getId())
+                .withException().singleResult();
+        while (pending != null && attempts < 5) {
+            attempts++;
+            Job toRun = pending;
+            assertThatThrownBy(() -> managementService.executeJob(
+                    managementService.moveTimerToExecutableJob(toRun.getId()).getId()))
+                    .hasStackTraceContaining("avis");
+            pending = managementService.createTimerJobQuery().processInstanceId(started.process.getId())
+                    .withException().singleResult();
+        }
+        assertThat(attempts).as("les retentes du moteur se sont épuisées").isGreaterThanOrEqualTo(1);
+        var deadLetter = incidents(link).get(0);
+        assertThat(deadLetter.get("state").asText()).isEqualTo("INCIDENT");
+        String jobId = deadLetter.get("jobId").asText();
+        mockMvc.perform(MockMvcRequestBuilders
+                        .post("/api/workflow-links/{id}/incidents/{jobId}/retry", link.id(), jobId).with(admin()).with(csrf()))
+                .andExpect(status().isNoContent());
+        Job replayed = managementService.createJobQuery().processInstanceId(started.process.getId()).singleResult();
+        assertThat(replayed).as("le rejeu remet le job en exécution").isNotNull();
+        assertThatThrownBy(() -> managementService.executeJob(replayed.getId()))
+                .as("le rejeu retente la cible (toujours en échec : la variable manque toujours)")
+                .hasStackTraceContaining("avis");
+        assertThat(taskService.createTaskQuery().processInstanceId(started.process.getId()).count())
+                .as("même rejoué, l'échec ne rouvre pas la tâche expirée").isZero();
+    }
+
+    /** « end » avec clôture : l'expiration clôt le dossier quand le parcours le demande (relecture lot 2). */
+    @Test
+    void anExpiredParcoursClosesTheDossierWhenTimeoutNextIsTheEndWithClosure() throws Exception {
+        String key = "expirationCloture" + System.nanoTime();
+        deploy(key, closingTimeoutParcours());
+        Started started = start(key);
+
+        Job timer = managementService.createTimerJobQuery().processInstanceId(started.process.getId()).singleResult();
+        managementService.executeJob(managementService.moveTimerToExecutableJob(timer.getId()).getId());
+        assertThat(taskService.createTaskQuery().processInstanceId(started.process.getId()).count())
+                .as("la tâche interrompue disparaît").isZero();
+        managementService.executeJob(managementService.createJobQuery()
+                .processInstanceId(started.process.getId()).singleResult().getId());
+
+        assertThat(runtimeService.createProcessInstanceQuery().processInstanceId(started.process.getId()).count())
+                .as("le parcours finit par l'expiration").isZero();
+        assertThat(links.findByProcessInstanceId(TENANT, started.process.getId()).orElseThrow().isTerminated()).isTrue();
+        assertThat(dossiers.findById(started.dossier.id()).orElseThrow().status())
+                .as("« end » clôt le dossier, pour l'expiration comme pour toute arête")
+                .isEqualTo(DossierStatus.CLOTURE);
+    }
+
+    /**
+     * Relecture lot 2 (M2) — le rappel sans objet ni corps envoie ses textes LITTÉRAUX par défaut : des variables de
+     * process portant les noms que la brique « Notifier » lit en repli (notificationSubject, notificationBody,
+     * notificationUserId, notificationPayload) ne fournissent ni l'objet ni le corps.
+     */
+    @Test
+    void aReminderWithoutTextsSendsTheDefaultLiteralsNotTheProcessVariables() throws Exception {
+        String key = "rappelDefaut" + System.nanoTime();
+        deploy(key, reminderParcoursWithoutTexts());
+        Started started = start(key);
+
+        runtimeService.setVariables(started.process.getId(), Map.of(
+                "notificationSubject", "Objet detourne par la variable",
+                "notificationBody", "Corps detourne par la variable",
+                "notificationUserId", "utilisateur-detourne",
+                "notificationPayload", Map.of("sensible", "valeur-detournee")));
+
+        Job timer = managementService.createTimerJobQuery().processInstanceId(started.process.getId()).singleResult();
+        managementService.executeJob(managementService.moveTimerToExecutableJob(timer.getId()).getId());
+
+        assertThat(emails()).singleElement().satisfies(email -> {
+            assertThat(email.to()).isEqualTo("participant@example.org");
+            assertThat(email.subject()).as("l'objet littéral par défaut, jamais la variable")
+                    .isEqualTo("Rappel : Votre avis");
+            assertThat(email.body()).as("le corps littéral par défaut, jamais la variable")
+                    .isEqualTo("Une réponse à l'étape « Votre avis » est attendue.");
+        });
+        assertThat(taskService.createTaskQuery().processInstanceId(started.process.getId()).count())
+                .as("la tâche reste ouverte après le rappel").isEqualTo(1);
     }
 
     /** Une tâche traitée avant l'échéance n'a plus aucun minuteur : le parcours finit, rien ne sonne après coup. */
@@ -305,6 +423,13 @@ class ParcoursTimerProcessIT {
                 .toList();
     }
 
+    /** Les incidents du lien, lus par la vraie interface (administrateur). */
+    private tools.jackson.databind.JsonNode incidents(DossierWorkflowLink link) throws Exception {
+        return MAPPER.readTree(mockMvc.perform(MockMvcRequestBuilders
+                        .get("/api/workflow-links/{id}/incidents", link.id()).with(admin()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+
     // ---- configuration --------------------------------------------------------------------------------------------
 
     private record Started(Dossier dossier, org.flowable.engine.runtime.ProcessInstance process) {}
@@ -333,19 +458,49 @@ class ParcoursTimerProcessIT {
                                 "timeoutAfter", "P2D", "timeoutNext", "end"), null, null, null)));
     }
 
+    /** Rappel sans objet ni corps : le BPMN compilé porte les textes littéraux par défaut (relecture M2). */
+    private static ParcoursDefinition reminderParcoursWithoutTexts() {
+        return new ParcoursDefinition(statuses(), List.of(DossierStatus.OUVERT), null, List.of(
+                new ParcoursDefinition.Step("question", "Votre avis", ParcoursDefinition.Kind.QUESTION,
+                        Map.of("schemaKey", "avis", "reminderAfter", "PT1H", "reminderTo", "participant@example.org"),
+                        null, null, null)));
+    }
+
+    /** L'expiration vise une décision sur une variable que personne ne pose : la cible échoue à l'exécution. */
+    private static ParcoursDefinition decisionTimeoutParcours() {
+        return new ParcoursDefinition(statuses(), List.of(DossierStatus.OUVERT), null, List.of(
+                new ParcoursDefinition.Step("question", "Votre avis", ParcoursDefinition.Kind.QUESTION,
+                        Map.of("schemaKey", "avis", "timeoutAfter", "PT1H", "timeoutNext", "choix"), null, null, null),
+                new ParcoursDefinition.Step("choix", "Choix", ParcoursDefinition.Kind.DECISION, Map.of(), null,
+                        List.of(new ParcoursDefinition.Branch("avis", ParcoursDefinition.Operator.EQ, "x", "fin")), "fin"),
+                new ParcoursDefinition.Step("fin", "Fin", ParcoursDefinition.Kind.SET_WORKFLOW_STATUS,
+                        Map.of("targetWorkflowStatus", "VALIDE"), null, null, null)));
+    }
+
+    /** L'expiration vise « end » et le parcours demande la clôture du dossier à la fin. */
+    private static ParcoursDefinition closingTimeoutParcours() {
+        var base = new ParcoursDefinition(statuses(), List.of(DossierStatus.OUVERT), null, List.of(
+                new ParcoursDefinition.Step("question", "Votre avis", ParcoursDefinition.Kind.QUESTION,
+                        Map.of("schemaKey", "avis", "timeoutAfter", "PT1H", "timeoutNext", "end"), null, null, null)));
+        return new ParcoursDefinition(base.statuses(), base.allowedDossierStatuses(), null, base.steps(), null, true);
+    }
+
     private static List<WorkflowStatusDefinition> statuses() {
         return List.of(new WorkflowStatusDefinition("OUVERT", "Ouvert", true, StatusOutcome.NONE),
                 new WorkflowStatusDefinition("VALIDE", "Validé", false, StatusOutcome.COMPLETED));
     }
 
     private void deploy(String key, ParcoursDefinition definition) throws Exception {
+        // la config porte les statuts du parcours : une étape « état du dossier » peut viser un statut défini
+        String statusDefinitions = MAPPER.writeValueAsString(definition.statuses().stream()
+                .map(s -> Map.of("code", s.code(), "label", s.label(), "initial", s.initial(), "outcome", s.outcome().name()))
+                .toList());
         mockMvc.perform(post("/api/workflow-type-configs").with(admin()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"workflowKey": "%s", "label": "L %s",
-                                 "statusDefinitions": [{"code": "STARTED", "label": "Started", "initial": true, "outcome": "NONE"}],
-                                 "allowedDossierStatuses": ["OUVERT"], "observerUserIds": []}
-                                """.formatted(key, key)))
+                        .content(MAPPER.writeValueAsString(Map.of(
+                                "workflowKey", key, "label", "L " + key,
+                                "statusDefinitions", MAPPER.readTree(statusDefinitions),
+                                "allowedDossierStatuses", List.of("OUVERT"), "observerUserIds", List.of()))))
                 .andExpect(status().isCreated());
         String xml = ParcoursCompiler.compile(key, "Parcours minuteurs", definition, k -> java.util.Set.of(),
                 new be.myrmacta.infrastructure.expression.JsonataConnectorRequestParser()).xml();

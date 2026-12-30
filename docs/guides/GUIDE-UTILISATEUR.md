@@ -1376,8 +1376,14 @@ administrateur technique doit le configurer (`docs/guides/DEPLOIEMENT.md` §15).
 - **Aiguillage** : le nom de variable propose les variables connues du parcours.
 - **Rappel et expiration** (question, interne ou externe) : un bloc replié règle, en durée — nombre et unité
   (minutes, heures, jours), ou ISO 8601 en repli — un **rappel** unique par e-mail (destinataire, objet, message ;
-  un seul, sans répétition) et une **expiration** qui interrompt l'étape et rejoint l'étape choisie ou la fin. S'ils
-  existent tous les deux, le rappel doit précéder l'expiration. Si l'envoi du rappel échoue, l'échec est un incident
+  un seul, sans répétition) et une **expiration** qui interrompt l'étape et rejoint l'étape choisie ou la fin. Sans
+  objet ni message saisis, le rappel part avec les textes par défaut — objet « Rappel : <étape> », corps « Une
+  réponse à l'étape « <étape> » est attendue. » — indiqués à l'écran tant que rien n'est saisi. S'ils
+  existent tous les deux, le rappel doit précéder l'expiration. Une durée d'expiration réglée **sans cible** est
+  signalée sur l'étape (le parcours serait refusé à l'enregistrement) ; si la cible est supprimée, l'étape montre ce
+  qui manque. L'interruption est acquise dès l'échéance : un échec **en aval** de l'expiration (l'étape cible qui
+  refuse) n'annule rien — l'étape expirée reste fermée, la réponse tardive reste refusée, et l'échec devient un
+  incident visible et relançable dans l'administration. Si l'envoi du rappel échoue, l'échec est un incident
   visible et le moteur retente ; traiter la tâche termine quand même le parcours. Durées calendaires uniquement :
   pour une échéance en jours ouvrables ou calculée, préférez l'échéance du type de dossier (§1).
 - **Valeurs de condition** : un nombre entier ou un texte court, sans point, parenthèse, guillemet, `&`, `<`, `>`, `;`. Les nombres négatifs ou décimaux ne s'écrivent pas dans une condition de BPMN ; utilisez un champ calculé.

@@ -56,4 +56,70 @@
         <cve>CVE-2026-54285</cve>
     </suppress>
 
+    <suppress until="2027-03-31Z">
+        <notes><![CDATA[
+        CVE-2026-77209 (CVSS 8.8, injection SQL par orderAscendingColumn / orderDescendingColumn) — NON
+        APPLICABLE. Le défaut est dans l'endpoint REST « management table data » de Flowable (privilège
+        access-rest-api). Aucun module flowable-*-rest n'est dans le graphe Maven, et le paramètre
+        orderAscendingColumn n'existe dans aucun des jars Flowable 8.0.0 tirés par le projet (vérifié le
+        2026-12-30). Myrmacta n'appelle pas ManagementService.createTablePageQuery.
+        Pas de version corrigée publiée (8.0.0 est la dernière). À réévaluer si un module REST est ajouté.
+        ]]></notes>
+        <packageUrl regex="true">^pkg:maven/org\.flowable/flowable-engine@8\.0\.0$</packageUrl>
+        <cve>CVE-2026-77209</cve>
+    </suppress>
+
+    <suppress until="2027-03-31Z">
+        <notes><![CDATA[
+        CVE-2026-91197 (CVSS 7.1, XXE dans ProcessDiagramLayoutFactory.parseXml) — NON ATTEIGNABLE.
+        Dans les jars Flowable 8.0.0 du projet, cette classe n'est utilisée que par
+        RepositoryService.getProcessDiagramLayout, que ni Myrmacta ni un autre module Flowable tiré
+        n'appelle (vérifié le 2026-12-30). Un BPMN déployé ne peut pas l'appeler par expression :
+        BpmnExpressionSurfaceScanner refuse toute expression hors liste blanche.
+        Pas de version corrigée publiée (8.0.0 est la dernière). À réévaluer si le code appelle
+        getProcessDiagramLayout.
+        ]]></notes>
+        <packageUrl regex="true">^pkg:maven/org\.flowable/flowable-engine@8\.0\.0$</packageUrl>
+        <cve>CVE-2026-91197</cve>
+    </suppress>
+
+    <suppress>
+        <notes><![CDATA[
+        CVE-2026-47842 (CVSS 7.1, AesBytesEncryptor en AES/CBC avec IV nul) — NON APPLICABLE.
+        L'avis Spring (https://spring.io/security/cve-2026-47842) vise 7.1.0 et des versions antérieures,
+        corrigé en 7.1.1 ; Myrmacta utilise 7.2.1. OSS Index étend la plage parce que la classe,
+        dépréciée, existe toujours. Myrmacta n'utilise ni AesBytesEncryptor ni Encryptors (vérifié le
+        2026-12-30). Suppression limitée à la branche 7.2.
+        ]]></notes>
+        <packageUrl regex="true">^pkg:maven/org\.springframework\.security/spring-security-crypto@7\.2\..*$</packageUrl>
+        <cve>CVE-2026-47842</cve>
+    </suppress>
+
+    <suppress>
+        <notes><![CDATA[
+        CVE-2026-47838 (CVSS 8.1, SubjectDnX509PrincipalExtractor) — NON APPLICABLE.
+        L'avis Spring (https://spring.io/security/cve-2026-47838) vise les branches 5.7 à 6.5 ; Myrmacta
+        utilise 7.2.1. Myrmacta n'active pas l'authentification par certificat X.509 de Spring Security :
+        la lecture des cartes eID passe par DSS (vérifié le 2026-12-30). Suppression limitée à la
+        branche 7.2.
+        ]]></notes>
+        <packageUrl regex="true">^pkg:maven/org\.springframework\.security/spring-security-web@7\.2\..*$</packageUrl>
+        <cve>CVE-2026-47838</cve>
+    </suppress>
+
+    <suppress until="2027-03-31Z">
+        <notes><![CDATA[
+        CVE-2026-140391 et CVE-2026-144292 (DOMPurify 3.4.17 embarqué par swagger-ui 5.36.0) — NON
+        APPLICABLES. Les deux contournements exigent l'option SAFE_FOR_TEMPLATES: true. Le seul appel à
+        sanitize() des bundles swagger-ui 5.36.0 ne l'active pas, et il interdit la balise form
+        (FORBID_TAGS: ["style", "form"]) (vérifié dans le webjar le 2026-12-30). Swagger UI est en plus
+        désactivée par défaut (app.openapi.enabled).
+        Pas de correctif disponible : 5.36.0 est la dernière version de swagger-ui. À retirer dès qu'une
+        version embarque DOMPurify 3.5.0 ou plus.
+        ]]></notes>
+        <packageUrl regex="true">^pkg:javascript/DOMPurify@3\.4\.17$</packageUrl>
+        <cve>CVE-2026-140391</cve>
+        <cve>CVE-2026-144292</cve>
+    </suppress>
+
 </suppressions>

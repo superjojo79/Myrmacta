@@ -8,6 +8,7 @@ import be.myrmacta.domain.parcours.model.ParcoursDefinition;
 import be.myrmacta.domain.parcours.model.ParcoursDefinition.Branch;
 import be.myrmacta.domain.parcours.model.ParcoursDefinition.Kind;
 import be.myrmacta.domain.parcours.model.ParcoursDefinition.Step;
+import be.myrmacta.domain.parcours.port.out.ConnectorRequestParser;
 import be.myrmacta.domain.user.model.UserGroup;
 import be.myrmacta.domain.workflow.model.WorkflowStatusDefinition;
 import java.nio.charset.StandardCharsets;
@@ -20,6 +21,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -37,7 +39,21 @@ public final class ParcoursCompiler {
     private static final String BPMN_NS = "http://www.omg.org/spec/BPMN/20100524/MODEL";
     private static final Pattern DURATION = Pattern.compile("P(?:\\d{1,3}D)?(?:T(?=\\d)(?:\\d{1,4}H)?(?:\\d{1,4}M)?)?");
     private static final Pattern SCHEMA_KEY = Pattern.compile("[A-Za-z0-9_-]{1,100}");
+    /** Même grammaire qu'un {@code operationId} du contrat (TODO §158, D-CONTRACT-EXECUTION). */
+    private static final Pattern CONTRACT_OPERATION = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,63}");
+    /** Limite du paramètre {@code connectorRequest} de la brique « Appeler un connecteur » (TODO §112, D-ORCH-REQUEST). */
+    private static final int MAX_CONNECTOR_REQUEST = 2000;
     private static final String CLOSE_ID = "closeDossierAtEnd";
+    /** Revue de sécurité #315 (point 5) — une seule tentative sur l'étape d'appel : échec = lettre morte (incident),
+     * relançable à la main. La relance renvoie le POST. */
+    private static final String ONE_ATTEMPT_CYCLE =
+            "<extensionElements><flowable:failedJobRetryTimeCycle>R1/PT0S</flowable:failedJobRetryTimeCycle></extensionElements>";
+
+    /** Une étape CONNECTOR qui porte une opération ou une requête construite : un appel HTTP. */
+    private static boolean isCall(Step step) {
+        return step.kind() == Kind.CONNECTOR
+                && (step.params().containsKey("connectorOperation") || step.params().containsKey("connectorRequest"));
+    }
     private static final Set<String> RESERVED_IDS = Set.of("start", "end", CLOSE_ID);
     private static final Set<String> DOCUMENT_KEYS = Set.of("documentType", "documentVariant", "documentLocale", "attach");
     private static final Set<String> NOTIFY_KEYS = Set.of("notificationChannels", "notificationTo", "notificationSubject",
@@ -46,19 +62,32 @@ public final class ParcoursCompiler {
 
     private ParcoursCompiler() {}
 
-    /** @param schemaFields champs (donc variables produites) d'un schéma de question, pour les avertissements de variables */
-    public static CompiledParcours compile(
-            String processKey, String label, ParcoursDefinition definition, Function<String, Set<String>> schemaFields) {
-        return compile(processKey, label, definition, schemaFields, key -> null);
-    }
-
-    /** @param schemaFieldTypes type de chaque champ d'un schéma de question ({@code null} si inconnu) : avertit d'une comparaison numérique sur un texte */
+    /**
+     * @param schemaFields champs (donc variables produites) d'un schéma de question, pour les avertissements de variables
+     * @param requestParser analyse de l'arbre d'une requête de connecteur : le contrôle « aucun secret »
+     *        (registre §194, D-PARCOURS-HTTP) passe par ce port du domaine, implémenté par l'infrastructure
+     */
     public static CompiledParcours compile(
             String processKey,
             String label,
             ParcoursDefinition definition,
             Function<String, Set<String>> schemaFields,
-            Function<String, Map<String, FieldType>> schemaFieldTypes) {
+            ConnectorRequestParser requestParser) {
+        return compile(processKey, label, definition, schemaFields, key -> null, requestParser);
+    }
+
+    /**
+     * @param schemaFieldTypes type de chaque champ d'un schéma de question ({@code null} si inconnu) : avertit d'une comparaison numérique sur un texte
+     * @param requestParser analyse de l'arbre d'une requête de connecteur : le contrôle « aucun secret »
+     *        (registre §194, D-PARCOURS-HTTP) passe par ce port du domaine, implémenté par l'infrastructure
+     */
+    public static CompiledParcours compile(
+            String processKey,
+            String label,
+            ParcoursDefinition definition,
+            Function<String, Set<String>> schemaFields,
+            Function<String, Map<String, FieldType>> schemaFieldTypes,
+            ConnectorRequestParser requestParser) {
         List<Step> steps = definition.steps();
         if (processKey == null || !be.myrmacta.domain.parcours.model.Parcours.KEY.matcher(processKey).matches()) {
             throw new InvalidParcoursException("the process key is camelCase (letters and digits, starting with a lowercase letter)");
@@ -80,8 +109,9 @@ public final class ParcoursCompiler {
             throw new InvalidParcoursException(
                     "closeDossierOnEnd: a draft dossier cannot be closed, remove DRAFT from allowedDossierStatuses");
         }
+        Objects.requireNonNull(requestParser, "requestParser");
         for (Step step : steps) {
-            validateStep(step, byId, definition);
+            validateStep(step, byId, definition, requestParser);
         }
         Graph graph = graph(steps, byId);
         checkReachabilityAndExit(steps, graph);
@@ -130,7 +160,8 @@ public final class ParcoursCompiler {
         }
     }
 
-    private static void validateStep(Step step, Map<String, Step> byId, ParcoursDefinition definition) {
+    private static void validateStep(Step step, Map<String, Step> byId, ParcoursDefinition definition,
+            ConnectorRequestParser requestParser) {
         for (Map.Entry<String, String> param : step.params().entrySet()) {
             String value = param.getValue();
             if (value.contains("${") || value.contains("#{")) {
@@ -181,8 +212,29 @@ public final class ParcoursCompiler {
                 require(step, "notificationChannels");
             }
             case CONNECTOR -> {
-                allowOnly(step, Set.of("connectorInstanceId"));
+                allowOnly(step, Set.of("connectorInstanceId", "connectorOperation", "connectorRequest"));
                 require(step, "connectorInstanceId");
+                String operation = step.params().get("connectorOperation");
+                if (operation != null && !CONTRACT_OPERATION.matcher(operation).matches()) {
+                    throw new InvalidParcoursException("step " + step.id()
+                            + ": connectorOperation is the id of an operation of the instance's contract (letters, digits or _, starting with a letter; max 64)");
+                }
+                String request = step.params().get("connectorRequest");
+                if (request != null) {
+                    if (request.length() > MAX_CONNECTOR_REQUEST) {
+                        throw new InvalidParcoursException("step " + step.id() + ": connectorRequest is at most "
+                                + MAX_CONNECTOR_REQUEST + " characters (the BPMN building block limit)");
+                    }
+                    // registre §194 (D-PARCOURS-HTTP) : l'arbre syntaxique de la requête est analysé par le port du
+                    // domaine, sans l'évaluer — un nom construit, un échappement ou un commentaire ne décale plus rien ;
+                    // avec une opération, la requête ne porte que les arguments du contrat (relecture #315, N1)
+                    try {
+                        ConnectorRequestSecrets.check(requestParser.parse(request),
+                                step.params().containsKey("connectorOperation"));
+                    } catch (InvalidParcoursException e) {
+                        throw new InvalidParcoursException("step " + step.id() + ": " + e.getMessage());
+                    }
+                }
             }
             case DMN -> {
                 allowOnly(step, Set.of("decisionTableReferenceKey"));
@@ -420,6 +472,9 @@ public final class ParcoursCompiler {
         final List<String[]> flows = new ArrayList<>(); // {id, from, to}
         final StringBuilder flowXml = new StringBuilder();
         final Set<String> flowIds = new HashSet<>();
+        /** Revue de sécurité #315 (H2) — éléments rendus asynchrones : un appel (opération ou requête) et chaque
+         * activité qui le suit directement. Un échec en aval relance alors cette activité seule, jamais l'appel. */
+        final Set<String> asyncOf = new HashSet<>();
 
         final boolean closeDossier;
 
@@ -433,13 +488,22 @@ public final class ParcoursCompiler {
         }
 
         CompiledParcours write() {
+            for (Step step : steps) {
+                if (isCall(step)) {
+                    asyncOf.add(step.id());
+                    for (Edge e : graph.out().get(step.id())) {
+                        // « end » désigne la clôture quand le parcours la demande, sinon l'événement de fin
+                        asyncOf.add("end".equals(e.to()) ? (closeDossier ? CLOSE_ID : "end") : e.to());
+                    }
+                }
+            }
             nodes.add(new Node("start", "Début", "startEvent", 36, 36));
             for (Step step : steps) {
                 element(step);
             }
             if (closeDossier) {
                 task(CLOSE_ID, "serviceTask", "Clore le dossier",
-                        delegate("updateDossierStatusTask") + " flowable:targetDossierStatus=\"CLOTURE\"", "");
+                        delegate("updateDossierStatusTask") + " flowable:targetDossierStatus=\"CLOTURE\"" + async(CLOSE_ID), "");
             }
             nodes.add(new Node("end", "Fin", "endEvent", 36, 36));
             entryOf.put("end", closeDossier ? CLOSE_ID : "end");
@@ -472,12 +536,12 @@ public final class ParcoursCompiler {
             exitOf.put(id, id);
             switch (step.kind()) {
                 case QUESTION -> task(id, "userTask", name,
-                        " flowable:formKey=\"user-question:" + esc(p.get("schemaKey")) + "\"" + attrs(p, List.of("candidateGroups")), "");
+                        " flowable:formKey=\"user-question:" + esc(p.get("schemaKey")) + "\"" + attrs(p, List.of("candidateGroups")) + async(id), "");
                 case EXTERNAL -> task(id, "userTask", name,
                         " flowable:formKey=\"user-question:" + esc(p.get("schemaKey")) + "\" flowable:portalRecipient=\"" + esc(p.get("portalRecipient")) + "\""
-                                + (p.containsKey("portalLinkTtlDays") ? " flowable:portalLinkTtlDays=\"" + esc(p.get("portalLinkTtlDays").trim()) + "\"" : ""), "");
+                                + (p.containsKey("portalLinkTtlDays") ? " flowable:portalLinkTtlDays=\"" + esc(p.get("portalLinkTtlDays").trim()) + "\"" : "") + async(id), "");
                 case DOCUMENT -> {
-                    task(id, "serviceTask", name, delegate("documentGenerationTask") + attrs(p, List.of("documentType", "documentVariant", "documentLocale")), "");
+                    task(id, "serviceTask", name, delegate("documentGenerationTask") + attrs(p, List.of("documentType", "documentVariant", "documentLocale")) + async(id), "");
                     if (attach(step)) {
                         task(id + "Attach", "serviceTask", esc(step.label()) + " (jointure)", delegate("attachGeneratedDocumentTask"), "");
                         exitOf.put(id, id + "Attach");
@@ -485,18 +549,26 @@ public final class ParcoursCompiler {
                 }
                 case NOTIFY -> task(id, "serviceTask", name, delegate("notificationDispatchTask") + attrs(p,
                         List.of("notificationChannels", "notificationTo", "notificationSubject", "notificationBody", "notificationUserId", "notificationWebhookConfigId",
-                        "notificationTemplate", "notificationVariant", "notificationLocale")), "");
-                case CONNECTOR -> task(id, "serviceTask", name, delegate("connectorServiceTask") + attrs(p, List.of("connectorInstanceId")), "");
-                case DMN -> task(id, "serviceTask", name, " flowable:type=\"dmn\"",
+                        "notificationTemplate", "notificationVariant", "notificationLocale")) + async(id), "");
+                // TODO §88/#315 (D-PARCOURS-HTTP) — mêmes attributs littéraux que la brique « Appeler un connecteur » de l'éditeur
+                // BPMN (TODO §112, TODO §158) : liste blanche et vérification au contrat au déploiement ; garde SSRF,
+                // D-ORCH-BUILT-REQUEST-ONLY et authentification de l'instance à l'exécution — rien de nouveau.
+                // Revue de sécurité #315 (point 5) — un appel asynchrone échoué n'est pas rejoué automatiquement :
+                // une seule tentative (R1/PT0S), puis lettre morte visible en incident et relançable à la main.
+                // Un BPMN écrit à la main sans cet élément garde les trois tentatives par défaut du moteur.
+                case CONNECTOR -> task(id, "serviceTask", name, delegate("connectorServiceTask")
+                        + attrs(p, List.of("connectorInstanceId", "connectorOperation", "connectorRequest")) + async(id),
+                        isCall(step) ? ONE_ATTEMPT_CYCLE : "");
+                case DMN -> task(id, "serviceTask", name, " flowable:type=\"dmn\"" + async(id),
                         "<extensionElements><flowable:field name=\"decisionTableReferenceKey\"><flowable:string>"
                                 + esc(p.get("decisionTableReferenceKey")) + "</flowable:string></flowable:field></extensionElements>");
-                case EXPRESSION -> task(id, "serviceTask", name, delegate("businessExpressionTask") + attrs(p, List.of("formula", "formulaResult")), "");
-                case MAP_FIELDS -> task(id, "serviceTask", name, delegate("fieldMappingTask") + attrs(p, List.of("fieldMapping")), "");
-                case SET_WORKFLOW_STATUS -> task(id, "serviceTask", name, delegate("updateWorkflowLinkStatusTask") + attrs(p, List.of("targetWorkflowStatus")), "");
-                case SET_DOSSIER_STATUS -> task(id, "serviceTask", name, delegate("updateDossierStatusTask") + attrs(p, List.of("targetDossierStatus")), "");
+                case EXPRESSION -> task(id, "serviceTask", name, delegate("businessExpressionTask") + attrs(p, List.of("formula", "formulaResult")) + async(id), "");
+                case MAP_FIELDS -> task(id, "serviceTask", name, delegate("fieldMappingTask") + attrs(p, List.of("fieldMapping")) + async(id), "");
+                case SET_WORKFLOW_STATUS -> task(id, "serviceTask", name, delegate("updateWorkflowLinkStatusTask") + attrs(p, List.of("targetWorkflowStatus")) + async(id), "");
+                case SET_DOSSIER_STATUS -> task(id, "serviceTask", name, delegate("updateDossierStatusTask") + attrs(p, List.of("targetDossierStatus")) + async(id), "");
                 case WAIT -> {
                     nodes.add(new Node(id, step.label(), "intermediateCatchEvent", 36, 36));
-                    process.append("    <intermediateCatchEvent id=\"").append(id).append("\" name=\"").append(name).append("\">\n")
+                    process.append("    <intermediateCatchEvent id=\"").append(id).append("\" name=\"").append(name).append("\"").append(async(id)).append(">\n")
                             .append("      <timerEventDefinition><timeDuration>").append(esc(p.get("duration"))).append("</timeDuration></timerEventDefinition>\n")
                             .append("    </intermediateCatchEvent>\n");
                 }
@@ -509,6 +581,11 @@ public final class ParcoursCompiler {
 
         private static String delegate(String bean) {
             return " flowable:delegateExpression=\"${" + bean + "}\"";
+        }
+
+        /** {@code flowable:async="true"} si l'élément suit directement un appel (ou en est un). */
+        private String async(String elementId) {
+            return asyncOf.contains(elementId) ? " flowable:async=\"true\"" : "";
         }
 
         private static String attrs(Map<String, String> params, List<String> names) {
@@ -581,11 +658,11 @@ public final class ParcoursCompiler {
             String body = process.toString();
             for (Step step : steps) {
                 if (step.kind() == Kind.DECISION) {
-                    body = body + "    <exclusiveGateway id=\"" + step.id() + "\" name=\"" + esc(step.label()) + "\" default=\"" + defaults.get(step.id()) + "\"/>\n";
+                    body = body + "    <exclusiveGateway id=\"" + step.id() + "\" name=\"" + esc(step.label()) + "\" default=\"" + defaults.get(step.id()) + "\"" + async(step.id()) + "/>\n";
                 }
             }
             xml.append(body);
-            xml.append("    <endEvent id=\"end\" name=\"Fin\"/>\n");
+            xml.append("    <endEvent id=\"end\" name=\"Fin\"").append(async("end")).append("/>\n");
             xml.append(flowXml);
             xml.append("  </process>\n");
             xml.append(diagram());

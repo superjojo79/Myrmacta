@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { labelOr } from '@/i18n'
 import type { Operator, ParcoursDefinition, ParcoursStep, StepKind } from '@/api/parcours'
@@ -9,6 +9,7 @@ import { listTaskQuestionSchemas } from '@/api/taskQuestionSchemas'
 import { listDocumentTemplates } from '@/api/admin'
 import { listAllPages } from '@/api/page'
 import { listNotificationTemplates, type NotificationTemplate } from '@/api/notificationTemplates'
+import { getConnector } from '@/api/admin'
 import type { DocumentTemplate, DossierType, FieldDefinition } from '@/api/types'
 import ReferenceSelect from '@/components/common/ReferenceSelect.vue'
 import ExpressionInput from '@/components/parcours/ExpressionInput.vue'
@@ -65,7 +66,13 @@ const KINDS: Record<StepKind, { params: ParamSpec[] }> = {
       { name: 'notificationChannels' },
     ],
   },
-  CONNECTOR: { params: [{ name: 'connectorInstanceId', source: 'connectorInstances' }] },
+  CONNECTOR: {
+    params: [
+      { name: 'connectorInstanceId', source: 'connectorInstances' },
+      { name: 'connectorOperation', source: 'connectorOperations', optional: true },
+      { name: 'connectorRequest', multiline: true, optional: true },
+    ],
+  },
   DMN: { params: [{ name: 'decisionTableReferenceKey', source: 'dmnTables' }] },
   EXPRESSION: {
     params: [
@@ -112,6 +119,116 @@ watch(
   },
   { immediate: true },
 )
+
+/**
+ * TODO §88/#315 (D-PARCOURS-HTTP) — opération du contrat et requête d'une étape CONNECTOR : elles ne s'affichent que si
+ * elles ont un sens pour l'instance choisie. Les opérations viennent du contrat actif (TODO §158) ; le type de
+ * l'instance (`http-rest`) se lit par l'API d'administration — sans ce droit, un contrat présent suffit.
+ */
+const contractOptions = ref<Record<string, ValueOption[] | null>>({})
+/** Type `http-rest` par instance : `true`/`false` connu, `undefined` inconnu (accès refusé — revue M4). */
+const httpRestInstances = ref<Record<string, boolean | undefined>>({})
+/** Génération des lectures : une réponse périmée (rechargement, changement d'instance) n'écrase plus rien (B3). */
+let connectorGeneration = 0
+
+/** Opérations du contrat et type de chaque instance citée par une étape CONNECTOR ; les réponses périmées sont ignorées. */
+async function loadConnectorContext() {
+  const generation = ++connectorGeneration
+  const instances = [
+    ...new Set(
+      definition.value.steps
+        .filter((s) => s.kind === 'CONNECTOR' && s.params.connectorInstanceId)
+        .map((s) => s.params.connectorInstanceId as string),
+    ),
+  ]
+  const missing = instances.filter((id) => !(id in contractOptions.value))
+  await Promise.all(
+    missing.map(async (id) => {
+      const operations = await resolveValueSource('connectorOperations', { instanceId: id })
+      let httpRest: boolean | undefined
+      try {
+        const connector = await getConnector(id)
+        httpRest = connector.connectorType === 'http-rest'
+      } catch {
+        // Sans le droit de lire l'instance, son type est inconnu : la requête s'affiche (revue M4), on ne la masque pas.
+        httpRest = undefined
+      }
+      if (generation !== connectorGeneration) return
+      contractOptions.value = { ...contractOptions.value, [id]: operations }
+      httpRestInstances.value = { ...httpRestInstances.value, [id]: httpRest }
+    }),
+  )
+}
+
+// Pas d'exécution immédiate : le montage appelle déjà `reload`, qui lit ce contexte une seule fois.
+watch(
+  () => definition.value.steps.map((s) => (s.kind === 'CONNECTOR' ? s.params.connectorInstanceId ?? '' : '')),
+  () => {
+    void loadConnectorContext()
+  },
+)
+
+/**
+ * Revue M1 (#315) : l'opération s'efface sur l'événement de changement du sélecteur d'instance — pas en comparant des
+ * états mémorisés, qui effaçaient aussi l'opération d'une étape renommée ou recréée avec le même identifiant.
+ * La requête écrite reste (B3) : un indice signale qu'elle visait l'instance précédente, jusqu'à ce qu'elle soit corrigée.
+ */
+/** Requête visant l'instance précédente (B3) : l'indice disparaît dès que la requête est retouchée. */
+const staleRequestByStep = ref<Record<string, boolean>>({})
+
+function instanceChanged(step: ParcoursStep) {
+  delete step.params.connectorOperation
+  if (step.params.connectorRequest) {
+    staleRequestByStep.value = { ...staleRequestByStep.value, [step.id]: true }
+  }
+}
+
+function requestEdited(step: ParcoursStep) {
+  if (staleRequestByStep.value[step.id]) {
+    const next = { ...staleRequestByStep.value }
+    delete next[step.id]
+    staleRequestByStep.value = next
+  }
+}
+
+/** Opérations du contrat actif de l'instance choisie dans l'étape ; `null` : pas de contrat (ou illisible). */
+function operationsOf(step: ParcoursStep): ValueOption[] | null {
+  const instance = step.params.connectorInstanceId
+  return instance ? (contractOptions.value[instance] ?? null) : null
+}
+
+/** L'opération ne s'affiche que si l'instance a un contrat — ou si une valeur existe déjà (relisible, corrigible). */
+function showsOperation(step: ParcoursStep): boolean {
+  return operationsOf(step) != null || !!step.params.connectorOperation
+}
+
+/** La requête s'affiche pour une instance `http-rest`, ou de type inconnu (accès refusé) — ou si une valeur existe. */
+function showsRequest(step: ParcoursStep): boolean {
+  const instance = step.params.connectorInstanceId
+  if (!instance) return !!step.params.connectorRequest
+  return httpRestInstances.value[instance] !== false || !!step.params.connectorRequest
+}
+
+/** Sorties de l'étape HTTP : une étape « Renseigner des champs » insérée juste après, lisant connectorResult.json. */
+function addOutputMapping(i: number) {
+  const steps = definition.value.steps
+  const after = steps[i]
+  let n = steps.length + 1
+  while (stepIds.value.includes(`etape${n}`)) n++
+  const inserted: ParcoursStep = {
+    id: `etape${n}`,
+    label: '',
+    kind: 'MAP_FIELDS',
+    params: { fieldMapping: '' },
+    next: after.next,
+    branches: [],
+    defaultNext: null,
+  }
+  steps.splice(i + 1, 0, inserted)
+  // Relecture #315 (point 1) : seul un `next` explicite vise l'étape insérée ; un `next` null reste null —
+  // l'étape insérée suit déjà dans l'ordre, l'expliciter serait un changement de sens.
+  if (after.next != null) after.next = inserted.id
+}
 
 /** Variables que le parcours produit : réponses des formulaires, résultats des calculs et sorties des tables DMN. */
 const knownVariables = computed(() => {
@@ -199,6 +316,10 @@ function linkedOptions(step: ParcoursStep, name: string): ValueOption[] | null {
 
 /** L'objet et le message n'ont de sens que sans gabarit ; langue et variante, qu'avec. */
 function shown(step: ParcoursStep, name: string): boolean {
+  if (step.kind === 'CONNECTOR') {
+    if (name === 'connectorOperation') return showsOperation(step)
+    if (name === 'connectorRequest') return showsRequest(step)
+  }
   if (step.kind !== 'NOTIFY') return true
   if (name === 'notificationSubject' || name === 'notificationBody') return !step.params.notificationTemplate
   if (name === 'notificationLocale' || name === 'notificationVariant') return !!step.params.notificationTemplate
@@ -226,7 +347,10 @@ function stepOption(id: string): string {
 }
 
 async function loadOptions() {
-  for (const source of new Set(KIND_ORDER.flatMap((k) => KINDS[k].params.map((p) => p.source)).filter(Boolean) as string[])) {
+  // `connectorOperations` dépend de l'instance choisie dans chaque étape : chargée par le guetteur dédié.
+  const sources = new Set(KIND_ORDER.flatMap((k) => KINDS[k].params.map((p) => p.source)).filter(Boolean) as string[])
+  sources.delete('connectorOperations')
+  for (const source of sources) {
     options.value[source] = await resolveValueSource(source)
   }
 }
@@ -254,10 +378,14 @@ async function loadDesignContext() {
   ])
 }
 
-/** Relit les listes, après la création sur place d'un formulaire par exemple. */
+/** Relit les listes, après la création sur place d'un formulaire par exemple ; les caches d'instances sont vidés (B3). */
 function reload() {
+  connectorGeneration++
+  contractOptions.value = {}
+  httpRestInstances.value = {}
   void loadDesignContext()
   void loadOptions()
+  void loadConnectorContext()
 }
 
 onMounted(reload)
@@ -270,9 +398,61 @@ function addStep() {
   definition.value.steps.push({ id: `${base}${n}`, label: '', kind: 'QUESTION', params: props.defaultGroup ? { candidateGroups: props.defaultGroup } : {}, next: null, branches: [], defaultNext: null })
 }
 
+/**
+ * Revue M2 / relecture #315 (point 2, N4, N5) : supprimer une étape ne laisse aucune référence morte, sans
+ * changer le sens métier en silence. Un `next` explicite vise le successeur de l'étape supprimée (son `next`
+ * explicite, sinon l'étape qui la suit dans l'ordre), jamais une étape vers elle-même ; les branches et le
+ * `defaultNext` sont vidés — l'utilisateur choisit, le serveur refuse une valeur restée vide ; supprimer une
+ * DECISION vide aussi les `next` (pas de successeur évident) ; le prédécesseur implicite (`next` null) qui
+ * suivait l'étape supprimée reprend son `next` explicite s'il y en avait un.
+ */
 function removeStep(i: number) {
-  definition.value.steps.splice(i, 1)
+  const steps = definition.value.steps
+  const removed = steps[i]
+  const isDecision = removed.kind === 'DECISION'
+  const successor = removed.next ?? steps[i + 1]?.id ?? 'end'
+  // une DECISION n'a jamais de next (le serveur le refuse) : ce n'est pas un prédécesseur implicite
+  const implicitPredecessor = i > 0 && steps[i - 1].next == null && steps[i - 1].kind !== 'DECISION' ? steps[i - 1] : null
+  steps.splice(i, 1)
+  let clearedNext = false
+  for (const s of steps) {
+    if (s.next === removed.id) {
+      if (isDecision || successor === s.id) {
+        s.next = null
+        clearedNext = true
+      } else {
+        s.next = successor
+      }
+    }
+    if (s.defaultNext === removed.id) s.defaultNext = null
+    for (const b of s.branches ?? []) {
+      if (b.next === removed.id) b.next = ''
+    }
+  }
+  if (!isDecision && implicitPredecessor) {
+    if (removed.next === implicitPredecessor.id) {
+      // le next explicite de l'étape supprimée bouclait sur son prédécesseur : rester en « étape suivante »
+      clearedNext = true
+    } else if (removed.next != null) {
+      implicitPredecessor.next = removed.next
+    }
+  }
+  if (clearedNext) showClearedNextHint()
 }
+
+/** Un `next` vidée vaut null : « l'étape suivante dans l'ordre » — bref message à l'écran. */
+const clearedNextHint = ref(false)
+let clearedNextTimer: ReturnType<typeof setTimeout> | undefined
+
+function showClearedNextHint() {
+  clearedNextHint.value = true
+  clearTimeout(clearedNextTimer)
+  clearedNextTimer = setTimeout(() => {
+    clearedNextHint.value = false
+  }, 8000)
+}
+
+onBeforeUnmount(() => clearTimeout(clearedNextTimer))
 
 function move(i: number, delta: number) {
   const steps = definition.value.steps
@@ -304,6 +484,7 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
   <div class="parcours-steps">
       <h2>{{ t('admin.parcours.steps') }}</h2>
       <p class="parcours__hint">{{ t('admin.parcours.stepsHint') }}</p>
+      <p v-if="clearedNextHint" class="parcours__hint" data-testid="remove-next-hint">{{ t('admin.parcours.removedNextCleared') }}</p>
       <article v-for="(s, i) in definition.steps" :key="i" class="parcours__step" data-testid="parcours-step">
         <header class="parcours__row">
           <strong>{{ i + 1 }}.</strong>
@@ -330,12 +511,26 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
             <select v-else-if="spec.name === 'documentType' && documentOptions" v-model="s.params[spec.name]" :data-testid="`param-${spec.name}`">
               <option value="" /><option v-for="o in documentOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
+            <select v-else-if="spec.name === 'connectorInstanceId'" v-model="s.params[spec.name]" :data-testid="`param-${spec.name}`" @change="instanceChanged(s)">
+              <option value="" /><option v-for="o in optionsFor(spec) ?? []" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
             <select v-else-if="optionsFor(spec)" v-model="s.params[spec.name]" :data-testid="`param-${spec.name}`">
               <option value="" /><option v-for="o in optionsFor(spec)!" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
             <ReferenceSelect v-else-if="linkedOptions(s, spec.name)" v-model="s.params[spec.name]" :options="linkedOptions(s, spec.name)"
               :testid="`param-${spec.name}`" allow-custom @update:model-value="templateChosen(s, spec.name)" />
             <FieldMappingEditor v-else-if="spec.name === 'fieldMapping'" v-model="s.params[spec.name]" :targets="mappingTargets" :suggestions="suggestions" />
+            <template v-else-if="spec.name === 'connectorOperation'">
+              <select v-if="operationsOf(s)" v-model="s.params[spec.name]" :data-testid="`param-${spec.name}`">
+                <option value="" />
+                <option v-if="s.params[spec.name] && !operationsOf(s)!.some((o) => o.value === s.params[spec.name])"
+                  :value="s.params[spec.name]">{{ s.params[spec.name] }} — {{ t('admin.parcours.operationMissing') }}</option>
+                <option v-for="o in operationsOf(s)!" :key="o.value" :value="o.value">{{ o.label }}</option>
+              </select>
+              <input v-else v-model="s.params[spec.name]" :data-testid="`param-${spec.name}`" />
+            </template>
+            <ExpressionInput v-else-if="spec.name === 'connectorRequest'" v-model="s.params[spec.name]" multiline :suggestions="suggestions"
+              :placeholder="t('admin.parcours.requestPlaceholder')" :testid="`param-${spec.name}`" @update:model-value="requestEdited(s)" />
             <ExpressionInput v-else-if="spec.name === 'formula'" v-model="s.params[spec.name]" multiline :suggestions="suggestions"
               :placeholder="t('admin.parcours.expr.formulaPlaceholder')" :testid="`param-${spec.name}`" />
             <textarea v-else-if="spec.multiline" v-model="s.params[spec.name]" rows="2" :data-testid="`param-${spec.name}`" />
@@ -343,11 +538,20 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
               @change="templateChosen(s, spec.name)" />
             <input v-else v-model="s.params[spec.name]" :data-testid="`param-${spec.name}`" />
             <small v-if="te(`admin.parcours.paramHints.${spec.name}`)" class="parcours__hint">{{ t(`admin.parcours.paramHints.${spec.name}`) }}</small>
+            <small v-if="spec.name === 'connectorRequest' && staleRequestByStep[s.id]" class="parcours__warn" data-testid="stale-request-hint">
+              {{ t('admin.parcours.requestStaleInstance') }}
+            </small>
             <small v-if="spec.name === 'notificationTo' && fromInput(s.params.notificationTo)" class="parcours__warn" data-testid="recipient-warning">
               {{ t('admin.parcours.recipientFromInput') }}
             </small>
           </label>
           </template>
+          <div v-if="s.kind === 'CONNECTOR' && (showsOperation(s) || showsRequest(s))" class="parcours__hint" data-testid="connector-secrets-hint">
+            {{ t('admin.parcours.secretsHint') }}
+          </div>
+          <button v-if="s.kind === 'CONNECTOR' && (s.params.connectorOperation || s.params.connectorRequest)" type="button" class="parcours__map" data-testid="add-output-mapping" @click="addOutputMapping(i)">
+            {{ t('admin.parcours.mapOutputs') }}
+          </button>
           <label class="parcours__param">{{ t('admin.parcours.next') }}
             <select v-model="s.next"><option :value="null">{{ t('admin.parcours.nextStep') }}</option><option v-for="id in stepIds.filter((x) => x !== s.id)" :key="id" :value="id">{{ stepOption(id) }}</option><option value="end">{{ t('admin.parcours.end') }}</option></select>
           </label>
@@ -384,6 +588,7 @@ function optionsFor(spec: ParamSpec): ValueOption[] | null {
 .parcours__step { border: 1px solid var(--color-border, #ccc); border-radius: 6px; padding: 0.6rem; margin-bottom: 0.6rem; }
 .parcours__param { display: flex; flex-direction: column; gap: 0.2rem; margin: 0.3rem 0; }
 .parcours__hint { color: var(--color-text-muted, #555); }
+.parcours__map { align-self: flex-start; margin: 0.3rem 0; }
 .parcours__warn { color: #8a4b08; }
 .parcours__close { display: flex; gap: 0.4rem; align-items: center; margin-top: 0.8rem; }
 </style>

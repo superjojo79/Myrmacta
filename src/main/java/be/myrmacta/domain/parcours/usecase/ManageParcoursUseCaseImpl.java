@@ -7,6 +7,7 @@ import be.myrmacta.domain.parcours.model.Parcours;
 import be.myrmacta.domain.parcours.model.ParcoursConflictException;
 import be.myrmacta.domain.parcours.model.ParcoursNotFoundException;
 import be.myrmacta.domain.parcours.port.in.ManageParcoursUseCase;
+import be.myrmacta.domain.parcours.port.out.ConnectorRequestParser;
 import be.myrmacta.domain.parcours.port.out.ParcoursRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -22,12 +23,15 @@ public final class ManageParcoursUseCaseImpl implements ManageParcoursUseCase {
     private final Clock clock;
     private final TenantAdminGuard guard;
     private final ParcoursRepository repository;
+    private final ConnectorRequestParser requestParser;
 
-    public ManageParcoursUseCaseImpl(String tenantId, Clock clock, TenantAdminGuard guard, ParcoursRepository repository) {
+    public ManageParcoursUseCaseImpl(String tenantId, Clock clock, TenantAdminGuard guard, ParcoursRepository repository,
+            ConnectorRequestParser requestParser) {
         this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.guard = Objects.requireNonNull(guard, "guard");
         this.repository = Objects.requireNonNull(repository, "repository");
+        this.requestParser = Objects.requireNonNull(requestParser, "requestParser");
     }
 
     @Override
@@ -62,8 +66,10 @@ public final class ManageParcoursUseCaseImpl implements ManageParcoursUseCase {
             candidate = new Parcours(current.id(), tenantId, current.key(), command.label(), command.definition(), current.version() + 1,
                     current.createdBy(), actor.userId(), current.createdAt(), now, current.lastCompiledAt(), current.lastCompiledSha256());
         }
-        // Un parcours enregistré est toujours compilable : on refuse ici un graphe incohérent, avec l'étape fautive nommée.
-        ParcoursCompiler.compile(candidate.key(), candidate.label(), candidate.definition(), key -> null);
+        // Un parcours enregistré a un graphe toujours compilable : on refuse ici un graphe incohérent, avec l'étape
+        // fautive nommée. Précision (#315, B2) : la requête d'un connecteur est validée comme expression acceptée,
+        // mais le contenu des autres formules n'est évalué qu'à l'exécution — pas un refus à l'enregistrement.
+        ParcoursCompiler.compile(candidate.key(), candidate.label(), candidate.definition(), key -> null, requestParser);
         if (!repository.save(candidate, command.expectedVersion())) {
             throw new ParcoursConflictException(command.key());
         }

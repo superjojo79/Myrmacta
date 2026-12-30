@@ -1031,8 +1031,21 @@ complété la tâche précédente. Rendez aussi asynchrone l'activité qui **sui
 aval, par exemple une réponse sans l'identifiant attendu ou un conflit d'écriture du dossier, relance alors cette activité et
 non l'appel, et un `POST` n'est jamais rejoué sans décision humaine.
 
-Une étape « connecteur » d'un **parcours** ne porte pas de `connectorRequest` : ne la pointez pas vers une instance à
-`baseUrl`, qui refuserait l'appel à l'exécution.
+Une étape « connecteur » d'un **parcours** porte elle aussi `connectorOperation` et `connectorRequest` (#315) : le
+concepteur de parcours les saisit et le compilateur les écrit vers ces mêmes attributs. La **compilation** du parcours
+y ajoute un contrôle qui n'existe pas pour un BPMN écrit à la main : aucun secret d'authentification ne s'y écrit (les
+secrets se règlent dans la configuration du connecteur). Le **déploiement** applique les mêmes contrôles aux deux
+(liste blanche, opération au contrat actif de l'instance). À l'**exécution**, la garde d'URL (`OutboundUrlGuard`),
+D-ORCH-BUILT-REQUEST-ONLY et l'authentification de l'instance s'appliquent — l'authentification de l'instance ne prime
+sur l'`Authorization` de l'appelant que si l'instance en a une ; en `STATIC_HEADER` sans valeur, celle de l'appelant
+part. Le compilateur rend aussi l'appel **asynchrone** automatiquement, avec l'activité qui le suit directement : un
+échec en aval échoue dans son propre job et ne rejoue jamais l'appel. L'échec de l'appel lui-même n'est **pas
+retenté** : le compilateur du parcours pose `R1/PT0S` (`flowable:failedJobRetryTimeCycle`) sur la seule étape d'appel —
+un seul envoi (pas de nouvelle tentative automatique après un échec), puis lettre morte visible en incident,
+relançable à la main depuis l'administration. Un arrêt du serveur pendant l'appel, ou un verrou de job expiré, peut
+néanmoins réexécuter l'étape : ce cas n'est pas testé. La relance manuelle
+**renvoie le `POST`** : après un délai dépassé, vérifiez d'abord chez le destinataire si le premier appel a abouti. Un
+BPMN écrit à la main, lui, garde les trois tentatives par défaut du moteur s'il ne pose pas cet élément.
 
 #### Appeler une opération décrite par un contrat : `flowable:connectorOperation` (TODO §158)
 

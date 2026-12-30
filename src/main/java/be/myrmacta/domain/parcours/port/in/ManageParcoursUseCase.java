@@ -13,8 +13,10 @@ public interface ManageParcoursUseCase {
     Parcours get(AccessContext.User actor, String key);
 
     /**
-     * Crée ({@code expectedVersion == null}) ou met à jour. Un parcours enregistré est toujours compilable : un parcours
-     * incohérent est refusé avec un message qui nomme l'étape.
+     * Crée ({@code expectedVersion == null}) ou met à jour. Un parcours enregistré a un graphe toujours compilable : un
+     * parcours incohérent est refusé avec un message qui nomme l'étape. Précision (#315, B2) : seule la requête d'un
+     * connecteur est validée à l'enregistrement comme expression acceptée ; le contenu des autres formules n'est
+     * évalué qu'à l'exécution — une formule invalide échoue alors en incident, pas à l'enregistrement.
      *
      * @throws be.myrmacta.domain.parcours.model.ParcoursConflictException si la version attendue n'est plus la courante, ou
      *     si la clé existe déjà à la création

@@ -214,7 +214,8 @@ class ConfigurationPromotionUseCaseTest {
                         new TypeSettingsArtifacts(TENANT, CODEC, types, workflowConfigs, replyWorkflows, deadlines,
                                 emptyCalendar()),
                         new DocumentTemplateArtifacts(TENANT, templateCodec, templateRepo, createTemplate, templateSyntax, 1000),
-                        new ParcoursArtifacts(TENANT, CODEC, parcoursRepo, manageParcours, workflowDeployment),
+                        new ParcoursArtifacts(TENANT, CODEC, parcoursRepo, manageParcours, workflowDeployment,
+                        expression -> new be.myrmacta.domain.parcours.model.RequestNode.Obj(java.util.List.of())),
                         emptyNotificationTemplates(),
                         emptyUi(uiValidator)), exporter);
     }

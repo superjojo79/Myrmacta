@@ -181,7 +181,7 @@ class ImportConfigurationUseCaseImplTest {
                         new DocumentTemplateArtifacts(TENANT, CODEC, templateRepo, mock(CreateDocumentTemplateUseCase.class),
                                 mock(TemplateSyntaxChecker.class), 1000),
                         new ParcoursArtifacts(TENANT, CODEC, mock(ParcoursRepository.class), mock(ManageParcoursUseCase.class),
-                                workflowDeployment),
+                                workflowDeployment, expression -> new be.myrmacta.domain.parcours.model.RequestNode.Obj(java.util.List.of())),
                         new be.myrmacta.domain.promotion.artifact.NotificationTemplateArtifacts(TENANT, CODEC, notifications,
                                 mock(be.myrmacta.domain.notification.template.port.in.CreateNotificationTemplateUseCase.class),
                                 mock(be.myrmacta.domain.notification.template.port.out.NotificationTemplateChecker.class),

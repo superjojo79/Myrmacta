@@ -95,6 +95,12 @@ export async function listConnectors(params: AdminListParams = {}): Promise<Page
   return data
 }
 
+/** Lit une instance de connecteur (nom, type, configuration non secrète) ; réservé aux administrateurs du tenant. */
+export async function getConnector(id: string): Promise<Connector> {
+  const { data } = await axios.get<Connector>(`/api/connectors/${encodeURIComponent(id)}`)
+  return data
+}
+
 export async function createConnector(payload: {
   name: string
   connectorType: string

@@ -36,6 +36,10 @@ import org.mockito.ArgumentCaptor;
 
 class ParcoursArtifactsTest {
 
+    /** Analyse vide : ces tests ne portent pas sur le contenu des requêtes (#315). */
+    private static final be.myrmacta.domain.parcours.port.out.ConnectorRequestParser PARSER =
+            expression -> new be.myrmacta.domain.parcours.model.RequestNode.Obj(java.util.List.of());
+
     private static final String T = "t1";
     private static final Instant T0 = Instant.parse("2026-12-01T10:00:00Z");
     private static final Instant T1 = Instant.parse("2026-12-02T10:00:00Z");
@@ -59,7 +63,7 @@ class ParcoursArtifactsTest {
 
     @BeforeEach
     void setUp() {
-        artifacts = new ParcoursArtifacts(T, CODEC, repo, manage, deployment);
+        artifacts = new ParcoursArtifacts(T, CODEC, repo, manage, deployment, PARSER);
         when(deployment.findDeployedXml(any(), any())).thenReturn(Optional.empty());
     }
 
@@ -78,11 +82,11 @@ class ParcoursArtifactsTest {
 
     @Test
     void constructeurRefuseLesNuls() {
-        assertThatThrownBy(() -> new ParcoursArtifacts(null, CODEC, repo, manage, deployment)).hasMessage("tenantId");
-        assertThatThrownBy(() -> new ParcoursArtifacts(T, null, repo, manage, deployment)).hasMessage("codec");
-        assertThatThrownBy(() -> new ParcoursArtifacts(T, CODEC, null, manage, deployment)).hasMessage("parcours");
-        assertThatThrownBy(() -> new ParcoursArtifacts(T, CODEC, repo, null, deployment)).hasMessage("manage");
-        assertThatThrownBy(() -> new ParcoursArtifacts(T, CODEC, repo, manage, null)).hasMessage("deployment");
+        assertThatThrownBy(() -> new ParcoursArtifacts(null, CODEC, repo, manage, deployment, PARSER)).hasMessage("tenantId");
+        assertThatThrownBy(() -> new ParcoursArtifacts(T, null, repo, manage, deployment, PARSER)).hasMessage("codec");
+        assertThatThrownBy(() -> new ParcoursArtifacts(T, CODEC, null, manage, deployment, PARSER)).hasMessage("parcours");
+        assertThatThrownBy(() -> new ParcoursArtifacts(T, CODEC, repo, null, deployment, PARSER)).hasMessage("manage");
+        assertThatThrownBy(() -> new ParcoursArtifacts(T, CODEC, repo, manage, null, PARSER)).hasMessage("deployment");
     }
 
     @Test
@@ -160,6 +164,30 @@ class ParcoursArtifactsTest {
         PlanEntry p = artifacts.plan(entry("Bad", "S", definition("VALIDE"), true));
         assertThat(p.action()).isEqualTo(PlanAction.BLOCKED);
         assertThat(p.reason()).isNotBlank();
+    }
+
+    /**
+     * Relecture #315 (N3) — une requête de connecteur imbriquée à saturation (lettre morte potentielle) est refusée
+     * proprement par le plan d'import : l'entrée est bloquée avec un message borné, l'import ne tombe pas en erreur.
+     */
+    @Test
+    void planBloqueUneRequeteTropImbriqueeSansErreur() {
+        be.myrmacta.domain.parcours.port.out.ConnectorRequestParser realParser =
+                new be.myrmacta.infrastructure.expression.JsonataConnectorRequestParser(
+                        new be.myrmacta.infrastructure.expression.JsonataExpressionEngine(
+                                be.myrmacta.domain.expression.model.ExpressionLimits.DEFAULTS, java.time.Clock.systemUTC()));
+        ParcoursArtifacts withRealParser = new ParcoursArtifacts(T, CODEC, repo, manage, deployment, realParser);
+        ParcoursDefinition bomb = new ParcoursDefinition(
+                List.of(new WorkflowStatusDefinition("OUVERT", "Ouvert", true, StatusOutcome.NONE),
+                        new WorkflowStatusDefinition("VALIDE", "Validé", false, StatusOutcome.COMPLETED)),
+                List.of(DossierStatus.OUVERT, DossierStatus.EN_COURS),
+                DossierStatus.EN_COURS,
+                List.of(new ParcoursDefinition.Step("appel", "Appel", ParcoursDefinition.Kind.CONNECTOR,
+                        Map.of("connectorInstanceId", "crm", "connectorRequest", "[".repeat(999) + "]".repeat(999)),
+                        null, null, null)));
+        PlanEntry p = withRealParser.plan(entry("sinistre", "S", bomb, true));
+        assertThat(p.action()).isEqualTo(PlanAction.BLOCKED);
+        assertThat(p.reason()).contains("too complex");
     }
 
     @Test

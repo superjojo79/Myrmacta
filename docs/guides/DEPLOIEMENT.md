@@ -119,6 +119,7 @@ Checklist des variables à revoir pour un environnement réel :
 | `OIDC_CLIENT_SECRET` | `dev-secret-change-me` | secret généré par le client Keycloak réel (§5) |
 | `OAUTH2_ISSUER_URI` / `M2M_JWT_SECRET` | vides (M2M désactivé) ou HMAC de test | `OAUTH2_ISSUER_URI` pointant le realm Keycloak réel — jamais `M2M_JWT_SECRET` (§7) |
 | `APP_TENANT_ID` (relaxed-binding Spring Boot vers `app.tenant.id`, défaut `tenant_dev` dans `application.yml`) | `tenant_dev` | un identifiant par instance, propre à chaque tenant (§4) |
+| `APP_OVERLAYS_ENABLED` et suivantes | `false` (désactivé) | `true` exige `APP_OVERLAYS_DIRECTORY` et au moins une clé `APP_OVERLAYS_TRUSTED_KEYS_0_*` — pas à pas au §22 |
 
 ------
 
@@ -696,6 +697,130 @@ déploiement qu'aucune valeur ne ferait échouer le cast — sinon le démarrage
 Ne **pas** passer `org.apache.hc` ni `org.apache.http` en `DEBUG` (ni `TRACE`) en exploitation. À ce niveau, la
 bibliothèque HTTP journalise la ligne de requête, donc l'URL secrète d'une source ICS (`D-CAL-LOG-HC`).
 `application.yml` fixe ces loggers à `WARN` ; un test de configuration le vérifie.
+
+## 22. Overlays WebAssembly signés (§163, §197)
+
+Les overlays étendent une instance par du code signé et confiné ([spec 51](../specs/51-overlays.md)) : désactivés par
+défaut, ils ne s'installent que par le répertoire de l'opérateur — **jamais par une requête** (D-OVERLAY-ADMIN). La
+signature dit **qui assume** le code ; le confinement (mémoire, délai, dépôts, imports) vient du runtime. L'opérateur
+signe avec **sa propre clé** : Myrmacta ne distribue aucune clé et n'exige pas d'expiration (§197).
+
+### Activer et installer
+
+1. Créer le répertoire des paquets, un dossier par overlay nommé d'après son identifiant :
+   `APP_OVERLAYS_DIRECTORY=/var/lib/myrmacta/overlays` (montage de configuration ; la racine peut être un lien). Chaque
+   dossier contient `overlay.json`, `overlay.wasm`, `overlay.sig`, avec par exemple :
+
+   ```json
+   {
+     "id": "tri-zip",
+     "version": "1.0.0",
+     "apiVersion": 1,
+     "signer": "acme",
+     "wasmSha256": "empreinte sha-256 du module, 64 caractères hexadécimaux minuscules",
+     "description": "Tri des pièces d'un dossier (facultatif, 200 caractères au plus)",
+     "limits": {
+       "memoryPages": 1024,
+       "timeoutMillis": 10000,
+       "maxInputBytes": 16777216,
+       "maxDeposits": 200,
+       "maxDepositBytes": 67108864,
+       "maxResultBytes": 65536
+     }
+   }
+   ```
+
+   `wasmSha256` est l'empreinte SHA-256 **des octets exacts** du module. Linux ou macOS : `sha256sum overlay.wasm` ;
+   Windows (PowerShell) : `(Get-FileHash -Algorithm SHA256 overlay.wasm).Hash.ToLower()`. Les six champs de `limits`
+   vont ensemble et sont facultatifs (sans `limits`, le paquet demande les plafonds par défaut — refusé sur une
+   instance dont le plafond est en dessous).
+2. Créer une paire de clés hors du serveur, hors du dépôt, hors du répertoire des overlays :
+   `scripts/overlay-sign.sh keygen /chemin/sur/le/poste/acme.key` — le fichier est créé avec les droits `0600` dès la
+   création (quel que soit l'umask), jamais écrasé — même à travers un lien symbolique —, la clé privée jamais
+   affichée ; la **clé publique** s'affiche sur la sortie standard. L'outil refuse tout chemin dont le vrai dossier
+   est dans un dépôt git (dossier ou fichier `.git` : dépôt, worktree, sous-module). Il ne connaît pas le répertoire
+   des overlays : garder la clé hors de ce répertoire est une consigne de l'opérateur — `sign` la vérifie à chaque
+   signature (refus si le chemin réel de la clé est dans le dossier du paquet **ou dans son parent, le répertoire des
+   overlays**). Arborescence qui fonctionne : la clé dans son dossier à elle, les paquets dans un autre.
+
+   ```text
+   /home/operateur/
+   ├── cles/                      ← la clé privée (acme.key, acme.key.pub), hors du dépôt et des paquets
+   └── paquets/
+       └── overlays/              ← APP_OVERLAYS_DIRECTORY
+           └── tri-zip/           ← un dossier par overlay
+   ```
+
+   Refusé, par exemple : `/home/operateur/paquets/overlays/cles/acme.key` ou
+   `/home/operateur/paquets/overlays/tri-zip/acme.key` — le dossier parent du paquet est `overlays/`, et tout chemin
+   dans le répertoire des overlays (même un sous-dossier `cles/`) est refusé par `sign`. En revanche
+   `/home/operateur/paquets/cles/acme.key`, à côté du répertoire des overlays, fonctionne.
+   Prérequis : JDK 17+ (`JAVA_HOME` ou `PATH`), aucune autre dépendance. Sous Windows : Git Bash ou WSL, ou
+   `java scripts/OverlaySign.java keygen …` en direct (le fichier de clé n'a pas de droits POSIX : le restreindre
+   avec `icacls`).
+3. Déclarer la clé de confiance dans l'environnement de l'instance :
+   `APP_OVERLAYS_TRUSTED_KEYS_0_ID=acme`, `APP_OVERLAYS_TRUSTED_KEYS_0_PUBLIC_KEY=<sortie de keygen>`.
+4. Signer le paquet examiné : `scripts/overlay-sign.sh sign /chemin/acme.key <dossier-overlay>` — l'outil vérifie
+   l'empreinte du module avant de signer, affiche un résumé du paquet sur l'erreur standard (identifiant, version,
+   signataire, empreinte, plafonds demandés — à relire avant de signer, nettoyé de tout caractère de contrôle ou de
+   format) puis écrit `overlay.sig` ; les fichiers du paquet sont traités comme hostiles (liens et fichiers non
+   réguliers refusés, tailles contrôlées avant lecture, échappement `\uXXXX` refusé : un champ ainsi écrit change de
+   sens sans changer d'octets affichés) et un `overlay.sig` existant n'est jamais écrasé (le supprimer pour re-signer).
+   Le fichier écrit est une donnée publique : `rw-r--r--` sous POSIX, lisible par l'instance quel que soit l'utilisateur
+   qui dépose le paquet, sans réglage.
+5. Poser le dossier dans `APP_OVERLAYS_DIRECTORY` et activer : `APP_OVERLAYS_ENABLED=true`. Activé sans répertoire ou
+   sans clé de confiance, l'instance **refuse de démarrer** ; un paquet refusé (signature, révocation, empreinte,
+   plafonds) est journalisé par son nom de dossier et son code, sans bloquer les autres ni le démarrage.
+6. Vérifier : `GET /api/overlays` (administrateur du tenant) rend `enabled`, les overlays chargés (manifeste, plafonds)
+   et les révocations ; `POST /api/overlays/rescan` relit le répertoire sans redémarrer.
+
+Chargé, un overlay n'est jamais remplacé en place : une mise à jour = `DELETE /api/overlays/{id}` (ou suppression du
+dossier) puis rescan. Un module dont une fonction ne peut pas être compilée en bytecode JVM est refusé au chargement
+(`FUNCTION_TOO_LARGE`) : l'interpréteur n'est jamais utilisé (§197).
+
+### Rotation d'une clé
+
+Vérifié de bout en bout, redémarrage final compris. Un overlay chargé n'est jamais remplacé en place : re-signer le
+paquet puis rescan **ne suffit pas** (le paquet est refusé `ALREADY_LOADED` et l'ancien chargement reste en place,
+signé par l'ancienne clé). L'ordre qui fonctionne :
+
+1. Sur le poste de signature : `keygen` une nouvelle clé — **sous un nouvel identifiant** : la révocation suit
+   l'identifiant de la clé et survit aux redémarrages, une nouvelle clé qui réutilise un identifiant révoqué reste
+   révoquée — puis la déclarer en plus de l'ancienne (`APP_OVERLAYS_TRUSTED_KEYS_1_ID=acme-2027`, `…_PUBLIC_KEY`) et
+   redémarrer.
+2. Re-signer les paquets avec la nouvelle clé (le champ `signer` du manifeste prend le nouvel identifiant) : supprimer
+   l'ancien `overlay.sig` du dossier (jamais écrasé) puis signer.
+3. Révoquer l'ancienne clé : `POST /api/overlays/revocations {"kind":"key","value":"acme"}` — persistée en base,
+   retrait des overlays qu'elle avait signés — puis `POST /api/overlays/rescan` : les paquets re-signés se chargent.
+   Entre la révocation et le rescan, l'overlay n'est pas disponible : faire la rotation hors appel, ou accepter que
+   les appels de cet overlay échouent le temps du rescan.
+4. Retirer l'ancienne clé de la configuration au redémarrage suivant, **en renumérotant la clé conservée** : les
+   indices commencent à 0 et ne laissent pas de trou (`_0_`, `_1_`, …). Après la suppression de l'ancienne
+   `APP_OVERLAYS_TRUSTED_KEYS_0_*`, renommer la nouvelle `APP_OVERLAYS_TRUSTED_KEYS_1_*` en `…_0_*` — laisser la
+   configuration sur la seule `…_1_*` fait **refuser le démarrage** (`app.overlays.trusted-keys needs at least one
+   key when app.overlays.enabled=true`, vérifié) : la clé d'indice 0 est requise. L'instance démarre alors sans
+   l'ancienne clé (vérifié) et la révocation reste en base, où elle continue de s'appliquer.
+
+### Révocation
+
+- Une clé (`kind: key`, identifiant d'une clé de confiance) ou une empreinte de module (`kind: hash`, SHA-256) révoquée
+  refuse tout paquet qui en dépend, au démarrage comme à chaque rescan ; la révocation persiste en base (ajout seulement).
+- **Plusieurs nœuds** : la révocation ne retire de la mémoire que le nœud qui la reçoit ; lancer `rescan` sur chaque
+  nœud (ou les redémarrer). Le retrait durable d'un paquet reste la suppression de son dossier.
+- Une révocation attend la fin d'un rescan en cours ; les appels déjà en cours vont à leur terme.
+
+### Dimensionnement mémoire et refus `BUSY`
+
+La mémoire de l'invité est du tas Java de l'instance : dimensionner le tas pour `max-concurrent` × plafond mémoire,
+plus le pic d'environ trois fois l'entrée (copies). Le plafond par défaut (64 Mio, 10 s, 2 appels simultanés dont 1 par
+overlay) est volontairement bas ; les plafonds d'un appel sont demandés par le manifeste et refusés au-dessus des
+`APP_OVERLAYS_CEILING_*` de l'instance. Au-delà des créneaux, un appel est refusé tout de suite (`BUSY`, sans file
+d'attente) : la brique BPMN en fait un incident rejouable — sous charge, relever `APP_OVERLAYS_MAX_CONCURRENT*`
+(le compteur par identifiant survit au retrait et au rechargement).
+
+### Ce que la spec ne garantit pas
+
+Performances, plafonds fixés par l'opérateur : l'API hôte v1 est figée (§197), pas les plafonds ni les temps de réponse.
 
 ## Ce qui n'est pas (encore) couvert par ce guide
 

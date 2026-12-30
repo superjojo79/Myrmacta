@@ -35,6 +35,44 @@ final class WasmTestModules {
         return build(1, false, true, true, true, min, max);
     }
 
+    /**
+     * Module conforme dont le corps de {@code process} est trop grand pour une méthode JVM : Chicory ne peut pas le
+     * compiler en bytecode et doit le refuser au chargement (jamais de repli vers l'interpréteur, D-OVERLAY-RUNTIME).
+     */
+    static byte[] withHugeProcess(int instructions) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.writeBytes(new byte[] {0, 'a', 's', 'm', 1, 0, 0, 0});
+        // types : 0 = (i32)->i32 ; 1 = (i32,i32)->() ; 2 = (i32,i32)->i64
+        section(out, 1, bytes(3, 0x60, 1, 0x7f, 1, 0x7f, 0x60, 2, 0x7f, 0x7f, 0, 0x60, 2, 0x7f, 0x7f, 1, 0x7e));
+        section(out, 3, bytes(3, 0, 1, 2));
+        section(out, 5, bytes(1, 0, 1));
+        ByteArrayOutputStream ex = new ByteArrayOutputStream();
+        ex.write(4);
+        name(ex, "alloc");
+        ex.writeBytes(bytes(0, 0));
+        name(ex, "dealloc");
+        ex.writeBytes(bytes(0, 1));
+        name(ex, "process");
+        ex.writeBytes(bytes(0, 2));
+        name(ex, "memory");
+        ex.writeBytes(bytes(2, 0));
+        section(out, 7, ex.toByteArray());
+        ByteArrayOutputStream process = new ByteArrayOutputStream();
+        process.write(0); // aucune déclaration de locale
+        for (int i = 0; i < instructions; i++) {
+            process.writeBytes(bytes(0x20, 0x00, 0x1a)); // local.get 0 ; drop
+        }
+        process.writeBytes(bytes(0x42, 0x00, 0x0b)); // i64.const 0 ; end
+        ByteArrayOutputStream code = new ByteArrayOutputStream();
+        code.write(3);
+        code.writeBytes(bytes(4, 0, 0x41, 0, 0x0b)); // alloc : i32.const 0
+        code.writeBytes(bytes(2, 0, 0x0b)); // dealloc
+        writeLeb(code, process.size());
+        code.writeBytes(process.toByteArray());
+        section(out, 10, code.toByteArray());
+        return out.toByteArray();
+    }
+
     /** Module conforme déclarant {@code count} variables globales. */
     static byte[] withGlobals(int count) {
         ByteArrayOutputStream body = new ByteArrayOutputStream();

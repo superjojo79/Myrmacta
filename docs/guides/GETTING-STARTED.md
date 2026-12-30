@@ -120,6 +120,10 @@ set -a; source .env; set +a
 
 (PowerShell : `Get-Content .env | ForEach-Object { if ($_ -match '^\s*([^#=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1], $matches[2]) } }`)
 
+Les **overlays WebAssembly signés** (`APP_OVERLAYS_*`, désactivés par défaut) ne sont pas nécessaires pour suivre ce
+guide : pour les essayer en local — clé `scripts/overlay-sign.sh keygen`, paquet signé, `GET /api/overlays` — voir
+[DEPLOIEMENT.md §22](DEPLOIEMENT.md) (TODO §197).
+
 ------
 
 ## 4. Démarrer l'infrastructure (PostgreSQL + Keycloak)

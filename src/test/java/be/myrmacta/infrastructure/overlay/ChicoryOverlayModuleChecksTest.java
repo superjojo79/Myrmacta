@@ -80,6 +80,26 @@ class ChicoryOverlayModuleChecksTest {
     }
 
     @Test
+    void refusesAModuleThatCannotBeCompiledToBytecode() {
+        // Une fonction trop grande pour une méthode JVM ne passe jamais par l'interpréteur : le module est refusé au chargement
+        assertRejected(WasmTestModules.withHugeProcess(60_000), ModuleRejection.Code.FUNCTION_TOO_LARGE);
+    }
+
+    @Test
+    void onlyAFunctionTooLargeIsFunctionTooLargeNotAnyChicoryCompilationRefusal() {
+        // Source Chicory 1.7.5 vérifiée : compile() jette aussi ChicoryException pour d'autres causes (saut arrière
+        // inattendu, opcode non géré) ; seules celles dont la cause est une méthode JVM trop grande portent ce motif.
+        assertThat(ChicoryOverlayRuntime.isFunctionTooLargeForJvmMethod(
+                new com.dylibso.chicory.wasm.ChicoryException("Unexpected backward jump"))).isFalse();
+        assertThat(ChicoryOverlayRuntime.isFunctionTooLargeForJvmMethod(
+                new com.dylibso.chicory.wasm.ChicoryException("Unhandled opcode: 0xfd"))).isFalse();
+        assertThat(ChicoryOverlayRuntime.isFunctionTooLargeForJvmMethod(
+                new com.dylibso.chicory.wasm.ChicoryException(
+                        "WASM function size exceeds the Java method size limits",
+                        new org.objectweb.asm.MethodTooLargeException("Machine", "func_0", "()V", 65_536)))).isTrue();
+    }
+
+    @Test
     void refusesToReplaceAnInstalledOverlayInPlace() {
         ChicoryOverlayRuntime rt = new ChicoryOverlayRuntime(1);
         rt.load(overlay("mod", WasmTestModules.valid(1)));

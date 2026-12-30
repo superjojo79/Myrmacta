@@ -23,6 +23,7 @@ import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.AccessDeniedException;
 import be.myrmacta.domain.shared.PageQuery;
 import be.myrmacta.domain.shared.PageResult;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -148,7 +149,7 @@ class ManageConnectorInstanceUseCaseImplTest {
                 "tenant_dev",
                 "Claims webhook",
                 "http-rest",
-                true,
+                false,
                 Map.of("mapping", Map.of("fields", Map.of("a", "$.a"))));
         when(repository.findByIdAndTenantId(id, "tenant_dev")).thenReturn(Optional.of(existing));
         when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -157,7 +158,58 @@ class ManageConnectorInstanceUseCaseImplTest {
         ConnectorInstanceData updated = useCase.update(new ManageConnectorInstanceUseCase.UpdateCommand(
                 id, "tenant_dev", null, null, Map.of("mapping", mapping), false), TENANT_ADMIN);
 
+        assertThat(updated.enabled()).isFalse();
         assertThat(updated.config()).containsEntry("mapping", mapping);
+    }
+
+    @Test
+    void update_nullNonSecretConfigValue_removesKeyAndLeavesEnabledUnchanged() {
+        UUID id = UUID.randomUUID();
+        ConnectorInstanceData existing = new ConnectorInstanceData(
+                id,
+                "tenant_dev",
+                "Claims webhook",
+                "http-rest",
+                false,
+                Map.of(
+                        "webhookAuthType", "HMAC_SHA256",
+                        "webhookSecret", "plain-secret",
+                        "mapping", Map.of("fields", Map.of("a", "$.a"))));
+        when(repository.findByIdAndTenantId(id, "tenant_dev")).thenReturn(Optional.of(existing));
+        when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        Map<String, Object> updates = new LinkedHashMap<>();
+        updates.put("mapping", null);
+
+        ConnectorInstanceData updated = useCase.update(new ManageConnectorInstanceUseCase.UpdateCommand(
+                id, "tenant_dev", null, null, updates, false), TENANT_ADMIN);
+
+        assertThat(updated.enabled()).isFalse();
+        assertThat(updated.config()).doesNotContainKey("mapping");
+        assertThat(updated.config()).containsEntry("webhookSecret", "plain-secret");
+        verify(repository).save(updated);
+    }
+
+    @Test
+    void update_nullSecretConfigValue_preservesExistingSecretAndLeavesEnabledUnchanged() {
+        UUID id = UUID.randomUUID();
+        ConnectorInstanceData existing = new ConnectorInstanceData(
+                id,
+                "tenant_dev",
+                "Claims webhook",
+                "http-rest",
+                false,
+                Map.of("webhookAuthType", "HMAC_SHA256", "webhookSecret", "plain-secret"));
+        when(repository.findByIdAndTenantId(id, "tenant_dev")).thenReturn(Optional.of(existing));
+        when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        Map<String, Object> updates = new LinkedHashMap<>();
+        updates.put("webhookSecret", null);
+
+        ConnectorInstanceData updated = useCase.update(new ManageConnectorInstanceUseCase.UpdateCommand(
+                id, "tenant_dev", null, null, updates, false), TENANT_ADMIN);
+
+        assertThat(updated.enabled()).isFalse();
+        assertThat(updated.config()).containsEntry("webhookSecret", "plain-secret");
+        assertThat(updated.config()).doesNotContainKey("mapping");
     }
 
     @Test

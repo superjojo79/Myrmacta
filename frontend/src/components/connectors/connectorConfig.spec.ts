@@ -136,6 +136,54 @@ describe('configFromFormValues', () => {
     const schema: ConfigField[] = [{ name: 's', label: 'S', type: 'STRING', required: false }]
     expect(configFromFormValues(schema, { s: null as unknown as string })).toEqual({})
   })
+
+  it('omits cleared optional fields on creation and sends null for non-secret ones when editing (#326)', () => {
+    const schema: ConfigField[] = [
+      { name: 'processKey', label: 'Process key', type: 'STRING', required: true },
+      { name: 'label', label: 'Label', type: 'STRING', required: false },
+      { name: 'url', label: 'URL', type: 'URL', required: false },
+      { name: 'timeoutSeconds', label: 'Timeout', type: 'INTEGER', required: false },
+      { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+      { name: 'webhookSecret', label: 'Secret', type: 'PASSWORD', required: false },
+      { name: 'privateKey', label: 'Private key', type: 'SECRET_TEXTAREA', required: false },
+      { name: 'mode', label: 'Mode', type: 'SELECT', required: false, options: ['A', 'B'] },
+    ]
+    const values = {
+      processKey: 'pk',
+      label: '',
+      url: '',
+      timeoutSeconds: '',
+      mapping: '',
+      webhookSecret: '',
+      privateKey: '',
+      mode: '',
+    }
+    expect(configFromFormValues(schema, values)).toEqual({ processKey: 'pk' })
+    expect(configFromFormValues(schema, values, true)).toEqual({
+      processKey: 'pk',
+      label: null,
+      url: null,
+      timeoutSeconds: null,
+      mapping: null,
+      mode: null,
+    })
+  })
+
+  it('never turns a masked or cleared secret into a deletion when editing (#326)', () => {
+    const schema: ConfigField[] = [
+      { name: 'webhookSecret', label: 'Secret', type: 'PASSWORD', required: false },
+      { name: 'privateKey', label: 'Private key', type: 'SECRET_TEXTAREA', required: false },
+      { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+    ]
+    const config = configFromFormValues(
+      schema,
+      { webhookSecret: '********', privateKey: '', mapping: '' },
+      true,
+    )
+    expect(config.webhookSecret).toBe('********')
+    expect(config).not.toHaveProperty('privateKey')
+    expect(config.mapping).toBeNull()
+  })
 })
 
 describe('JSON structured fields (#326)', () => {

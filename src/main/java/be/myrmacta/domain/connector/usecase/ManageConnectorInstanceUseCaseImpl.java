@@ -212,6 +212,11 @@ public final class ManageConnectorInstanceUseCaseImpl implements ManageConnector
                 // Preserve the current secret when clients submit the mask or a blank value.
                 continue;
             }
+            if (entry.getValue() == null) {
+                // TODO §198 (D-CONN-EDIT-REOPEN) : en édition, null retire explicitement un champ non secret.
+                merged.remove(entry.getKey());
+                continue;
+            }
             merged.put(entry.getKey(), entry.getValue());
         }
         return merged;

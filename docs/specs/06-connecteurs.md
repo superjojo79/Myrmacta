@@ -78,9 +78,12 @@ champ par champ (`ConnectorConfigForm.vue`) — SELECT, PASSWORD, STRING, URL, I
 SECRET_TEXTAREA, JSON — à la place du `<textarea>` JSON de la première livraison. Les champs `JSON`
 (`mapping`, `defaultFields` des connecteurs qui les déclarent) sont saisis dans une zone de texte et
 envoyés comme **objets JSON**, jamais comme chaînes ; une saisie qui n'est pas un objet JSON valide
-est signalée sous le champ avant l'envoi et bloque la création comme l'enregistrement. Un champ JSON
-facultatif laissé vide est omis de la configuration. Les champs texte destinés à contenir du JSON
-brut sans contrat d'objet (`customHeaders`, `uiReads`) restent de type `SECRET_TEXTAREA` ou
+est signalée sous le champ avant l'envoi et bloque la création comme l'enregistrement. **À la
+création**, un champ facultatif laissé vide (JSON, texte ou entier) est omis de la configuration.
+**En édition**, vider un champ facultatif l'efface : le frontend envoie `null` pour les champs JSON,
+texte et entier non secrets ; les secrets (`PASSWORD`, `SECRET_TEXTAREA`) vides ou masqués restent
+tels quels et ne sont jamais transformés en suppression. Les champs texte destinés à contenir du
+JSON brut sans contrat d'objet (`customHeaders`, `uiReads`) restent de type `SECRET_TEXTAREA` ou
 `STRING`. Un type au schéma vide (`smtp`, `document-storage`) n'affiche aucun champ de config et
 poste `config: {}`.
 
@@ -89,17 +92,19 @@ masqués `********`), préremplit le formulaire avec le schéma du type et `form
 les champs JSON sont affichés en texte indenté, le type n'est pas modifiable, le titre et le bouton
 deviennent **Modifier le connecteur** / **Enregistrer** avec **Annuler** pour revenir à la création.
 L'enregistrement passe par `PATCH /api/connectors/{id}` avec `{ name, config }` (sans `enabled`) :
-le serveur fusionne les secrets masqués laissés tels quels et le reste de la configuration. Un
-aller-retour sans modification renvoie les mêmes objets JSON ; une saisie JSON invalide est bloquée
-sur le champ sans appel API. La création reste inchangée. Le détail des décisions est au registre
-§198.
+le serveur fusionne les secrets masqués laissés tels quels et le reste de la configuration, et une
+valeur `null` non secrète retire la clé de la configuration fusionnée (un secret nul, vide ou
+masqué reste conservé). Un aller-retour sans modification renvoie les mêmes objets JSON ; une saisie
+JSON invalide est bloquée sur le champ sans appel API. La création reste inchangée. Le détail des
+décisions est au registre §198.
 
 La validation métier (`ConnectorDefinition.validate(config)`, longueur de secret, cron, etc.) reste
 côté serveur. Elle est complétée par une **garde centrale de schéma** dans
 `ManageConnectorInstanceUseCaseImpl` (TODO §198, D-CONN-JSON-OBJECT-GUARD) : sur la création et sur
 la mise à jour lorsque la configuration change, tout champ de schéma de type `JSON` présent avec une
 valeur non nulle doit être un **objet JSON** (`Map`), sinon `ConnectorValidationException` (HTTP 400)
-dont le message nomme le champ sans jamais répéter la valeur. Les connecteurs qui portent déjà leur
+dont le message nomme le champ sans jamais répéter la valeur ; un `null` d'édition est retiré par la
+fusion avant cette garde. Les connecteurs qui portent déjà leur
 propre garde la conservent ; désactiver ou renommer une instance existante sans toucher sa
 configuration ne revalide pas ce contrôle (une configuration héritée reste administrable), tandis
 que réactiver revalide la définition comme auparavant. Un textarea JSON n'est conservé qu'en repli

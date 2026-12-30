@@ -153,7 +153,7 @@ async function save() {
       return
     }
     const config = catalogueLoaded.value
-      ? configFromFormValues(activeSchema.value, configValues.value)
+      ? configFromFormValues(activeSchema.value, configValues.value, wasEditing)
       : (JSON.parse(form.value.configJson) as Record<string, unknown>)
     if (editingId.value !== null) {
       await updateConnector(editingId.value, { name: form.value.name, config })

@@ -111,9 +111,19 @@ export function formValuesFromConfig(
   return values
 }
 
+function isSecretField(field: ConfigField): boolean {
+  return field.type === 'PASSWORD' || field.type === 'SECRET_TEXTAREA'
+}
+
+/**
+ * TODO §198 (D-CONN-EDIT-REOPEN) : à la création, un champ facultatif vide est omis ; en édition,
+ * il est envoyé à `null` pour que la fusion serveur retire la clé (hors secrets, dont le masque ou
+ * le vide conservent la valeur existante côté serveur).
+ */
 export function configFromFormValues(
   schema: ConfigField[],
   values: FormValues,
+  editing = false,
 ): Record<string, unknown> {
   const config: Record<string, unknown> = {}
   for (const field of schema) {
@@ -123,7 +133,10 @@ export function configFromFormValues(
       continue
     }
     if (field.type === 'INTEGER') {
-      if (raw === '' || raw === undefined) {
+      if (raw === '' || raw === undefined || raw === null) {
+        if (editing && !field.required) {
+          config[field.name] = null
+        }
         continue
       }
       const parsed = typeof raw === 'number' ? raw : Number(raw)
@@ -136,6 +149,9 @@ export function configFromFormValues(
     if (field.type === 'JSON') {
       const text = raw == null ? '' : String(raw).trim()
       if (text === '') {
+        if (editing && !field.required) {
+          config[field.name] = null
+        }
         // Champ requis vide : le navigateur l'empêche avant l'envoi ; on n'envoie jamais une chaîne.
         continue
       }
@@ -148,6 +164,9 @@ export function configFromFormValues(
     }
     const text = raw == null ? '' : String(raw)
     if (!field.required && text === '') {
+      if (editing && !isSecretField(field)) {
+        config[field.name] = null
+      }
       continue
     }
     config[field.name] = text

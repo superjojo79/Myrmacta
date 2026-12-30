@@ -252,6 +252,59 @@ describe('ConnectorsAdminView generated config form', () => {
     expect(adminApi.createConnector).not.toHaveBeenCalled()
   })
 
+  it('sends null for a cleared optional JSON field when editing and keeps other values (#326)', async () => {
+    const structuredSchema: ConfigField[] = [
+      { name: 'processKey', label: 'Process key', type: 'STRING', required: true },
+      { name: 'webhookSecret', label: 'Webhook secret', type: 'PASSWORD', required: false },
+      { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+      { name: 'defaultFields', label: 'Valeurs par défaut', type: 'JSON', required: false },
+    ]
+    const existing = {
+      id: 'c1',
+      tenantId: 't',
+      name: 'eBox existante',
+      connectorType: 'ebox-inbound',
+      enabled: false,
+      config: {
+        processKey: 'triCourrier',
+        webhookSecret: '********',
+        mapping: { fields: { objet: '$.objet' } },
+        defaultFields: { canal: 'EBOX' },
+      },
+      secretConfigured: { webhookSecret: true },
+    }
+    vi.mocked(adminApi.listConnectorDefinitions).mockResolvedValue([
+      { type: 'ebox-inbound', label: 'eBox', configSchema: structuredSchema },
+    ])
+    vi.mocked(adminApi.listConnectors).mockResolvedValue(asPage([existing]))
+    vi.mocked(adminApi.getConnector).mockResolvedValue(existing)
+    vi.mocked(adminApi.updateConnector).mockResolvedValue(existing)
+    const wrapper = await mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="connector-edit-c1"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="connector-config-field-mapping"]').setValue('')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(adminApi.updateConnector).toHaveBeenCalledTimes(1)
+    const [id, payload] = vi.mocked(adminApi.updateConnector).mock.calls[0] as [
+      string,
+      { name?: string; enabled?: boolean; config?: Record<string, unknown> },
+    ]
+    expect(id).toBe('c1')
+    expect(payload.name).toBe('eBox existante')
+    expect(payload).not.toHaveProperty('enabled')
+    expect(payload.config).toEqual({
+      processKey: 'triCourrier',
+      webhookSecret: '********',
+      mapping: null,
+      defaultFields: { canal: 'EBOX' },
+    })
+    expect(adminApi.createConnector).not.toHaveBeenCalled()
+  })
+
   it('blocks saving an edited connector when a structured field is invalid JSON (#326)', async () => {
     const structuredSchema: ConfigField[] = [
       { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },

@@ -407,23 +407,26 @@ test('E2E-CONN-STRUCTURED-326 ebox-inbound structured fields validate and post J
   await expect(page.getByText('eBox mairie')).toBeVisible()
 })
 
-test('E2E-CONN-EDIT-326 existing ebox reopens, saves unchanged JSON objects and blocks invalid JSON', async ({
+test('E2E-CONN-EDIT-326 existing ebox reopens, saves, removes a cleared field and blocks invalid JSON', async ({
   page,
 }) => {
   const patchBodies: Array<Record<string, unknown>> = []
   let postCount = 0
+  let currentName = 'eBox existante'
+  let currentConfig: Record<string, unknown> = {
+    mapping: { fields: { objet: '$.objet' } },
+    defaultFields: { canal: 'EBOX' },
+  }
   const existing = {
     id: 'c-ebox-edit',
     tenantId: 'tenant_dev',
-    name: 'eBox existante',
+    name: currentName,
     connectorType: 'ebox-inbound',
     enabled: true,
-    config: {
-      mapping: { fields: { objet: '$.objet' } },
-      defaultFields: { canal: 'EBOX' },
-    },
+    config: currentConfig,
     secretConfigured: {},
   }
+  const current = () => ({ ...existing, name: currentName, config: currentConfig })
   await mockSession(page)
   await page.route('**/api/connector-definitions*', async (route) => {
     await route.fulfill({
@@ -448,21 +451,31 @@ test('E2E-CONN-EDIT-326 existing ebox reopens, saves unchanged JSON objects and 
     if (route.request().method() === 'PATCH') {
       const body = route.request().postDataJSON() as Record<string, unknown>
       patchBodies.push(body)
+      if (typeof body.name === 'string') {
+        currentName = body.name
+      }
+      if (body.config && typeof body.config === 'object') {
+        const merged = { ...currentConfig }
+        for (const [key, value] of Object.entries(body.config as Record<string, unknown>)) {
+          if (value === null) {
+            delete merged[key]
+          } else {
+            merged[key] = value
+          }
+        }
+        currentConfig = merged
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          ...existing,
-          name: (body.name as string | undefined) ?? existing.name,
-          config: (body.config as Record<string, unknown> | undefined) ?? existing.config,
-        }),
+        body: JSON.stringify(current()),
       })
       return
     }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(existing),
+      body: JSON.stringify(current()),
     })
   })
   await page.route(/\/api\/connectors(?:\?|$)/, async (route) => {
@@ -471,14 +484,14 @@ test('E2E-CONN-EDIT-326 existing ebox reopens, saves unchanged JSON objects and 
       await route.fulfill({
         status: 201,
         contentType: 'application/json',
-        body: JSON.stringify(existing),
+        body: JSON.stringify(current()),
       })
       return
     }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(envelope([existing])),
+      body: JSON.stringify(envelope([current()])),
     })
   })
   await openApp(page)
@@ -490,13 +503,13 @@ test('E2E-CONN-EDIT-326 existing ebox reopens, saves unchanged JSON objects and 
   await expect(form.getByPlaceholder('nom')).toHaveValue('eBox existante')
   const mapping = form.getByTestId('connector-config-field-mapping')
   const defaultFields = form.getByTestId('connector-config-field-defaultFields')
-  await expect(mapping).toHaveValue(JSON.stringify(existing.config.mapping, null, 2))
-  await expect(defaultFields).toHaveValue(JSON.stringify(existing.config.defaultFields, null, 2))
+  await expect(mapping).toHaveValue(JSON.stringify(currentConfig.mapping, null, 2))
+  await expect(defaultFields).toHaveValue(JSON.stringify(currentConfig.defaultFields, null, 2))
   await form.getByRole('button', { name: 'Enregistrer' }).click()
 
   await expect.poll(() => patchBodies.length).toBe(1)
   expect(patchBodies[0]?.name).toBe('eBox existante')
-  expect(patchBodies[0]?.config).toEqual(existing.config)
+  expect(patchBodies[0]?.config).toEqual(currentConfig)
   expect(patchBodies[0]).not.toHaveProperty('enabled')
   expect(postCount).toBe(0)
   await expect(form.getByTestId('connector-form-title')).toHaveText('Nouveau connecteur')
@@ -511,5 +524,22 @@ test('E2E-CONN-EDIT-326 existing ebox reopens, saves unchanged JSON objects and 
   await expect(form.getByTestId('connector-config-error-mapping')).toBeVisible()
   await page.waitForTimeout(200)
   expect(patchBodies).toHaveLength(1)
+  expect(postCount).toBe(0)
+
+  await mapping.fill('')
+  await expect(form.getByTestId('connector-config-error-mapping')).toHaveCount(0)
+  await form.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect.poll(() => patchBodies.length).toBe(2)
+  expect(patchBodies[1]?.config).toEqual({
+    mapping: null,
+    defaultFields: { canal: 'EBOX' },
+  })
+  expect(patchBodies[1]).not.toHaveProperty('enabled')
+  expect(currentConfig).toEqual({ defaultFields: { canal: 'EBOX' } })
+
+  await page.getByTestId('connector-edit-c-ebox-edit').click()
+  await expect(form.getByTestId('connector-form-title')).toHaveText('Modifier le connecteur')
+  await expect(mapping).toHaveValue('')
+  await expect(defaultFields).toHaveValue(JSON.stringify({ canal: 'EBOX' }, null, 2))
   expect(postCount).toBe(0)
 })

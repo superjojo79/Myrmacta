@@ -320,6 +320,55 @@ class ConnectorAdminApiTest {
         }
     }
 
+    @Test
+    void updateConnector_nullMappingRemovesKey_preservesSecretAndDisabledStatus() throws Exception {
+        JsonMapper mapper = JsonMapper.builder().build();
+        Map<String, Object> createPayload = new LinkedHashMap<>();
+        createPayload.put("name", "Retrait mapping " + UUID.randomUUID());
+        createPayload.put("connectorType", "http-rest");
+        createPayload.put("enabled", false);
+        createPayload.put(
+                "config",
+                validConfigWithMapping(
+                        "http-rest", Map.of("fields", Map.of("nom", "$.nom"))));
+
+        MvcResult created = mockMvc.perform(post("/api/connectors")
+                        .with(user("connector-admin", "TENANT_ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(createPayload)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String id = mapper.readTree(created.getResponse().getContentAsString())
+                .get("id")
+                .asString();
+        try {
+            Map<String, Object> updateConfig = new LinkedHashMap<>();
+            updateConfig.put("mapping", null);
+            updateConfig.put("webhookSecret", null);
+            Map<String, Object> patchPayload = new LinkedHashMap<>();
+            String newName = "Mapping retiré " + UUID.randomUUID();
+            patchPayload.put("name", newName);
+            patchPayload.put("config", updateConfig);
+
+            mockMvc.perform(patch("/api/connectors/{id}", id)
+                            .with(user("connector-admin", "TENANT_ADMIN"))
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(patchPayload)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.name").value(newName))
+                    .andExpect(jsonPath("$.enabled").value(false))
+                    .andExpect(jsonPath("$.config.mapping").doesNotExist())
+                    .andExpect(jsonPath("$.config.webhookSecret").value("********"))
+                    .andExpect(jsonPath("$.secretConfigured.webhookSecret").value(true));
+        } finally {
+            mockMvc.perform(delete("/api/connectors/{id}", id)
+                    .with(user("connector-admin", "TENANT_ADMIN"))
+                    .with(csrf()));
+        }
+    }
+
     private static Map<String, Object> validConfigWithMapping(String connectorType, Object mapping) {
         Map<String, Object> config = new LinkedHashMap<>();
         switch (connectorType) {

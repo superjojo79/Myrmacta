@@ -9,6 +9,7 @@ import be.myrmacta.domain.parcours.model.Parcours;
 import be.myrmacta.domain.parcours.model.ParcoursDefinition;
 import be.myrmacta.domain.parcours.model.ParcoursNotFoundException;
 import be.myrmacta.domain.parcours.port.in.CompileParcoursUseCase;
+import be.myrmacta.domain.parcours.port.out.ConnectorRequestParser;
 import be.myrmacta.domain.parcours.port.out.ParcoursRepository;
 import be.myrmacta.domain.workflow.model.InvalidBpmnException;
 import be.myrmacta.domain.workflow.model.ProposedWorkflowConfig;
@@ -41,6 +42,7 @@ public final class CompileParcoursUseCaseImpl implements CompileParcoursUseCase 
     private final ProposeDraftUseCase propose;
     private final TaskQuestionSchemaRepository schemas;
     private final WorkflowTypeConfigRepository workflowConfigs;
+    private final ConnectorRequestParser requestParser;
 
     public CompileParcoursUseCaseImpl(
             String tenantId,
@@ -49,7 +51,8 @@ public final class CompileParcoursUseCaseImpl implements CompileParcoursUseCase 
             ParcoursRepository repository,
             ProposeDraftUseCase propose,
             TaskQuestionSchemaRepository schemas,
-            WorkflowTypeConfigRepository workflowConfigs) {
+            WorkflowTypeConfigRepository workflowConfigs,
+            ConnectorRequestParser requestParser) {
         this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.guard = Objects.requireNonNull(guard, "guard");
@@ -57,13 +60,14 @@ public final class CompileParcoursUseCaseImpl implements CompileParcoursUseCase 
         this.propose = Objects.requireNonNull(propose, "propose");
         this.schemas = Objects.requireNonNull(schemas, "schemas");
         this.workflowConfigs = Objects.requireNonNull(workflowConfigs, "workflowConfigs");
+        this.requestParser = Objects.requireNonNull(requestParser, "requestParser");
     }
 
     @Override
     public Result compile(AccessContext.User actor, Provenance provenance, String key, boolean dryRun, boolean replaceDraft) {
         guard.requireTenantOrWorkflowAdminOrApiService(actor);
         Parcours parcours = repository.findByKey(tenantId, key).orElseThrow(() -> new ParcoursNotFoundException(key));
-        CompiledParcours compiled = ParcoursCompiler.compile(parcours.key(), parcours.label(), parcours.definition(), this::fieldsOf, this::typesOf);
+        CompiledParcours compiled = ParcoursCompiler.compile(parcours.key(), parcours.label(), parcours.definition(), this::fieldsOf, this::typesOf, requestParser);
         // Le parcours ne décrit pas les observateurs : ceux réglés sur le workflow sont gardés à la publication.
         ProposedWorkflowConfig config = config(parcours.label(), parcours.definition(), workflowConfigs
                 .findByWorkflowKey(tenantId, key).map(WorkflowTypeConfig::observerUserIds).orElse(List.of()));
@@ -78,7 +82,7 @@ public final class CompileParcoursUseCaseImpl implements CompileParcoursUseCase 
     @Override
     public Preview preview(AccessContext.User actor, String key, String label, ParcoursDefinition definition) {
         guard.requireTenantOrWorkflowAdminOrApiService(actor);
-        CompiledParcours compiled = ParcoursCompiler.compile(key, label, definition, this::fieldsOf, this::typesOf);
+        CompiledParcours compiled = ParcoursCompiler.compile(key, label, definition, this::fieldsOf, this::typesOf, requestParser);
         try {
             return new Preview(withInactive(compiled, propose.validateBpmn(actor, key, compiled.xml(), config(label, definition, List.of()))), null);
         } catch (InvalidBpmnException | UnknownBlockReferenceException | UnknownDecisionKeyException ex) {

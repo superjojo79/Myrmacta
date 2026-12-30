@@ -51,6 +51,74 @@ public final class AstInspector {
         return neutral + " (" + code + (e.getLocation() >= 0 ? ", position " + e.getLocation() : "") + ")";
     }
 
+    /**
+     * Instantané neutre d'un nœud de l'arbre : son type, la valeur de ses littéraux (déjà dés-échappés par l'analyseur
+     * lexical), ses enfants dans l'ordre d'écriture, les paires clé/valeur d'un objet littéral et les <b>attributs</b>
+     * du nœud qui portent un sous-arbre ({@code group}, {@code predicate}, {@code stages}…). Un objet littéral simple
+     * n'a que {@code lhsObject} ; tout autre attribut (regroupement {@code {…}{…}}, prédicat, tri…) signifie que le
+     * nœud n'est pas un objet littéral simple. Le {@code Symbol} reste encapsulé : ce relevé permet à
+     * {@code be.myrmacta.infrastructure.expression} d'appliquer des contrôles de forme (par ex. les clés d'une
+     * requête de connecteur, TODO §194) sans accès direct à l'arbre.
+     */
+    public record Snapshot(String type, String value, List<Snapshot> children, List<Snapshot[]> objectEntries,
+            Set<String> attributes) {}
+
+    /** @throws JException si l'expression est syntaxiquement invalide */
+    public static Snapshot snapshot(String expression) {
+        return snap(Jsonata.jsonata(expression).ast, new IdentityHashMap<>());
+    }
+
+    private static Snapshot snap(Symbol n, IdentityHashMap<Symbol, Snapshot> seen) {
+        if (n == null) {
+            return null;
+        }
+        Snapshot existing = seen.get(n);
+        if (existing != null) {
+            return existing;
+        }
+        List<Snapshot[]> entries = new java.util.ArrayList<>();
+        if (n.lhsObject != null) {
+            for (Symbol[] pair : n.lhsObject) {
+                entries.add(new Snapshot[] {snap(pair[0], seen), snap(pair[1], seen)});
+            }
+        }
+        Snapshot result = new Snapshot(n.type, n.value == null ? null : n.value.toString(),
+                children(n).stream().map(c -> snap(c, seen)).filter(java.util.Objects::nonNull).toList(), entries,
+                attributes(n));
+        seen.put(n, result);
+        return result;
+    }
+
+    /** Les attributs du {@code Symbol} qui portent un sous-arbre : un objet littéral simple n'a que {@code lhsObject}. */
+    private static Set<String> attributes(Symbol n) {
+        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+        if (n.lhs != null) names.add("lhs");
+        if (n.rhs != null) names.add("rhs");
+        if (n.expression != null) names.add("expression");
+        if (n.procedure != null) names.add("procedure");
+        if (n.body != null) names.add("body");
+        if (n.condition != null) names.add("condition");
+        if (n.then != null) names.add("then");
+        if (n._else != null) names.add("else");
+        if (n.pattern != null) names.add("pattern");
+        if (n.update != null) names.add("update");
+        if (n.delete != null) names.add("delete");
+        if (n.group != null) names.add("group");
+        if (n.slot != null) names.add("slot");
+        if (n.nextFunction != null) names.add("nextFunction");
+        if (n.expr != null) names.add("expr");
+        if (n.arguments != null) names.add("arguments");
+        if (n.steps != null) names.add("steps");
+        if (n.stages != null) names.add("stages");
+        if (n.predicate != null) names.add("predicate");
+        if (n.expressions != null) names.add("expressions");
+        if (n.terms != null) names.add("terms");
+        if (n.rhsTerms != null) names.add("rhsTerms");
+        if (n.lhsObject != null) names.add("lhsObject");
+        if (n.rhsObject != null) names.add("rhsObject");
+        return java.util.Collections.unmodifiableSet(names);
+    }
+
     /** @throws JException si l'expression est syntaxiquement invalide */
     public static Report inspect(String expression) {
         Jsonata parsed = Jsonata.jsonata(expression);

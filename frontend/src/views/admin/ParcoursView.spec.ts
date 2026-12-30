@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ParcoursView from './ParcoursView.vue'
+import ParcoursStepsEditor from '@/components/parcours/ParcoursStepsEditor.vue'
 import * as api from '@/api/parcours'
 import * as workflows from '@/api/workflows'
 import * as resolver from '@/components/workflow/bpmn-blocks/valueSourceResolver'
@@ -372,5 +373,416 @@ describe('ParcoursView (LC5)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  // #315 (D-PARCOURS-HTTP) : opération du contrat, requête d'une instance `http-rest`, et mappage des sorties.
+  it('#315 : offers the contract operations and the request of an http-rest connector step, and maps its outputs', async () => {
+    const uuid = (n: number) => `${'a'.repeat(8)}-${'b'.repeat(4)}-${'c'.repeat(4)}-${'d'.repeat(4)}-${'e'.repeat(10)}${n}`
+    const connectorStep = (instanceId: string): api.ParcoursStep => ({
+      id: 'appel', kind: 'CONNECTOR', params: { connectorInstanceId: instanceId }, next: null, branches: [], defaultNext: null,
+    })
+    vi.mocked(resolver.resolveValueSource).mockImplementation(async (source, context) => {
+      if (source === 'connectorOperations') {
+        return (context as { instanceId: string }).instanceId === uuid(1)
+          ? [{ value: 'getUser', label: 'Get a user' }, { value: 'dropTable', label: 'Drop a table' }]
+          : null
+      }
+      return source === 'connectorInstances'
+        ? [{ value: uuid(1), label: 'API utilisateurs' }, { value: uuid(2), label: 'Stockage' }]
+        : [{ value: 'avis', label: 'Avis' }]
+    })
+    vi.mocked(admin.getConnector).mockImplementation(async (id: string) => ({ connectorType: id === uuid(1) ? 'http-rest' : 'document-storage' } as never))
+    vi.mocked(api.listParcours).mockResolvedValue([{ key: 'p', label: 'P', version: 1, steps: 1, updatedAt: 't', updatedBy: 'u' }])
+    vi.mocked(api.getParcours).mockResolvedValue({
+      key: 'p', label: 'P', version: 1, updatedAt: 't', updatedBy: 'u',
+      definition: { ...definition, dossierTypeCode: 'PERMIS', steps: [connectorStep(uuid(1))] },
+    })
+    vi.mocked(api.saveParcours).mockResolvedValue({ key: 'p', label: 'P', version: 2, definition, updatedAt: 't', updatedBy: 'u' })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="parcours-open-p"]').trigger('click')
+    await flushPromises()
+    expect(resolver.resolveValueSource).toHaveBeenCalledWith('connectorOperations', { instanceId: uuid(1) })
+    const operations = wrapper.get('select[data-testid="param-connectorOperation"]').findAll('option').map((o) => o.element.value)
+    expect(operations).toEqual(['', 'getUser', 'dropTable'])
+    await wrapper.get('select[data-testid="param-connectorOperation"]').setValue('getUser')
+    await wrapper.get('[data-testid="param-connectorRequest"]').setValue('{"body": {"name": dossier.fields.adresse}}')
+    expect(wrapper.get('[data-testid="connector-secrets-hint"]').text()).toContain('connecteur')
+    // « Mapper les sorties » insère juste après une étape qui lit `connectorResult.json`.
+    await wrapper.get('[data-testid="add-output-mapping"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="parcours-step"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-testid="step-kind"]')[1].element as HTMLSelectElement).toHaveProperty('value', 'MAP_FIELDS')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = vi.mocked(api.saveParcours).mock.calls[0][2].steps
+    expect(saved[0].params).toEqual({ connectorInstanceId: uuid(1), connectorOperation: 'getUser', connectorRequest: '{"body": {"name": dossier.fields.adresse}}' })
+    // Relecture #315 (point 1) : un `next` null reste null — l'étape insérée suit déjà dans l'ordre.
+    expect(saved[0].next).toBe(null)
+    expect(saved[1].kind).toBe('MAP_FIELDS')
+    // Le `next` de l'étape insérée reste `null` s'il l'était sur l'étape appelée (revue M2).
+    expect(saved[1].next).toBe(null)
+  })
+
+  it('#315 : hides the fields without a contract and clears the operation when the connector instance changes', async () => {
+    const uuid = (n: number) => `${'a'.repeat(8)}-${'b'.repeat(4)}-${'c'.repeat(4)}-${'d'.repeat(4)}-${'e'.repeat(10)}${n}`
+    vi.mocked(resolver.resolveValueSource).mockImplementation(async (source, context) =>
+      source === 'connectorOperations' && (context as { instanceId: string }).instanceId === uuid(1)
+        ? [{ value: 'getUser', label: 'Get a user' }]
+        : source === 'connectorOperations'
+          ? null
+          : source === 'connectorInstances'
+            ? [{ value: uuid(1), label: 'API utilisateurs' }, { value: uuid(2), label: 'Stockage' }]
+            : [{ value: 'avis', label: 'Avis' }])
+    vi.mocked(admin.getConnector).mockResolvedValue({ connectorType: 'document-storage' } as never)
+    vi.mocked(api.listParcours).mockResolvedValue([{ key: 'p', label: 'P', version: 1, steps: 1, updatedAt: 't', updatedBy: 'u' }])
+    vi.mocked(api.getParcours).mockResolvedValue({
+      key: 'p', label: 'P', version: 1, updatedAt: 't', updatedBy: 'u',
+      definition: { ...definition, steps: [{ id: 'appel', kind: 'CONNECTOR', params: { connectorInstanceId: uuid(1) }, next: null, branches: [], defaultNext: null }] },
+    })
+    vi.mocked(api.saveParcours).mockResolvedValue({ key: 'p', label: 'P', version: 2, definition, updatedAt: 't', updatedBy: 'u' })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="parcours-open-p"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('select[data-testid="param-connectorOperation"]').setValue('getUser')
+    // Une instance sans contrat (un stockage de documents ici) n'affiche ni opération ni requête.
+    await wrapper.get('select[data-testid="param-connectorInstanceId"]').setValue(uuid(2))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="param-connectorOperation"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="param-connectorRequest"]').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    expect(vi.mocked(api.saveParcours).mock.calls[0][2].steps[0].params).toEqual({ connectorInstanceId: uuid(2) })
+  })
+
+  // #315, revue M1 : l'opération s'efface sur l'événement de changement du sélecteur d'instance,
+  // pas en comparant des identifiants d'étapes mémorisés — renommer une étape ne doit rien effacer.
+  it('#315 : keeps the operation when a step is deleted and another one is renamed to its id', async () => {
+    const uuid = (n: number) => `${'a'.repeat(8)}-${'b'.repeat(4)}-${'c'.repeat(4)}-${'d'.repeat(4)}-${'e'.repeat(10)}${n}`
+    vi.mocked(resolver.resolveValueSource).mockImplementation(async (source, context) =>
+      source === 'connectorOperations' && (context as { instanceId: string }).instanceId === uuid(1)
+        ? [{ value: 'getUser', label: 'Get a user' }]
+        : source === 'connectorOperations'
+          ? null
+          : source === 'connectorInstances'
+            ? [{ value: uuid(1), label: 'API utilisateurs' }, { value: uuid(2), label: 'Stockage' }]
+            : [{ value: 'avis', label: 'Avis' }])
+    vi.mocked(admin.getConnector).mockImplementation(async (id: string) => ({ connectorType: id === uuid(1) ? 'http-rest' : 'document-storage' } as never))
+    vi.mocked(api.listParcours).mockResolvedValue([{ key: 'p', label: 'P', version: 1, steps: 1, updatedAt: 't', updatedBy: 'u' }])
+    vi.mocked(api.getParcours).mockResolvedValue({
+      key: 'p', label: 'P', version: 1, updatedAt: 't', updatedBy: 'u',
+      definition: { ...definition, steps: [
+        { id: 'appel', kind: 'CONNECTOR', params: { connectorInstanceId: uuid(2) }, next: null, branches: [], defaultNext: null },
+        { id: 'appel2', kind: 'CONNECTOR', params: { connectorInstanceId: uuid(1), connectorOperation: 'getUser' }, next: null, branches: [], defaultNext: null },
+        { id: 'verif', kind: 'CONNECTOR', params: { connectorInstanceId: uuid(1) }, next: null, branches: [], defaultNext: null },
+      ] },
+    })
+    vi.mocked(api.saveParcours).mockResolvedValue({ key: 'p', label: 'P', version: 2, definition, updatedAt: 't', updatedBy: 'u' })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="parcours-open-p"]').trigger('click')
+    await flushPromises()
+    // Supprimer `appel`, renommer `appel2` en `appel`, puis toucher l'instance d'une autre étape.
+    await wrapper.findAll('[data-testid="step-remove"]')[0].trigger('click')
+    await wrapper.findAll('[data-testid="step-id"]')[0].setValue('appel')
+    await wrapper.findAll('select[data-testid="param-connectorInstanceId"]')[1].setValue(uuid(2))
+    await flushPromises()
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = vi.mocked(api.saveParcours).mock.calls[0][2].steps
+    expect(saved.find((s) => s.id === 'appel')?.params.connectorOperation).toBe('getUser')
+  })
+
+  // #315, revue M2 : supprimer une étape (y compris celle insérée par « Mapper les sorties ») ne laisse aucune référence morte.
+  it('#315 : removing a step after mapping re-points every reference to its successor', async () => {
+    const uuid = (n: number) => `${'a'.repeat(8)}-${'b'.repeat(4)}-${'c'.repeat(4)}-${'d'.repeat(4)}-${'e'.repeat(10)}${n}`
+    vi.mocked(resolver.resolveValueSource).mockImplementation(async (source, context) =>
+      source === 'connectorOperations' && (context as { instanceId: string }).instanceId === uuid(1)
+        ? [{ value: 'getUser', label: 'Get a user' }]
+        : source === 'connectorOperations'
+          ? null
+          : source === 'connectorInstances'
+            ? [{ value: uuid(1), label: 'API utilisateurs' }]
+            : [{ value: 'avis', label: 'Avis' }])
+    vi.mocked(admin.getConnector).mockResolvedValue({ connectorType: 'http-rest' } as never)
+    vi.mocked(api.listParcours).mockResolvedValue([{ key: 'p', label: 'P', version: 1, steps: 1, updatedAt: 't', updatedBy: 'u' }])
+    vi.mocked(api.getParcours).mockResolvedValue({
+      key: 'p', label: 'P', version: 1, updatedAt: 't', updatedBy: 'u',
+      definition: { ...definition, steps: [
+        { id: 'appel', kind: 'CONNECTOR', params: { connectorInstanceId: uuid(1), connectorOperation: 'getUser' }, next: 'fin', branches: [], defaultNext: null },
+        { id: 'milieu', kind: 'QUESTION', params: { schemaKey: 'avis' }, next: 'appel', branches: [], defaultNext: null },
+        { id: 'fin', kind: 'QUESTION', params: { schemaKey: 'avis' }, next: null, branches: [], defaultNext: null },
+      ] },
+    })
+    vi.mocked(api.saveParcours).mockResolvedValue({ key: 'p', label: 'P', version: 2, definition, updatedAt: 't', updatedBy: 'u' })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="parcours-open-p"]').trigger('click')
+    await flushPromises()
+    // « Mapper les sorties » insère une étape : appel → insérée → fin, milieu vise toujours appel.
+    await wrapper.findAll('[data-testid="add-output-mapping"]')[0].trigger('click')
+    // Relecture #315 (point 1) : un `next` explicite vise l'étape insérée.
+    const mid = (wrapper.getComponent(ParcoursStepsEditor).props('definition') as api.ParcoursDefinition).steps
+    const inserted = mid.find((s) => !['appel', 'milieu', 'fin'].includes(s.id))?.id
+    expect(inserted).toBeDefined()
+    expect(mid.find((s) => s.id === 'appel')?.next).toBe(inserted)
+    expect(mid.find((s) => s.id === inserted)?.next).toBe('fin')
+    // Supprimer `appel` : ce qui le visait vise son successeur, l'étape insérée.
+    await wrapper.findAll('[data-testid="step-remove"]')[0].trigger('click')
+    // Supprimer l'étape insérée : ce qui la visait vise son successeur `fin`.
+    await wrapper.findAll('[data-testid="step-remove"]')[0].trigger('click')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = vi.mocked(api.saveParcours).mock.calls[0][2].steps
+    expect(saved.map((s) => s.id)).toEqual(['milieu', 'fin'])
+    expect(saved[0].next).toBe('fin')
+    const ids = new Set(saved.map((s) => s.id))
+    for (const s of saved) {
+      if (s.next != null) expect(ids.has(s.next as string)).toBe(true)
+      if (s.defaultNext != null) expect(ids.has(s.defaultNext as string)).toBe(true)
+      for (const b of s.branches ?? []) expect(ids.has(b.next as string)).toBe(true)
+    }
+  })
+
+  // Relecture #315 (point 2, N4/N5) : supprimer une étape ne change pas le sens métier en silence —
+  // un `next` explicite vise le successeur (le `next` de l'étape supprimée, sinon l'étape suivante),
+  // jamais une étape vers elle-même ; branches et `defaultNext` sont vidés, l'utilisateur choisit.
+  const openParcoursWith = async (steps: api.ParcoursStep[]) => {
+    vi.mocked(api.listParcours).mockResolvedValue([{ key: 'p', label: 'P', version: 1, steps: steps.length, updatedAt: 't', updatedBy: 'u' }])
+    vi.mocked(api.getParcours).mockResolvedValue({ key: 'p', label: 'P', version: 1, updatedAt: 't', updatedBy: 'u', definition: { ...definition, steps } })
+    vi.mocked(api.saveParcours).mockResolvedValue({ key: 'p', label: 'P', version: 2, definition, updatedAt: 't', updatedBy: 'u' })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="parcours-open-p"]').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  it('#315 : removing an ordinary step re-points explicit references and empties branches and defaultNext', async () => {
+    const q = (id: string, next: string | null = null): api.ParcoursStep =>
+      ({ id, kind: 'QUESTION', params: { schemaKey: 'avis' }, next, branches: [], defaultNext: null })
+    const wrapper = await openParcoursWith([
+      { id: 'appel', kind: 'CONNECTOR', params: { connectorInstanceId: 'i' }, next: 'fin', branches: [], defaultNext: null },
+      { id: 'choix', kind: 'DECISION', params: {}, next: null, defaultNext: 'appel', branches: [{ variable: 'avis', operator: 'EQ', value: 'oui', next: 'appel' }] },
+      q('milieu', 'appel'),
+      q('fin'),
+    ])
+    await wrapper.findAll('[data-testid="step-remove"]')[0].trigger('click')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = vi.mocked(api.saveParcours).mock.calls[0][2].steps
+    // le `next` explicite de l'étape supprimée devient le successeur des références
+    expect(saved.find((s) => s.id === 'milieu')?.next).toBe('fin')
+    // branches et `defaultNext` sont vidés : l'utilisateur choisit (le serveur refuse une valeur vide)
+    expect(saved.find((s) => s.id === 'choix')?.branches?.[0]?.next).toBe('')
+    expect(saved.find((s) => s.id === 'choix')?.defaultNext).toBe(null)
+  })
+
+  it('#315 : removing a step never leaves a self-reference and tells the user a next was cleared', async () => {
+    const q = (id: string, next: string | null = null): api.ParcoursStep =>
+      ({ id, kind: 'QUESTION', params: { schemaKey: 'avis' }, next, branches: [], defaultNext: null })
+    // a puis b(next a) : supprimer a rebrancherait b vers elle-même — la référence est vidée, avec un message.
+    const wrapper = await openParcoursWith([q('a'), q('b', 'a')])
+    await wrapper.findAll('[data-testid="step-remove"]')[0].trigger('click')
+    expect(wrapper.find('[data-testid="remove-next-hint"]').exists()).toBe(true)
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = vi.mocked(api.saveParcours).mock.calls[0][2].steps
+    expect(saved.map((s) => s.id)).toEqual(['b'])
+    expect(saved[0].next).toBe(null)
+  })
+
+  it('#315 : removing a DECISION clears its references for the user to choose', async () => {
+    const q = (id: string, next: string | null = null): api.ParcoursStep =>
+      ({ id, kind: 'QUESTION', params: { schemaKey: 'avis' }, next, branches: [], defaultNext: null })
+    const wrapper = await openParcoursWith([
+      q('avant', 'choix'),
+      { id: 'choix', kind: 'DECISION', params: {}, next: null, defaultNext: 'apres', branches: [{ variable: 'avis', operator: 'EQ', value: 'oui', next: 'apres' }] },
+      q('apres'),
+    ])
+    await wrapper.findAll('[data-testid="step-remove"]')[1].trigger('click')
+    expect(wrapper.find('[data-testid="remove-next-hint"]').exists()).toBe(true)
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = vi.mocked(api.saveParcours).mock.calls[0][2].steps
+    expect(saved.map((s) => s.id)).toEqual(['avant', 'apres'])
+    // une DECISION n'a pas de successeur évident : la référence explicite est vidée, l'utilisateur choisit
+    expect(saved[0].next).toBe(null)
+  })
+
+  it('#315 : an implicit predecessor takes the explicit next of the removed step', async () => {
+    const q = (id: string, next: string | null = null): api.ParcoursStep =>
+      ({ id, kind: 'QUESTION', params: { schemaKey: 'avis' }, next, branches: [], defaultNext: null })
+    // a (suite implicite), b (next explicite d), c, d : supprimer b — a reprend le next explicite de b, pas c.
+    const wrapper = await openParcoursWith([q('a'), q('b', 'd'), q('c'), q('d')])
+    await wrapper.findAll('[data-testid="step-remove"]')[1].trigger('click')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = vi.mocked(api.saveParcours).mock.calls[0][2].steps
+    expect(saved.map((s) => s.id)).toEqual(['a', 'c', 'd'])
+    expect(saved[0].next).toBe('d')
+  })
+
+  // Relecture #315 (point 1a) : le next explicite de l'étape supprimée peut boucler sur son prédécesseur implicite —
+  // lui poser ce next créerait une étape qui se vise elle-même : il reste null (« étape suivante »), avec un message.
+  it('#315 : an implicit predecessor never takes a next that loops back to itself', async () => {
+    const q = (id: string, next: string | null = null): api.ParcoursStep =>
+      ({ id, kind: 'QUESTION', params: { schemaKey: 'avis' }, next, branches: [], defaultNext: null })
+    // a (suite implicite), b (next explicite a) : supprimer b — a ne doit pas viser a.
+    const wrapper = await openParcoursWith([q('a'), q('b', 'a')])
+    await wrapper.findAll('[data-testid="step-remove"]')[1].trigger('click')
+    expect(wrapper.find('[data-testid="remove-next-hint"]').exists()).toBe(true)
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = vi.mocked(api.saveParcours).mock.calls[0][2].steps
+    expect(saved.map((s) => s.id)).toEqual(['a'])
+    expect(saved[0].next).toBe(null)
+  })
+
+  // Relecture #315 (point 1b) : une DECISION n'a jamais de next (le serveur le refuse) — ce n'est jamais un
+  // prédécesseur implicite : supprimer l'étape qui la suit ne lui pose pas de next qui bloquerait l'enregistrement.
+  it('#315 : a DECISION is never an implicit predecessor', async () => {
+    const q = (id: string, next: string | null = null): api.ParcoursStep =>
+      ({ id, kind: 'QUESTION', params: { schemaKey: 'avis' }, next, branches: [], defaultNext: null })
+    const wrapper = await openParcoursWith([
+      { id: 'choix', kind: 'DECISION', params: {}, next: null, defaultNext: 'b', branches: [{ variable: 'avis', operator: 'EQ', value: 'oui', next: 'b' }] },
+      q('b', 'c'),
+      q('c'),
+    ])
+    await wrapper.findAll('[data-testid="step-remove"]')[1].trigger('click')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = vi.mocked(api.saveParcours).mock.calls[0][2].steps
+    expect(saved.map((s) => s.id)).toEqual(['choix', 'c'])
+    expect(saved.find((s) => s.id === 'choix')?.next).toBe(null)
+    // ses références vers l'étape supprimée sont vidées : l'utilisateur choisit
+    expect(saved.find((s) => s.id === 'choix')?.defaultNext).toBe(null)
+    expect(saved.find((s) => s.id === 'choix')?.branches?.[0]?.next).toBe('')
+  })
+
+  // Relecture #315 (point 1, tournée complète) : quelle que soit l'étape supprimée, le graphe reste cohérent —
+  // aucune étape ne se vise elle-même, aucune référence morte, aucune DECISION avec un next.
+  it('#315 : after any removal the graph stays consistent', async () => {
+    const q = (id: string, next: string | null = null): api.ParcoursStep =>
+      ({ id, kind: 'QUESTION', params: { schemaKey: 'avis' }, next, branches: [], defaultNext: null })
+    const steps: api.ParcoursStep[] = [
+      q('a', 'b'),
+      { id: 'choix', kind: 'DECISION', params: {}, next: null, defaultNext: 'c', branches: [{ variable: 'avis', operator: 'EQ', value: 'oui', next: 'b' }] },
+      q('b', 'd'),
+      q('x'),
+      q('y', 'x'),
+      q('c'),
+      q('d', 'a'),
+    ]
+    for (let i = 0; i < steps.length; i++) {
+      // l'éditeur modifie la définition en place : chaque suppression part d'une copie profonde
+      const wrapper = await openParcoursWith(steps.map((s) => ({
+        ...s, params: { ...s.params }, branches: s.branches?.map((b) => ({ ...b })),
+      })))
+      await wrapper.findAll('[data-testid="step-remove"]')[i].trigger('click')
+      await wrapper.get('form').trigger('submit.prevent')
+      await flushPromises()
+      const saved = vi.mocked(api.saveParcours).mock.calls[0][2].steps
+      const ids = new Set(saved.map((s) => s.id))
+      expect(saved.length, `suppression #${i}`).toBe(steps.length - 1)
+      for (const s of saved) {
+        if (s.next != null) {
+          expect(ids.has(s.next) || s.next === 'end', `next de ${s.id} après la suppression #${i}`).toBe(true)
+          expect(s.next, `${s.id} ne se vise pas elle-même (#${i})`).not.toBe(s.id)
+        }
+        if (s.kind === 'DECISION') expect(s.next, `la DECISION ${s.id} n'a pas de next (#${i})`).toBe(null)
+        if (s.defaultNext != null) expect(ids.has(s.defaultNext), `defaultNext de ${s.id} (#${i})`).toBe(true)
+        for (const b of s.branches ?? []) {
+          if (b.next) expect(ids.has(b.next) || b.next === 'end', `branche de ${s.id} (#${i})`).toBe(true)
+        }
+      }
+    }
+  })
+
+  // Relecture #315 (N6) : « Mapper les sorties » n'est proposé que si l'étape porte une opération ou une requête —
+  // l'ancienne forme (instance seule) reste synchrone, il n'y a rien à mapper.
+  it('#315 : offers output mapping only when the step has an operation or a request', async () => {
+    const wrapper = await openParcoursWith([
+      { id: 'nu', kind: 'CONNECTOR', params: { connectorInstanceId: 'i' }, next: null, branches: [], defaultNext: null },
+    ])
+    expect(wrapper.find('[data-testid="add-output-mapping"]').exists()).toBe(false)
+  })
+
+  // #315, revue M4 : type d'instance inconnu (accès refusé) — la requête s'affiche au lieu d'être masquée.
+  it('#315 : shows the request when the connector type is unknown', async () => {
+    const uuid = (n: number) => `${'a'.repeat(8)}-${'b'.repeat(4)}-${'c'.repeat(4)}-${'d'.repeat(4)}-${'e'.repeat(10)}${n}`
+    vi.mocked(resolver.resolveValueSource).mockImplementation(async (source) =>
+      source === 'connectorInstances' ? [{ value: uuid(1), label: 'API utilisateurs' }] : [{ value: 'avis', label: 'Avis' }])
+    vi.mocked(admin.getConnector).mockRejectedValue(new Error('access denied'))
+    vi.mocked(api.listParcours).mockResolvedValue([{ key: 'p', label: 'P', version: 1, steps: 1, updatedAt: 't', updatedBy: 'u' }])
+    vi.mocked(api.getParcours).mockResolvedValue({
+      key: 'p', label: 'P', version: 1, updatedAt: 't', updatedBy: 'u',
+      definition: { ...definition, steps: [{ id: 'appel', kind: 'CONNECTOR', params: { connectorInstanceId: uuid(1) }, next: null, branches: [], defaultNext: null }] },
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="parcours-open-p"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="param-connectorRequest"]').exists()).toBe(true)
+  })
+
+  // #315, revue B3 : la requête écrite reste au changement d'instance, avec un indice, jusqu'à ce qu'elle soit retouchée.
+  it('#315 : keeps the written request when the instance changes and warns until it is edited', async () => {
+    const uuid = (n: number) => `${'a'.repeat(8)}-${'b'.repeat(4)}-${'c'.repeat(4)}-${'d'.repeat(4)}-${'e'.repeat(10)}${n}`
+    vi.mocked(resolver.resolveValueSource).mockImplementation(async (source, context) =>
+      source === 'connectorOperations' && (context as { instanceId: string }).instanceId === uuid(1)
+        ? [{ value: 'getUser', label: 'Get a user' }]
+        : source === 'connectorOperations'
+          ? null
+          : source === 'connectorInstances'
+            ? [{ value: uuid(1), label: 'API utilisateurs' }, { value: uuid(2), label: 'Stockage' }]
+            : [{ value: 'avis', label: 'Avis' }])
+    vi.mocked(admin.getConnector).mockImplementation(async (id: string) => ({ connectorType: id === uuid(1) ? 'http-rest' : 'document-storage' } as never))
+    vi.mocked(api.listParcours).mockResolvedValue([{ key: 'p', label: 'P', version: 1, steps: 1, updatedAt: 't', updatedBy: 'u' }])
+    vi.mocked(api.getParcours).mockResolvedValue({
+      key: 'p', label: 'P', version: 1, updatedAt: 't', updatedBy: 'u',
+      definition: { ...definition, steps: [{ id: 'appel', kind: 'CONNECTOR', params: { connectorInstanceId: uuid(1), connectorOperation: 'getUser', connectorRequest: "{'body': dossier.fields.adresse}" }, next: null, branches: [], defaultNext: null }] },
+    })
+    vi.mocked(api.saveParcours).mockResolvedValue({ key: 'p', label: 'P', version: 2, definition, updatedAt: 't', updatedBy: 'u' })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="parcours-open-p"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('select[data-testid="param-connectorInstanceId"]').setValue(uuid(2))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="stale-request-hint"]').exists()).toBe(true)
+    // Retoucher la requête fait disparaître l'indice.
+    await wrapper.get('[data-testid="param-connectorRequest"]').setValue("{'body': dossier.fields.autre}")
+    expect(wrapper.find('[data-testid="stale-request-hint"]').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = vi.mocked(api.saveParcours).mock.calls[0][2].steps[0]
+    expect(saved.params).toEqual({ connectorInstanceId: uuid(2), connectorRequest: "{'body': dossier.fields.autre}" })
+  })
+
+  // #315, revue B3 : un rechargement vide les caches d'instances et relit le contexte connecteur.
+  it('#315 : reload clears the connector caches and reads them again', async () => {
+    const uuid = (n: number) => `${'a'.repeat(8)}-${'b'.repeat(4)}-${'c'.repeat(4)}-${'d'.repeat(4)}-${'e'.repeat(10)}${n}`
+    vi.mocked(resolver.resolveValueSource).mockImplementation(async (source, context) =>
+      source === 'connectorOperations' && (context as { instanceId: string }).instanceId === uuid(1)
+        ? [{ value: 'getUser', label: 'Get a user' }]
+        : source === 'connectorInstances'
+          ? [{ value: uuid(1), label: 'API utilisateurs' }]
+          : [{ value: 'avis', label: 'Avis' }])
+    vi.mocked(admin.getConnector).mockResolvedValue({ connectorType: 'http-rest' } as never)
+    vi.mocked(api.listParcours).mockResolvedValue([{ key: 'p', label: 'P', version: 1, steps: 1, updatedAt: 't', updatedBy: 'u' }])
+    vi.mocked(api.getParcours).mockResolvedValue({
+      key: 'p', label: 'P', version: 1, updatedAt: 't', updatedBy: 'u',
+      definition: { ...definition, steps: [{ id: 'appel', kind: 'CONNECTOR', params: { connectorInstanceId: uuid(1) }, next: null, branches: [], defaultNext: null }] },
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="parcours-open-p"]').trigger('click')
+    await flushPromises()
+    expect(admin.getConnector).toHaveBeenCalledTimes(1)
+    wrapper.findComponent(ParcoursStepsEditor).vm.reload()
+    await flushPromises()
+    expect(admin.getConnector).toHaveBeenCalledTimes(2)
+    expect(resolver.resolveValueSource).toHaveBeenCalledWith('connectorOperations', { instanceId: uuid(1) })
   })
 })

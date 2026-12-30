@@ -265,3 +265,64 @@ test('E2E-SETUP-4 a template citing an unknown field warns but does not block th
   await expect(findings).toContainText('Courrier')
   await expect(findings.getByRole('link')).toHaveAttribute('href', '/admin/templates')
 })
+
+// #315 (D-PARCOURS-HTTP) : une étape connecteur `http-rest` choisit une opération du contrat et écrit sa requête.
+test('E2E-SETUP-5 a connector step picks a contract operation, writes its request and maps the outputs', async ({ page }) => {
+  await mockSession(page)
+  const type = { id: 't9', tenantId: 't', code: 'CONGE', label: 'Congé', workflowKey: 'conge', active: false, fieldDefinitions: [] }
+  const emptyPage = { content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 }
+  const instanceId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee01'
+  const connector = { id: instanceId, name: 'ERP', connectorType: 'http-rest', enabled: true }
+  const contract = { operations: [
+    { operationId: 'getUser', method: 'GET', pathTemplate: '/api/users/{id}', summary: null },
+    { operationId: 'dropTable', method: 'POST', pathTemplate: '/api/drop', summary: null },
+  ] }
+  let saved: { definition?: { steps?: { kind?: string; id?: string; next?: string | null; params?: Record<string, string> }[] } } | null = null
+
+  await page.route(/\/api\/(dossier-types|document-templates|notification-templates|parcours|user-groups|workflow-bpmn-deployments|admin\/drafts|task-question-schemas|connectors|connector-definitions)/, async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const method = request.method()
+    if (path === '/api/dossier-types') return route.fulfill(json({ ...emptyPage, content: [type] }))
+    if (path === '/api/dossier-types/CONGE/group-acl') return route.fulfill(json([]))
+    if (path === `/api/connectors/${instanceId}` && method === 'GET') return route.fulfill(json(connector))
+    if (path === `/api/connectors/${instanceId}/contract` && method === 'GET') return route.fulfill(json(contract))
+    if (path === '/api/connectors') return route.fulfill(json(emptyPage))
+    if (path === '/api/parcours/conge' && method === 'PUT') {
+      saved = request.postDataJSON()
+      return route.fulfill(json({ key: 'conge', version: 1, updatedAt: 't', updatedBy: 'u', ...saved }))
+    }
+    if (path === '/api/parcours/conge') return route.fulfill(json({ status: 404 }, 404))
+    if (path === '/api/parcours' || path === '/api/admin/drafts') return route.fulfill(json([]))
+    if (path === '/api/workflow-bpmn-deployments/conge/xml' || path === '/api/workflow-bpmn-deployments/info') return route.fulfill({ status: 204 })
+    return route.fulfill(json(emptyPage))
+  })
+  await page.route('**/api/bpmn-building-blocks/references/connectorInstances', (route) =>
+    route.fulfill(json([{ value: instanceId, label: 'ERP (http-rest)' }])))
+
+  await openApp(page)
+  await page.goto('/admin/setup/CONGE')
+  await page.getByTestId('setup-tab-steps').click()
+
+  await page.getByTestId('step-add').click()
+  await page.getByTestId('step-kind').selectOption('CONNECTOR')
+  await page.getByTestId('param-connectorInstanceId').selectOption(instanceId)
+  await expect(page.getByTestId('param-connectorOperation')).toBeVisible()
+  await page.getByTestId('param-connectorOperation').selectOption('getUser')
+  await page.getByTestId('param-connectorRequest').fill('{"body": {"name": dossier.fields.libelle}}')
+  await expect(page.getByTestId('connector-secrets-hint')).toContainText('connecteur')
+  // « Mapper les sorties » insère juste après une étape « Renseigner des champs ».
+  await page.getByTestId('add-output-mapping').click()
+  await expect(page.getByTestId('step-kind')).toHaveCount(2)
+  await page.getByTestId('setup-next').click()
+
+  // L'enregistrement part au clic : la réponse peut arriver après (attente par sondage).
+  await expect.poll(() => saved?.definition?.steps?.[0].params).toEqual({
+    connectorInstanceId: instanceId,
+    connectorOperation: 'getUser',
+    connectorRequest: '{"body": {"name": dossier.fields.libelle}}',
+  })
+  expect(saved?.definition?.steps?.[1].kind).toBe('MAP_FIELDS')
+  // Relecture #315 (point 1) : un `next` null reste null — l'étape insérée suit déjà dans l'ordre.
+  expect(saved?.definition?.steps?.[0].next).toBe(null)
+})

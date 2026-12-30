@@ -109,7 +109,9 @@ Haut ; elle confirme H1, M1, M3 et M4. Corrigés, avec un test de régression ch
 - Sans assignation par groupe ([#190](https://github.com/superjojo79/Myrmacta/issues/190)), toute personne qui a le droit EDIT
   peut prendre une tâche de validation.
 - Une étape « connecteur » d'un parcours (`ParcoursCompiler`) ne porte pas `connectorRequest` : vers une instance à `baseUrl`,
-  elle échoue à l'exécution, sans contrôle à la compilation.
+  elle échoue à l'exécution, sans contrôle à la compilation. *(Renvoi : limite devenue fausse — depuis #315
+  (`D-PARCOURS-HTTP`), l'étape « connecteur » d'un parcours porte `connectorOperation` et `connectorRequest`, compilés
+  vers les attributs du présent registre ; le texte ci-dessus reste celui d'avant #315.)*
 
 **Impacte :**
 - `docs/guides/GUIDE-CONCEPTION-BPMN.md` §4 et §7 ;

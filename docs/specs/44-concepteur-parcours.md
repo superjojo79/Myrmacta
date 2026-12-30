@@ -87,3 +87,91 @@ dossier à `CLOTURE` ; `allowedDossierStatuses` ne doit alors pas contenir `DRAF
 La saisie du dossier, des documents, des notifications et des étapes survit au changement d'onglet (`KeepAlive`). Des
 étapes non enregistrées bloquent la mise en service et le départ de l'assistant se confirme. Une connexion entrante reçoit
 `processKey` et `dossierTypeCode` du type.
+
+## 12. Requêtes HTTP dans le parcours (#315, lot 1)
+
+L'étape « Appeler un connecteur » porte, au-delà de `connectorInstanceId`, deux paramètres facultatifs :
+`connectorOperation` (identifiant d'une opération du contrat actif de l'instance, `[A-Za-z][A-Za-z0-9_]{0,63}`) et
+`connectorRequest` (**expression** LC2 de 2 000 caractères au plus, pas un JSON figé : ses valeurs acceptent les
+formules, ses clés sont des littéraux). Avec une opération, elle ne produit que `pathParams`, `query`, `headers` et `body` ; sans
+opération, elle porte aussi `method` et `path` — ou `url` pour une instance sans `baseUrl`. Le compilateur les écrit
+dans les attributs **existants** `flowable:connectorOperation` et `flowable:connectorRequest` : aucun chemin d'appel
+ni contrôle parallèle n'est créé. **Au déploiement**, la validation existante s'applique telle quelle (liste blanche
+`connectorOperations` = `<instance>/<opération>`, règles de blocs) : un parcours est refusé là où le BPMN équivalent
+l'est. **À l'exécution**, les contrôles habituels de l'appel s'appliquent : garde d'URL (`OutboundUrlGuard`),
+D-ORCH-BUILT-REQUEST-ONLY, en-têtes `Proxy-*` refusés, et authentification de l'instance — laquelle ne prime sur
+l'en-tête `Authorization` de l'appelant que si l'instance en a une ; en `STATIC_HEADER` sans valeur, celui de
+l'appelant est transmis. Un parcours enregistré sans ces paramètres compile octet pour octet comme avant (test figeant
+le XML produit).
+
+Aucun secret ne s'écrit dans le parcours : il reste dans la configuration du connecteur, et l'écran le dit. La requête
+est analysée comme un **arbre syntaxique** (un port du domaine, le même analyseur que l'évaluation des expressions),
+pas par un découpage textuel : un nom construit par concaténation, un échappement unicode ou un commentaire ne décale
+plus le contrôle. Il refuse les **formes reconnues** — pas tout secret possible — et le message nomme l'étape et la
+clé, jamais la valeur :
+
+- la **racine** est un objet littéral simple : un regroupement `{…}{…}`, un prédicat, un tri ou une condition qui
+  choisit l'objet est refusé — ses clés ne pourraient pas toutes être lues avant l'exécution ;
+- au **premier niveau**, chaque clé est un littéral pris dans une liste fermée : `method`, `path`, `pathParams`,
+  `query`, `headers`, `body`, `url` — et avec une opération, seulement les arguments du contrat (`pathParams`,
+  `query`, `headers`, `body` : la méthode et le chemin viennent du contrat, l'exécution les refuse déjà). La casse
+  canonique fait partie du contrat : `{'Path': '/users'}` est refusé, `Path` serait ignoré à l'exécution ;
+- sous `headers` (premier niveau seulement), chaque nom est un littéral : un nom calculé, ou un objet `headers`
+  lui-même calculé, est refusé ; un nom d'authentification ou de session (`Authorization`, `Proxy-Authorization`,
+  `Cookie`, `Set-Cookie` et les en-têtes de clé d'API usuels, sans tenir compte de la casse) est refusé quelle que
+  soit la valeur ;
+- `url` (premier niveau seulement) : identifiants (`schéma://…@…`) refusés sur les parties littérales ; un paramètre
+  de secret (`access_token`, `api_key`, `apikey`, `client_secret`, `password`, `refresh_token`, `secret`,
+  `secret_key`, `private_key`, `token`) n'accepte que la valeur lue du contexte qui le suit (`dossier`, `variables`,
+  `connectorResult` — le résultat d'un appel précédent — ou `now`) — `?api_key=` suivi d'une lecture passe, suivi
+  d'un littéral ou de rien est refusé ;
+- **partout dans l'arbre** — y compris dans un tableau, un bloc entre parenthèses, un appel, une condition ou un
+  `$merge`, dont les valeurs calculées portent leurs enfants — chaque clé d'objet est un littéral (une clé calculée
+  pourrait s'évaluer en nom de secret), et une clé de secret courante (`password`, `client_secret`, `secret`,
+  `secret_key`, `private_key`, `api_key`, `apikey`, `access_token`, `refresh_token`, `token`) est refusée si sa
+  valeur contient un littéral — texte, nombre ou booléen — sans rien lire du contexte (`dossier`, `variables`,
+  `connectorResult`, `now`) ; une valeur lue passe, le parcours ne la porte pas.
+
+Seules les **clés** sont visées : `{'body': {'category': 'cookie'}}` ou `{'body': {'note': 'see git://x@y'}}` passent —
+et donc `{'body': {'secret': 'false'}}` est refusé : le contrôle ne lit pas la valeur d'une clé de secret, même pour
+écrire « false ». La même fonction s'applique à l'enregistrement, à la compilation et à l'import ; un parcours
+existant reste lisible après un refus, et l'import bloque l'entrée fautive sans erreur. Limites assumées :
+`headers` et `url` ne sont contrôlés qu'au premier niveau — plus bas, `headers` n'est qu'une clé ordinaire et seule la
+règle des clés de secret s'applique — et la valeur d'une clé ordinaire n'est pas inspectée au-delà de cette règle.
+Deux formes passent aussi (relecture de sécurité, issue séparée si besoin) : un littéral accolé à une lecture sous une
+clé de secret (`{'body': {'password': 's3cr' & dossier.fields.x}}` — la valeur lit aussi le dossier), et un nom de
+paramètre d'URL coupé en deux littéraux (`'?api_' & 'key=…'`). Les listes de noms (en-têtes, clés, paramètres) ne sont
+pas exhaustives. La documentation ne promet que le refus des formes reconnues, jamais l'absence de tout secret.
+
+Une étape qui porte une opération ou une requête est compilée **asynchrone** (`flowable:async="true"`), comme
+l'activité qui la suit directement (question, décision, attente, clôture ou fin) : un échec en aval échoue dans son
+propre job et ne rejoue jamais l'appel — un `POST` n'est pas rejoué sans décision humaine. L'échec de l'appel
+lui-même n'est **pas retenté** : le compilateur pose `R1/PT0S` (`flowable:failedJobRetryTimeCycle`) sur la seule étape
+d'appel — un seul envoi (pas de nouvelle tentative automatique après un échec), puis lettre morte visible comme
+incident dans l'administration, relançable à la main. Un arrêt du serveur pendant l'appel, ou un verrou de job expiré,
+peut néanmoins réexécuter l'étape : ce cas n'est pas testé. La
+relance manuelle **renvoie le `POST`** : après un délai dépassé, vérifier d'abord chez le destinataire si le premier
+appel a abouti. Un BPMN écrit à la main garde les trois tentatives par défaut s'il ne pose pas cet élément. Les étapes
+sans opération ni requête, y compris celles qui les suivent, restent octet pour octet identiques.
+
+L'opération ne s'affiche que si l'instance choisie a un contrat actif (une valeur déjà enregistrée reste visible et
+corrigible), la requête si l'instance est `http-rest` — ou de type inconnu, quand la lecture de l'instance est refusée.
+Changer d'instance efface l'opération devenue sans objet, sur l'événement de changement du sélecteur ; la requête
+écrite reste, avec un indice qu'elle visait l'instance précédente, jusqu'à ce qu'elle soit retouchée. Le mappage des
+sorties reste l'étape « Renseigner des champs » existante lisant `connectorResult.json` (§88) : un bouton « Mapper les
+sorties de cette étape », sur une étape qui porte une opération ou une requête, l'insère juste après l'appel — la
+solution la plus simple, puisqu'un connecteur appelé expose déjà son résultat à l'étape suivante ; le `next` de l'étape
+insérée reste `null` s'il l'était, et supprimer une étape ne laisse aucune référence morte (le `next` explicite vise
+le successeur de l'étape supprimée, les `branches` et `defaultNext` sont vidés — l'utilisateur choisit).
+
+Tests de référence : `ParcoursCompilerTest` (attributs produits, XML d'avant figé octet pour octet, refus des formes
+de secret reconnues, asynchrone de l'appel et de son successeur), `JsonataConnectorRequestParserTest` (arbre ;
+contre-vérification : les clés vues par l'analyse couvrent celles que le moteur produit sur chaque contournement
+connu), `ParcoursConnectorProcessIT` (vrai moteur et faux serveur local : la requête construite part, la réponse se
+mappe ; une opération hors contrat est refusée au déploiement ; un échec en aval n'escalade jamais en rejeu du
+`POST` ; un appel en échec n'est envoyé qu'une fois puis devient un incident relançable par la vraie interface
+d'incidents ; une requête imbriquée à saturation est refusée proprement à l'enregistrement ; le parcours passe par la
+compilation puis la publication réelles), `ParcoursArtifactsTest` (l'import bloque une requête trop imbriquée sans
+erreur), `ParcoursView.spec.ts` (opérations proposées, effacement au changement d'instance, indice de requête
+périmée, mappage inséré et suppressions sans référence morte, requête visible quand le type d'instance est inconnu)
+et `e2e/pilotage-mise-en-service.spec.ts` (E2E-SETUP-5).

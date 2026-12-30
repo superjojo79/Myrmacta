@@ -41,6 +41,10 @@ import org.mockito.ArgumentCaptor;
 /** TODO §88 (LC5) — gestion des parcours : rôle, version attendue, définition toujours compilable. */
 class ManageParcoursUseCaseImplTest {
 
+    /** Analyse vide : ces tests ne portent pas sur le contenu des requêtes (#315). */
+    private static final be.myrmacta.domain.parcours.port.out.ConnectorRequestParser PARSER =
+            expression -> new be.myrmacta.domain.parcours.model.RequestNode.Obj(java.util.List.of());
+
     private static final Instant NOW = Instant.parse("2026-12-04T10:00:00Z");
     private static final Instant BEFORE = Instant.parse("2026-01-01T00:00:00Z");
     private static final AccessContext.User ADMIN = AccessContext.user("alice", Set.of("TENANT_ADMIN"));
@@ -62,7 +66,7 @@ class ManageParcoursUseCaseImplTest {
     void setUp() {
         repository = mock(ParcoursRepository.class);
         when(repository.save(any(), any())).thenReturn(true);
-        useCase = new ManageParcoursUseCaseImpl("t1", Clock.fixed(NOW, ZoneOffset.UTC), new TenantAdminGuard(), repository);
+        useCase = new ManageParcoursUseCaseImpl("t1", Clock.fixed(NOW, ZoneOffset.UTC), new TenantAdminGuard(), repository, PARSER);
     }
 
     private static Parcours stored(int version) {
@@ -192,10 +196,10 @@ class ManageParcoursUseCaseImplTest {
     @Test
     void requiresItsCollaborators() {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        assertThatThrownBy(() -> new ManageParcoursUseCaseImpl(null, clock, new TenantAdminGuard(), repository))
+        assertThatThrownBy(() -> new ManageParcoursUseCaseImpl(null, clock, new TenantAdminGuard(), repository, PARSER))
                 .hasMessage("tenantId");
-        assertThatThrownBy(() -> new ManageParcoursUseCaseImpl("t", null, new TenantAdminGuard(), repository)).hasMessage("clock");
-        assertThatThrownBy(() -> new ManageParcoursUseCaseImpl("t", clock, null, repository)).hasMessage("guard");
-        assertThatThrownBy(() -> new ManageParcoursUseCaseImpl("t", clock, new TenantAdminGuard(), null)).hasMessage("repository");
+        assertThatThrownBy(() -> new ManageParcoursUseCaseImpl("t", null, new TenantAdminGuard(), repository, PARSER)).hasMessage("clock");
+        assertThatThrownBy(() -> new ManageParcoursUseCaseImpl("t", clock, null, repository, PARSER)).hasMessage("guard");
+        assertThatThrownBy(() -> new ManageParcoursUseCaseImpl("t", clock, new TenantAdminGuard(), null, PARSER)).hasMessage("repository");
     }
 }

@@ -111,9 +111,10 @@ activé — corriger le modèle (le lien « Corriger » ouvre l'éditeur de mod�
 accepte les champs non déclarés ne reçoit pas cet avertissement.
 
 L'assistant n'enregistre rien de propre : on le reprend à tout moment en choisissant le type dans la liste. Il ne modifie
-pas un processus qui ne vient pas d'un parcours (éditeur BPMN) ; il contrôle et active alors seulement le type. Les
-La requête ou l'opération de contrat d'un connecteur `http-rest` et les minuteurs posés sur une tâche (rappel,
-expiration) ne s'expriment pas dans un parcours : ils se règlent dans l'éditeur BPMN.
+pas un processus qui ne vient pas d'un parcours (éditeur BPMN) ; il contrôle et active alors seulement le type.
+Dans un parcours, une étape « Appeler un connecteur » choisit une opération du contrat de son instance et écrit la
+requête ; aucun secret ne s'y écrit, ils se règlent dans la configuration du connecteur. Les minuteurs posés sur une
+tâche (rappel, expiration), eux, ne s'expriment pas dans un parcours : ils se règlent dans l'éditeur BPMN.
 
 ### Création manuelle
 

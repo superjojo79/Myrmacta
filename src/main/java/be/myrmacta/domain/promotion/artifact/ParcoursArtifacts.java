@@ -4,6 +4,7 @@ import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.parcours.ParcoursCompiler;
 import be.myrmacta.domain.parcours.model.Parcours;
 import be.myrmacta.domain.parcours.port.in.ManageParcoursUseCase;
+import be.myrmacta.domain.parcours.port.out.ConnectorRequestParser;
 import be.myrmacta.domain.parcours.port.out.ParcoursRepository;
 import be.myrmacta.domain.promotion.model.ArtifactType;
 import be.myrmacta.domain.promotion.model.BundleEntry;
@@ -30,18 +31,21 @@ public final class ParcoursArtifacts {
     private final ParcoursRepository parcours;
     private final ManageParcoursUseCase manage;
     private final WorkflowDeploymentPort deployment;
+    private final ConnectorRequestParser requestParser;
 
     public ParcoursArtifacts(
             String tenantId,
             ArtifactCodec codec,
             ParcoursRepository parcours,
             ManageParcoursUseCase manage,
-            WorkflowDeploymentPort deployment) {
+            WorkflowDeploymentPort deployment,
+            ConnectorRequestParser requestParser) {
         this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
         this.codec = Objects.requireNonNull(codec, "codec");
         this.parcours = Objects.requireNonNull(parcours, "parcours");
         this.manage = Objects.requireNonNull(manage, "manage");
         this.deployment = Objects.requireNonNull(deployment, "deployment");
+        this.requestParser = Objects.requireNonNull(requestParser, "requestParser");
     }
 
     public List<BundleEntry> export() {
@@ -67,7 +71,7 @@ public final class ParcoursArtifacts {
         PromotionSupport.requireSameKey(entry, doc.key());
         try {
             // mêmes contrôles qu'un enregistrement : clé, libellé, graphe compilable
-            ParcoursCompiler.compile(doc.key(), doc.label(), doc.definition(), key -> null);
+            ParcoursCompiler.compile(doc.key(), doc.label(), doc.definition(), key -> null, requestParser);
         } catch (RuntimeException e) {
             return new PlanEntry(entry.type(), entry.key(), PlanAction.BLOCKED, PromotionSupport.cap(e.getMessage()));
         }

@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import be.myrmacta.domain.dossier.model.DossierStatus;
 import be.myrmacta.domain.parcours.model.CompiledParcours;
 import be.myrmacta.domain.parcours.model.InvalidParcoursException;
+import be.myrmacta.domain.parcours.port.out.ConnectorRequestParser;
+import be.myrmacta.infrastructure.expression.JsonataConnectorRequestParser;
 import be.myrmacta.domain.parcours.model.ParcoursDefinition;
 import be.myrmacta.domain.parcours.model.ParcoursDefinition.Branch;
 import be.myrmacta.domain.parcours.model.ParcoursDefinition.Kind;
@@ -28,6 +30,14 @@ import org.w3c.dom.Element;
 /** TODO §88 (LC5) — compilation d'un parcours en BPMN : déterminisme, constructions, refus, avertissements. */
 class ParcoursCompilerTest {
 
+    /**
+     * Le vrai analyseur d'infrastructure, avec la validation bornée du moteur d'expressions (relecture #315, N8) :
+     * le contrôle « aucun secret » se vérifie de bout en bout (#315 H1), regex et profondeur compris.
+     */
+    private static final ConnectorRequestParser PARSER = new JsonataConnectorRequestParser(
+            new be.myrmacta.infrastructure.expression.JsonataExpressionEngine(
+                    be.myrmacta.domain.expression.model.ExpressionLimits.DEFAULTS, java.time.Clock.systemUTC()));
+
     private static final List<WorkflowStatusDefinition> STATUSES = List.of(
             new WorkflowStatusDefinition("OUVERT", "Ouvert", true, StatusOutcome.NONE),
             new WorkflowStatusDefinition("VALIDE", "Validé", false, StatusOutcome.COMPLETED));
@@ -41,7 +51,7 @@ class ParcoursCompilerTest {
     }
 
     private static CompiledParcours compile(ParcoursDefinition d) {
-        return ParcoursCompiler.compile("sinistre", "Sinistre", d, key -> Set.of("avis", "montant"));
+        return ParcoursCompiler.compile("sinistre", "Sinistre", d, key -> Set.of("avis", "montant"), PARSER);
     }
 
     private static Document parse(String xml) throws Exception {
@@ -210,6 +220,347 @@ class ParcoursCompilerTest {
                 .contains("${fieldMappingTask}").contains("${updateWorkflowLinkStatusTask}").contains("flowable:targetWorkflowStatus=\"VALIDE\"")
                 .contains("${updateDossierStatusTask}").contains("flowable:targetDossierStatus=\"CLOTURE\"")
                 .contains("<timeDuration>P2D</timeDuration>");
+    }
+
+    /** TODO §88/#315 — l'étape CONNECTOR porte l'opération du contrat et la requête construite (D-PARCOURS-HTTP). */
+    @Test
+    void aConnectorStepCarriesTheContractOperationAndTheBuiltRequest() {
+        String xml = compile(definition(
+                step("q", Kind.QUESTION, Map.of("schemaKey", "avis")),
+                step("c", Kind.CONNECTOR, Map.of(
+                        "connectorInstanceId", "123e4567-e89b-12d3-a456-426614174000",
+                        "connectorOperation", "createUser",
+                        "connectorRequest", "{'body': {'name': dossier.fields.nom}}")),
+                step("s", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE")))).xml();
+        assertThat(xml).contains("flowable:connectorInstanceId=\"123e4567-e89b-12d3-a456-426614174000\""
+                + " flowable:connectorOperation=\"createUser\""
+                + " flowable:connectorRequest=\"{'body': {'name': dossier.fields.nom}}\"");
+    }
+
+    /** Un parcours enregistré avant ces paramètres compile octet pour octet comme avant (D-PARCOURS-HTTP). */
+    @Test
+    void aConnectorStepWithoutOperationOrRequestCompilesByteForByteAsBefore() {
+        String xml = compile(definition(
+                step("saisie", Kind.QUESTION, Map.of("schemaKey", "avis")),
+                new Step("appel", "Appeler l'annuaire", Kind.CONNECTOR,
+                        Map.of("connectorInstanceId", "123e4567-e89b-12d3-a456-426614174000"), null, null, null),
+                step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE")))).xml();
+        assertThat(xml).isEqualTo("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                             xmlns:flowable="http://flowable.org/bpmn"
+                             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                             xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                             xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                             xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                             targetNamespace="http://myrmacta/parcours">
+                  <process id="sinistre" name="Sinistre" isExecutable="true">
+                    <startEvent id="start" name="Début"/>
+                    <userTask id="saisie" name="saisie" flowable:formKey="user-question:avis"/>
+                    <serviceTask id="appel" name="Appeler l'annuaire" flowable:delegateExpression="${connectorServiceTask}" flowable:connectorInstanceId="123e4567-e89b-12d3-a456-426614174000"/>
+                    <serviceTask id="fin" name="fin" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="VALIDE"/>
+                    <endEvent id="end" name="Fin"/>
+                    <sequenceFlow id="flow_start_saisie" sourceRef="start" targetRef="saisie"/>
+                    <sequenceFlow id="flow_saisie_appel" sourceRef="saisie" targetRef="appel"/>
+                    <sequenceFlow id="flow_appel_fin" sourceRef="appel" targetRef="fin"/>
+                    <sequenceFlow id="flow_fin_end" sourceRef="fin" targetRef="end"/>
+                  </process>
+                  <bpmndi:BPMNDiagram id="BPMNDiagram_sinistre">
+                    <bpmndi:BPMNPlane id="BPMNPlane_sinistre" bpmnElement="sinistre">
+                      <bpmndi:BPMNShape id="Shape_start" bpmnElement="start">
+                        <dc:Bounds x="40" y="182" width="36" height="36"/>
+                      </bpmndi:BPMNShape>
+                      <bpmndi:BPMNShape id="Shape_saisie" bpmnElement="saisie">
+                        <dc:Bounds x="136" y="160" width="100" height="80"/>
+                      </bpmndi:BPMNShape>
+                      <bpmndi:BPMNShape id="Shape_appel" bpmnElement="appel">
+                        <dc:Bounds x="296" y="160" width="100" height="80"/>
+                      </bpmndi:BPMNShape>
+                      <bpmndi:BPMNShape id="Shape_fin" bpmnElement="fin">
+                        <dc:Bounds x="456" y="160" width="100" height="80"/>
+                      </bpmndi:BPMNShape>
+                      <bpmndi:BPMNShape id="Shape_end" bpmnElement="end">
+                        <dc:Bounds x="616" y="182" width="36" height="36"/>
+                      </bpmndi:BPMNShape>
+                      <bpmndi:BPMNEdge id="Edge_flow_start_saisie" bpmnElement="flow_start_saisie">
+                        <di:waypoint x="76" y="200"/>
+                        <di:waypoint x="136" y="200"/>
+                      </bpmndi:BPMNEdge>
+                      <bpmndi:BPMNEdge id="Edge_flow_saisie_appel" bpmnElement="flow_saisie_appel">
+                        <di:waypoint x="236" y="200"/>
+                        <di:waypoint x="296" y="200"/>
+                      </bpmndi:BPMNEdge>
+                      <bpmndi:BPMNEdge id="Edge_flow_appel_fin" bpmnElement="flow_appel_fin">
+                        <di:waypoint x="396" y="200"/>
+                        <di:waypoint x="456" y="200"/>
+                      </bpmndi:BPMNEdge>
+                      <bpmndi:BPMNEdge id="Edge_flow_fin_end" bpmnElement="flow_fin_end">
+                        <di:waypoint x="556" y="200"/>
+                        <di:waypoint x="616" y="200"/>
+                      </bpmndi:BPMNEdge>
+                    </bpmndi:BPMNPlane>
+                  </bpmndi:BPMNDiagram>
+                </definitions>
+                """);
+    }
+
+    @Test
+    void aConnectorStepRefusesAMalformedOperationOrAnOverlongRequest() {
+        assertThatThrownBy(() -> compile(definition(step("c", Kind.CONNECTOR,
+                Map.of("connectorInstanceId", "123e4567-e89b-12d3-a456-426614174000", "connectorOperation", "create user")))))
+                .isInstanceOf(InvalidParcoursException.class)
+                .hasMessageContaining("step c").hasMessageContaining("letters, digits or _");
+        assertThatThrownBy(() -> compile(definition(step("c", Kind.CONNECTOR,
+                Map.of("connectorInstanceId", "123e4567-e89b-12d3-a456-426614174000", "connectorRequest", "a".repeat(2001))))))
+                .isInstanceOf(InvalidParcoursException.class)
+                .hasMessageContaining("step c").hasMessageContaining("2000");
+        assertThatThrownBy(() -> compile(definition(step("c", Kind.CONNECTOR,
+                Map.of("connectorInstanceId", "123e4567-e89b-12d3-a456-426614174000", "foo", "bar")))))
+                .isInstanceOf(InvalidParcoursException.class)
+                .hasMessageContaining("does not apply");
+    }
+
+    /** Aucun secret dans le parcours (D-PARCOURS-HTTP) : en-tête d'authentification littéral, URL avec identifiants. */
+    @Test
+    void aConnectorStepRefusesSecretObjectKeysAndUrlsWithCredentials() {
+        Map<String, String> base = Map.of("connectorInstanceId", "123e4567-e89b-12d3-a456-426614174000");
+        // Seules les CLÉS d'objet sont visées (#315) : un en-tête, un paramètre de requête ou une clé d'API, où qu'ils
+        // apparaissent dans la requête ; pas une simple valeur qui porterait le même mot.
+        for (String request : List.of(
+                "{'headers': {'Authorization': 'Bearer eyJhbGciOiJIUzI1'}}",
+                "{'headers': {'authorization': 'Bearer x'}}",
+                "{'headers': {'PROXY-AUTHORIZATION': 'Basic dXNlcjpwYXNz'}}",
+                "{'headers': {'Cookie': 'SESSIONID=secret123'}}",
+                "{'headers': {'Set-Cookie': 'a=b'}}",
+                "{'headers': {'X-Api-Key': 'kh9zz'}}",
+                "{'headers': {'api-key': 'kh9zz'}}",
+                "{'headers': {'X-Auth-Token': 'tok'}}",
+                "{'headers': {'X-Access-Token': 'tok'}}",
+                "{'headers': {'Private-Token': 'tok'}}",
+                "{'headers': {'X-Gitlab-Token': 'tok'}}",
+                "{'headers': {'X-Vault-Token': 'tok'}}",
+                "{'headers': {'X-Functions-Key': 'k'}}",
+                "{'headers': {'Ocp-Apim-Subscription-Key': 'k'}}",
+                "{'headers': {'\\u0041uthorization': 'Bearer x'}}",
+                "{'query': {'access_token': 'tok'}}",
+                "{'query': {'api_key': 'k'}}",
+                "{'query': {'apikey': 'k'}}",
+                "{'query': {'client_secret': 'cs'}}",
+                "{'url': 'https://alice:s3cret@example.com/api'}",
+                "{'body': {'name': 'Ada'}, 'url': 'https://user:pass@host/x'}",
+                // contournements prouvés par la revue de sécurité (#315 H1) : commentaire, nom construit
+                "/* l'appel */ {'headers': {'Authorization': 'Bearer x'}}",
+                "{'headers': {'Author' & 'ization': 'Bearer x'}}",
+                "{'headers': {'Author\\u0069zation': 'Bearer x'}}",
+                // objet headers calculé : aucun nom ne peut être vérifié
+                "{'headers': (dossier.requestHeaders)}",
+                // paramètre de secret dans l'URL littérale
+                "{'url': 'https://example.com/api?api_key=kh9zz'}",
+                "{'url': 'https://example.com/api?client_secret=cs&x=1'}",
+                "{'url': 'https://example.com/' & dossier.path & '?access_token=tok'}",
+                // mêmes noms que les clés de secret pour les paramètres d'URL (revue #315, point 4)
+                "{'url': 'https://example.com/api?refresh_token=tok'}",
+                "{'url': 'https://example.com/api?secret=s'}",
+                "{'url': 'https://example.com/api?secret_key=s'}",
+                "{'url': 'https://example.com/api?private_key=k'}",
+                // relecture #315 (point 4) : trous de l'arbre — un littéral dans un tableau, entre parenthèses,
+                // dans un appel, une condition ou un $merge reste un secret écrit dans le parcours
+                "{'body': [{'password': 'x'}]}",
+                "{'body': {'password': ('x')}}",
+                "{'body': {'password': ['x']}}",
+                "{'body': {'password': $string('x')}}",
+                "{'body': {'password': c ? 'x' : 'y'}}",
+                "{'body': $merge([{'password': 'x'}])}",
+                "{'body': {'api_key': ('k' & 'ey')}}",
+                "{'url': ('https://alice:s3cret@example.com/api')}",
+                "{'url': ('https://example.com/api?api_key=kh9zz')}",
+                // la racine doit être un objet littéral : un objet choisi par une condition ne peut pas être vérifié
+                "c ? {'body': {'password': 'x'}} : {'body': {}}",
+                // relecture #315 (N1/N2) : regroupement d'objets à la racine ou sous headers, clé de premier
+                // niveau calculée — la liste blanche des clés ne peut pas être contournée
+                "{'a':'b'}{'headers': {'Authorization': 'Bearer eyJhbGciOiJIUzI1'}}",
+                "{'headers': {'A':'b'}{'Authorization': 'Bearer eyJhbGciOiJIUzI1'}}",
+                "{'head' & 'ers': {'Authorization': 'Bearer x'}}",
+                // la casse canonique fait partie du contrat : « Path » serait ignoré à l'exécution
+                "{'Path': '/users'}",
+                // une clé calculée au fond de l'arbre pourrait s'évaluer en nom de secret : refusée partout
+                "{'body': {'pass' & 'word': 'x'}}",
+                // relecture #315 (N8) : un nombre littéral sous une clé de secret, la clé et le paramètre « token »
+                "{'password': 123456}",
+                "{'token': 'tok'}",
+                "{'body': {'password': 123456}}",
+                "{'body': {'token': 'tok'}}",
+                "{'url': 'https://example.com/api?token=tok'}",
+                // relecture #315 (point 4) : un paramètre d'URL sans valeur ou suivi d'un littéral
+                "{'url': 'https://example.com/api?api_key='}",
+                "{'url': 'https://example.com/api?api_key=' & 'kh9zz'}",
+                "{'url': 'https://u:' & 'p@example.com/api'}",
+                // un objet littéral sous une clé de secret porte aussi un littéral en clair
+                "{'body': {'password': {'a': 'x'}}}",
+                // limite assumée et documentée (N7) : la clé « secret » reste refusée, même pour « false »
+                "{'body': {'secret': 'false'}}")) {
+            Map<String, String> params = new HashMap<>(base);
+            params.put("connectorRequest", request);
+            assertThatThrownBy(() -> compile(definition(step("c", Kind.CONNECTOR, params))))
+                    .as("refusé : %s", request)
+                    .isInstanceOf(InvalidParcoursException.class)
+                    .hasMessageContaining("step c")
+                    .hasMessageContaining("connector configuration")
+                    .hasMessageNotContaining("eyJhbGciOiJIUzI1").hasMessageNotContaining("s3cret")
+                    .hasMessageNotContaining("secret123").hasMessageNotContaining("kh9zz");
+        }
+        // une valeur ordinaire qui porte le même mot qu'un en-tête n'est pas un secret : elle passe
+        for (String request : List.of(
+                "{'body': {'type': 'cookie'}}",
+                "{'body': {'grant_type': 'authorization'}}",
+                "{'headers': {'X-Custom': 'ok'}, 'url': 'https://example.com/api'}",
+                // une valeur qui ressemble à un secret n'en est pas un : seule la clé compte (#315 H1)
+                "{'body': {'kind': 'Authorization'}}",
+                "{'body': {'note': 'see git://x@y'}}",
+                // une valeur lue dans le dossier n'est pas un secret du parcours
+                "{'query': {'api_key': dossier.fields.apiKey}}",
+                "{'body': {'password': dossier.fields.pw}}",
+                // relecture #315 (point 4) : un littéral à côté d'une lecture du dossier passe (préfixe, suffixe)
+                "{'body': {'password': dossier.fields.pw & '-x'}}",
+                "{'query': {'api_key': 'k' & dossier.fields.apiKey}}",
+                "{'body': {'password': variables.pw}}",
+                // relecture #315 (N7) : sous le premier niveau, « headers » n'est qu'une clé ordinaire
+                "{'body': {'headers': dossier.fields.k}}",
+                "{'body': {'headers': {'cookie': 'oui'}}}",
+                // un paramètre d'URL suivi d'une valeur lue du dossier passe (N7)
+                "{'url': 'https://h/x?api_key=' & dossier.fields.k}",
+                // relecture #315 (point 3) : une valeur lue du résultat d'un appel précédent ou de l'horloge n'est pas
+                // un secret du parcours — un paramètre de secret l'accepte, au même titre qu'une lecture du dossier
+                "{'url': 'https://h/x?token=' & connectorResult.json.token}",
+                "{'url': 'https://h/x?api_key=' & now}",
+                "{'url': 'https://example.com/api'}")) {
+            Map<String, String> params = new HashMap<>(base);
+            params.put("connectorRequest", request);
+            assertThat(compile(definition(step("c", Kind.CONNECTOR, params))).xml())
+                    .as("accepté : %s", request)
+                    .contains("flowable:connectorRequest=\""
+                            + request.replace("&", "&amp;").replace("\"", "&quot;") + "\"");
+        }
+        // relecture #315 (N1) : avec une opération, seuls les arguments du contrat sont permis — la méthode et le
+        // chemin viennent du contrat (l'exécution les refuse déjà : ExecuteContractOperationUseCase)
+        for (String request : List.of("{'method': 'POST'}", "{'path': '/users'}", "{'url': 'https://example.com/api'}")) {
+            Map<String, String> params = new HashMap<>(base);
+            params.put("connectorOperation", "createUser");
+            params.put("connectorRequest", request);
+            assertThatThrownBy(() -> compile(definition(step("c", Kind.CONNECTOR, params))))
+                    .as("refusé avec opération : %s", request)
+                    .isInstanceOf(InvalidParcoursException.class)
+                    .hasMessageContaining("step c")
+                    .hasMessageContaining("contract");
+        }
+        // relecture #315 (N8) : la validation bornée du moteur d'expressions s'applique aussi à la requête —
+        // une regex littérale y est refusée, et une imbrication trop profonde ne fait pas tomber le serveur (N3)
+        for (String request : List.of("{'a': /x/}", "[".repeat(999) + "]".repeat(999))) {
+            Map<String, String> params = new HashMap<>(base);
+            params.put("connectorRequest", request);
+            assertThatThrownBy(() -> compile(definition(step("c", Kind.CONNECTOR, params))))
+                    .as("refusé par les bornes du moteur : %s", request.substring(0, Math.min(40, request.length())))
+                    .isInstanceOf(InvalidParcoursException.class)
+                    .hasMessageContaining("step c");
+        }
+    }
+
+    /**
+     * Revue de sécurité #315 (H2) — rejeu d'un POST : l'étape CONNECTOR qui porte une opération ou une requête est
+     * asynchrone, et l'activité qui la suit directement aussi. L'appel est validé dans sa propre transaction : un échec
+     * en aval (mapping, contrôle du statut) relance cette activité seule, jamais l'appel. Un POST n'est rejoué que par
+     * la politique de reprise du moteur (3 tentatives, puis incident — voir le registre §194).
+     */
+    @Test
+    void aConnectorCallAndItsDirectSuccessorAreAsyncWhateverFollows() {
+        String instance = "123e4567-e89b-12d3-a456-426614174000";
+        Map<String, String> call = Map.of("connectorInstanceId", instance, "connectorOperation", "createUser");
+        // l'appel porte l'attribut, quel que soit son successeur direct : tâche humaine, passerelle, attente, fin, clôture
+        for (ParcoursDefinition def : List.of(
+                definition(new Step("appel", "Appel", Kind.CONNECTOR, call, "suite", null, null),
+                        step("suite", Kind.QUESTION, Map.of("schemaKey", "avis"))),
+                definition(new Step("appel", "Appel", Kind.CONNECTOR, call, "choix", null, null),
+                        new Step("choix", "Choix", Kind.DECISION, Map.of(), null,
+                                List.of(new Branch("avis", Operator.EQ, "oui", "fin")), "fin"),
+                        step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE"))),
+                definition(new Step("appel", "Appel", Kind.CONNECTOR, call, "attente", null, null),
+                        new Step("attente", "Attente", Kind.WAIT, Map.of("duration", "PT24H"), "fin", null, null),
+                        step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE"))),
+                definition(new Step("appel", "Appel", Kind.CONNECTOR, call, "fin", null, null),
+                        step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE"))),
+                new ParcoursDefinition(STATUSES, List.of(DossierStatus.OUVERT), null,
+                        List.of(new Step("appel", "Appel", Kind.CONNECTOR, call, "fin", null, null),
+                                step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE"))),
+                        null, true))) {
+            String xml = compile(def).xml();
+            // l'appel et son successeur direct (tâche humaine, passerelle, attente, fin ou clôture) sont asynchrones
+            assertThat(xml).as("%s", def).contains("flowable:connectorOperation=\"createUser\" flowable:async=\"true\"");
+            assertThat(countAsync(xml)).as("appel + successeur direct : %s", xml).isEqualTo(2);
+        }
+        // une requête sans opération obtient la même garde
+        String request = compile(definition(new Step("appel", "Appel", Kind.CONNECTOR,
+                Map.of("connectorInstanceId", instance, "connectorRequest", "{'path': '/users', 'method': 'GET'}"),
+                "fin", null, null),
+                step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE")))).xml();
+        assertThat(request).contains("flowable:async=\"true\"");
+        assertThat(countAsync(request)).isEqualTo(2);
+    }
+
+    /**
+     * Revue de sécurité #315 (point 5) — un appel asynchrone n'est pas rejoué automatiquement : une seule tentative
+     * (R1/PT0S), puis lettre morte visible en incident et relançable à la main. Un BPMN écrit à la main sans cet
+     * élément garde les trois tentatives par défaut du moteur.
+     */
+    @Test
+    void aConnectorCallRetriesOnceThenFailsToADeadLetterJob() {
+        String instance = instanceId();
+        String operation = compile(definition(new Step("appel", "Appel", Kind.CONNECTOR,
+                Map.of("connectorInstanceId", instance, "connectorOperation", "createUser"), "fin", null, null),
+                step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE")))).xml();
+        assertThat(operation).contains(
+                "<extensionElements><flowable:failedJobRetryTimeCycle>R1/PT0S</flowable:failedJobRetryTimeCycle></extensionElements>");
+        // une requête sans opération obtient la même garde ; un seul cycle par appel
+        String request = compile(definition(new Step("appel", "Appel", Kind.CONNECTOR,
+                Map.of("connectorInstanceId", instance, "connectorRequest", "{'path': '/users', 'method': 'GET'}"), "fin", null, null),
+                step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE")))).xml();
+        assertThat(countCycles(request)).isEqualTo(1);
+        assertThat(operation).contains("R1/PT0S");
+        // une étape CONNECTOR sans opération ni requête n'est pas un appel : aucun cycle
+        String bare = compile(definition(
+                new Step("appel", "Appel", Kind.CONNECTOR, Map.of("connectorInstanceId", instance), "fin", null, null),
+                step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE")))).xml();
+        assertThat(bare).doesNotContain("failedJobRetryTimeCycle");
+    }
+
+    /** Un parcours sans appel HTTP reste octet pour octet identique : aucun async n'apparaît nulle part. */
+    @Test
+    void aParcoursWithoutAConnectorCallStaysByteForByteIdenticalWithoutAsync() {
+        String xml = compile(definition(
+                step("saisie", Kind.QUESTION, Map.of("schemaKey", "avis")),
+                new Step("choix", "choix", Kind.DECISION, Map.of(), null,
+                        List.of(new Branch("avis", Operator.EQ, "non", "saisie")), "attente"),
+                new Step("attente", "Attente", Kind.WAIT, Map.of("duration", "PT24H"), "doc", null, null),
+                step("doc", Kind.DOCUMENT, Map.of("documentType", "courrier")),
+                step("champs", Kind.MAP_FIELDS, Map.of("fieldMapping", "score = avis")),
+                step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE")))).xml();
+        assertThat(xml).doesNotContain("flowable:async");
+        // une étape CONNECTOR sans opération ni requête n'est pas un appel : elle ni sa suite ne changent
+        String bare = compile(definition(
+                new Step("appel", "Appel", Kind.CONNECTOR, Map.of("connectorInstanceId", instanceId()), "fin", null, null),
+                step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE")))).xml();
+        assertThat(bare).doesNotContain("flowable:async");
+    }
+
+    private static String instanceId() {
+        return "123e4567-e89b-12d3-a456-426614174000";
+    }
+
+    private static int countAsync(String xml) {
+        return xml.split("flowable:async=\"true\"", -1).length - 1;
+    }
+
+    private static int countCycles(String xml) {
+        return xml.split("R1/PT0S", -1).length - 1;
     }
 
     @Test
@@ -404,7 +755,7 @@ class ParcoursCompilerTest {
     @Test
     void aMissingQuestionSchemaIsWarnedNotRefused() {
         var d = definition(step("q", Kind.QUESTION, Map.of("schemaKey", "absent")));
-        assertThat(ParcoursCompiler.compile("p", "P", d, key -> null).warnings()).anyMatch(w -> w.contains("absent"));
+        assertThat(ParcoursCompiler.compile("p", "P", d, key -> null, PARSER).warnings()).anyMatch(w -> w.contains("absent"));
     }
 
     @Test
@@ -453,12 +804,12 @@ class ParcoursCompilerTest {
         // M4 : clé brute dans le XML d'aperçu, label nul, collision clé / identifiant d'étape
         ParcoursDefinition d = definition(step("saisie", Kind.QUESTION, Map.of("schemaKey", "avis")));
         for (String key : new String[] {"p\" x=\"y", null, "Bad Key", "saisie", "start"}) {
-            assertThatThrownBy(() -> ParcoursCompiler.compile(key, "L", d, k -> Set.of()))
+            assertThatThrownBy(() -> ParcoursCompiler.compile(key, "L", d, k -> Set.of(), PARSER))
                     .as("key %s", key)
                     .isInstanceOf(InvalidParcoursException.class);
         }
-        assertThatThrownBy(() -> ParcoursCompiler.compile("p", null, d, k -> Set.of())).isInstanceOf(InvalidParcoursException.class);
-        assertThatThrownBy(() -> ParcoursCompiler.compile("p", "x ${y}", d, k -> Set.of())).isInstanceOf(InvalidParcoursException.class);
+        assertThatThrownBy(() -> ParcoursCompiler.compile("p", null, d, k -> Set.of(), PARSER)).isInstanceOf(InvalidParcoursException.class);
+        assertThatThrownBy(() -> ParcoursCompiler.compile("p", "x ${y}", d, k -> Set.of(), PARSER)).isInstanceOf(InvalidParcoursException.class);
     }
 
     @Test
@@ -509,7 +860,7 @@ class ParcoursCompilerTest {
                     .as("label %s", bad).isInstanceOf(InvalidParcoursException.class);
             assertThatThrownBy(() -> compile(definition(step("e", Kind.EXPRESSION, Map.of("formula", "1" + bad, "formulaResult", "r")))))
                     .as("param %s", bad).isInstanceOf(InvalidParcoursException.class);
-            assertThatThrownBy(() -> ParcoursCompiler.compile("p", "L" + bad, definition(step("q", Kind.QUESTION, Map.of("schemaKey", "avis"))), k -> Set.of()))
+            assertThatThrownBy(() -> ParcoursCompiler.compile("p", "L" + bad, definition(step("q", Kind.QUESTION, Map.of("schemaKey", "avis"))), k -> Set.of(), PARSER))
                     .as("parcours label %s", bad).isInstanceOf(InvalidParcoursException.class);
         }
         // un caractère hors plan multilingue de base, bien formé, reste accepté
@@ -530,7 +881,7 @@ class ParcoursCompilerTest {
         // L-1
         assertThatThrownBy(() -> ParcoursCompiler.compile("fooAttach", "L", definition(
                         step("foo", Kind.DOCUMENT, Map.of("documentType", "courrier")),
-                        step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE"))), k -> Set.of()))
+                        step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE"))), k -> Set.of(), PARSER))
                 .isInstanceOf(InvalidParcoursException.class);
     }
 
@@ -559,7 +910,7 @@ class ParcoursCompilerTest {
                 step("saisie", Kind.QUESTION, Map.of("schemaKey", "avis")),
                 new Step("choix", "Choix", Kind.DECISION, Map.of(), null, List.of(new Branch("avis", Operator.GE, "100", "fin")), "fin"),
                 step("fin", Kind.SET_WORKFLOW_STATUS, Map.of("targetWorkflowStatus", "VALIDE")));
-        var compiled = ParcoursCompiler.compile("sinistre", "S", d, k -> Set.of("avis"), k -> java.util.Map.of("avis", be.myrmacta.domain.dossier.model.FieldType.STRING));
+        var compiled = ParcoursCompiler.compile("sinistre", "S", d, k -> Set.of("avis"), k -> java.util.Map.of("avis", be.myrmacta.domain.dossier.model.FieldType.STRING), PARSER);
         assertThat(compiled.warnings()).anyMatch(w -> w.contains("avis") && w.contains("numeric"));
     }
 }

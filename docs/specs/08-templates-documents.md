@@ -281,10 +281,14 @@ extrait les champs cités après `dossierFields` dans le modèle — mêmes born
 regex — et émet un avertissement (`TEMPLATE_UNKNOWN_FIELD`) pour chaque champ que le type ne déclare pas : l'erreur
 n'attend plus le premier PDF. C'est un avertissement, jamais un blocage : le type reste activable, et un type avec
 `allowUnknownFields` n'est pas contrôlé (un champ non déclaré y est légitime). La variante et la langue venant d'une
-variable ne sont pas contrôlées (la version active n'est pas connue). Les modèles que le type autorise pour un
+variable ne sont pas contrôlées (la version active n'est pas connue) ; absentes de l'étape, l'exécution se replie sur
+la variable de processus et le bilan contrôle la version par défaut. Les modèles que le type autorise pour un
 formulaire « document-generation » sont contrôlés eux aussi, toutes leurs versions actives : la tâche humaine y
-choisit un modèle et la génération rend avec `dossierFields`. Ne restent hors contrôle l'outil MCP `generate_document`
-et la REST `generate`, où la plateforme ne fournit pas `dossierFields`.
+choisit un modèle et la génération rend avec `dossierFields` — le contrôle se déclenche sur la présence d'une telle
+tâche, même si toutes les étapes de génération ont un modèle fixé, et ne voit pas un `documentType` fourni par une
+variable de démarrage. Une expression refusée ou trop imbriquée ne cite rien ; une expression dans un commentaire HTML
+ou un texte non évalué compte ; un alias `th:with` n'est pas suivi. Ne restent hors contrôle l'outil MCP
+`generate_document` et la REST `generate`, où la plateforme ne fournit pas `dossierFields`.
 
 ### Implémentation — coût et pré-traitement (issue #43)
 

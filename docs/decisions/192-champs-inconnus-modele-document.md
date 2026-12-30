@@ -27,8 +27,13 @@
 
 **Limites.** Un champ déclaré mais facultatif et vide à l'exécution peut encore faire échouer le rendu (les valeurs
 d'exemple de l'aperçu couvrent tous les champs, §191). Seule la variable `dossierFields` est vérifiée : les autres
-variables (formulaire, processus) ne le sont pas, pour la même raison qu'en §191. Les gabarits de notification ne sont
-pas contrôlés.
+variables (formulaire, processus) ne le sont pas, pour la même raison qu'en §191. Une variante ou une langue absente de
+l'étape : l'exécution se replie sur la variable de processus, le bilan contrôle la version par défaut. Le contrôle des
+modèles autorisés se déclenche dès qu'une tâche « document-generation » existe, même si toutes les étapes de génération
+ont un modèle fixé (avertissement possible à tort), et ne voit pas un `documentType` fourni par une variable de
+démarrage. Une expression que l'analyseur refuse ou trop imbriquée ne cite rien ; une expression dans un commentaire
+HTML ou un texte non évalué compte ; un alias `th:with` n'est pas suivi. Les gabarits de notification ne sont pas
+contrôlés.
 
 **Impacte** : `docs/specs/04-dossiers.md`, `docs/specs/08-templates-documents.md`, `docs/guides/GUIDE-UTILISATEUR.md`.
 

@@ -6,9 +6,10 @@ import org.springframework.stereotype.Component;
 import org.unbescape.html.HtmlEscape;
 
 /**
- * §192 — réutilise l'analyseur des expressions sûres ({@link SafeThymeleafExpressionSupport}) : les formes vues sont
- * exactement celles que le rendu évalue, pas une approximation par expressions régulières. Le contenu est décodé des
- * entités HTML comme le moteur le lit ({@code &#36;{x}} vaut {@code ${x}}).
+ * §192 — réutilise l'analyseur des expressions sûres ({@link SafeThymeleafExpressionSupport}), pas une approximation
+ * par expressions régulières. Le contenu est décodé des entités HTML comme le moteur le lit
+ * ({@code &#36;{x}} vaut {@code ${x}}). Une expression dans un commentaire HTML ou un texte non évalué compte ; un
+ * alias {@code th:with} n'est pas suivi.
  */
 @Component
 public class SafeThymeleafFieldReferences implements TemplateFieldReferences {

@@ -43,26 +43,47 @@ final class SafeThymeleafExpressionSupport {
     /**
      * §192 — noms cités après {@code dossierFields} dans les expressions d'un contenu <b>déjà décodé</b> (entités HTML
      * défaites) : {@code ${dossierFields.x}}, {@code *{…}}, {@code #vars.dossierFields.x}, arguments d'utilitaires
-     * imbriqués. Seul le premier segment compte ; un texte littéral entre guillemets n'est pas une citation. Un contenu
-     * dont une expression est illisible ne lève jamais : elle ne cite rien, les autres sont lues. Ce parcours n'évalue
-     * rien (contexte absent) et ne change ni le rendu ni la validation.
+     * imbriqués. Seul le premier segment compte ; un texte littéral entre guillemets n'est pas une citation. Une
+     * expression que l'analyseur refuse (opérateur, appel interdit) ne cite rien ; une expression trop imbriquée lève
+     * {@link StackOverflowError} comme au rendu ({@code ThymeleafHtmlTemplateProcessor} l'y borne déjà) : elle ne cite
+     * rien non plus. Dans les deux cas les autres expressions restent lues. Ce parcours n'évalue rien (contexte
+     * absent) et ne change ni le rendu ni la validation.
      */
     static Set<String> dossierFieldReferences(String decodedHtml) {
         Set<String> names = new java.util.LinkedHashSet<>();
-        List<String> expressions;
-        try {
-            expressions = extractVariableExpressions(decodedHtml == null ? "" : decodedHtml);
-        } catch (RuntimeException unreadable) {
-            return names;
-        }
-        for (String expression : expressions) {
+        for (String expression : closedVariableExpressions(decodedHtml == null ? "" : decodedHtml)) {
+            // Collecte à part : les noms ne comptent que si l'expression se parse entièrement.
+            Set<String> cited = new java.util.LinkedHashSet<>();
             try {
-                new Parser(expression, null, null, names).parseTop();
-            } catch (RuntimeException ignored) {
-                // une expression illisible ne cite rien, le bilan continue
+                new Parser(expression, null, null, cited).parseTop();
+                names.addAll(cited);
+            } catch (RuntimeException | StackOverflowError ignored) {
+                // une expression illisible ou trop imbriquée ne cite rien, le bilan continue
             }
         }
         return names;
+    }
+
+    /**
+     * §192 — mêmes bornes de balayage qu'{@link #extractVariableExpressions} (mêmes helpers), mais une expression non
+     * fermée arrête la lecture au lieu de l'échouer : les expressions complètes qui la précèdent restent rendues.
+     */
+    private static List<String> closedVariableExpressions(String html) {
+        List<String> expressions = new ArrayList<>();
+        int i = 0;
+        while (i < html.length()) {
+            int open = indexOfExprOpen(html, i);
+            if (open < 0) {
+                break;
+            }
+            int end = matchingBrace(html, open + 2);
+            if (end < 0) {
+                break;
+            }
+            expressions.add(html.substring(open + 2, end));
+            i = end + 1;
+        }
+        return expressions;
     }
 
     static Object evaluate(IContext context, String raw) {

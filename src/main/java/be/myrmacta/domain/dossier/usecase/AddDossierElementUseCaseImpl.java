@@ -60,6 +60,15 @@ public final class AddDossierElementUseCaseImpl implements AddDossierElementUseC
 
     @Override
     public DossierElement add(AddCommand command, AccessContext ctx) {
+        return add(command, ctx, UUID.randomUUID());
+    }
+
+    @Override
+    public DossierElement addWithId(AddCommand command, AccessContext ctx, UUID elementId) {
+        return add(command, ctx, Objects.requireNonNull(elementId, "elementId"));
+    }
+
+    private DossierElement add(AddCommand command, AccessContext ctx, UUID elementId) {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(ctx, "ctx");
         ElementType type = Objects.requireNonNull(command.type(), "type");
@@ -96,7 +105,7 @@ public final class AddDossierElementUseCaseImpl implements AddDossierElementUseC
         // TODO §106 (D-PIECE-CLASSIFY) — même contrôle pour la fiche, le portail et MCP (add_dossier_element).
         pieceTypes.requireValid(dossier, type, metadata);
         DossierElement element = new DossierElement(
-                UUID.randomUUID(),
+                elementId,
                 dossier.id(),
                 tenantId,
                 type,

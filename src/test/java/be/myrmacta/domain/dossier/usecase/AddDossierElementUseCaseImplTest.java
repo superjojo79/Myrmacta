@@ -552,4 +552,21 @@ class AddDossierElementUseCaseImplTest {
                 .isInstanceOf(DossierConflictException.class);
         verify(elementRepository, never()).save(any());
     }
+
+    @Test
+    void addWithId_keepsTheSuppliedIdentifierForAnIdempotentReplay() {
+        UUID dossierId = UUID.randomUUID();
+        UUID elementId = UUID.randomUUID();
+        when(dossierRepository.findById(dossierId)).thenReturn(Optional.of(dossier(dossierId)));
+        when(elementRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        DossierElement saved = useCase.addWithId(
+                new AddDossierElementUseCase.AddCommand(
+                        dossierId, ElementType.ATTACHMENT, "Pièce", "tenant_dev/p.txt", Map.of(), "system", "call"),
+                AccessContext.system("flowable-delegate"),
+                elementId);
+
+        assertThat(saved.id()).isEqualTo(elementId);
+        assertThat(saved.type()).isEqualTo(ElementType.ATTACHMENT);
+    }
 }

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="routageZipDefinitions" name="Routage d'un lot ZIP" namespace="http://myrmacta.be/flavors/demonstration-zip">
+  <decision id="routageZip" name="Routage du lot après extraction">
+    <decisionTable id="routageZipTable" hitPolicy="FIRST">
+      <input id="inputTypeLot" label="Type de lot">
+        <inputExpression id="inputTypeLotExpression" typeRef="string"><text>typeLot</text></inputExpression>
+      </input>
+      <output id="outputCircuit" label="Circuit" name="circuit" typeRef="string"/>
+      <rule id="regleStandard">
+        <description>Un lot standard est prêt après extraction.</description>
+        <inputEntry id="regleStandardType"><text>"STANDARD"</text></inputEntry>
+        <outputEntry id="regleStandardCircuit"><text>"STANDARD"</text></outputEntry>
+      </rule>
+      <rule id="regleRevue">
+        <description>Tout autre lot demande une vérification humaine.</description>
+        <inputEntry id="regleRevueType"><text>-</text></inputEntry>
+        <outputEntry id="regleRevueCircuit"><text>"REVUE"</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+</definitions>

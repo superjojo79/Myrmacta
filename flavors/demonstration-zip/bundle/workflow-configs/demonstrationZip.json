@@ -1,0 +1,31 @@
+{
+  "workflowKey": "demonstrationZip",
+  "label": "Démonstration ZIP",
+  "onStartDossierStatus": "EN_COURS",
+  "allowedDossierStatuses": [
+    "OUVERT",
+    "EN_COURS",
+    "CLOTURE"
+  ],
+  "statusDefinitions": [
+    {
+      "code": "EXTRAIT",
+      "label": "Pièces extraites",
+      "initial": true,
+      "outcome": "COMPLETED"
+    },
+    {
+      "code": "A_VERIFIER",
+      "label": "Extraction à vérifier",
+      "initial": false,
+      "outcome": "NONE"
+    },
+    {
+      "code": "REFUS_EXTRACTION",
+      "label": "Extraction refusée",
+      "initial": false,
+      "outcome": "CANCELLED"
+    }
+  ],
+  "observerUserIds": []
+}

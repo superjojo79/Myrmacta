@@ -2,8 +2,13 @@ package be.myrmacta.flavors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 
 import be.myrmacta.domain.dossier.model.AccessContext;
+import be.myrmacta.domain.overlay.model.OverlayLimits;
+import be.myrmacta.domain.overlay.model.OverlayManifest;
 import be.myrmacta.domain.promotion.model.ArtifactType;
 import be.myrmacta.domain.promotion.model.BundleEntry;
 import be.myrmacta.domain.promotion.model.ConfigurationBundle;
@@ -14,11 +19,15 @@ import be.myrmacta.domain.promotion.model.OverlayRequirement;
 import be.myrmacta.domain.promotion.model.OverlayRequirementException;
 import be.myrmacta.domain.promotion.model.ReportEntry;
 import be.myrmacta.domain.promotion.model.PlanAction;
+import be.myrmacta.domain.promotion.model.doc.ConfigDocs;
 import be.myrmacta.domain.promotion.port.in.ImportConfigurationUseCase;
+import be.myrmacta.domain.promotion.port.out.UiValidator;
 import be.myrmacta.domain.workflow.model.DraftArtifactType;
 import be.myrmacta.domain.workflow.model.PendingDraft;
 import be.myrmacta.domain.workflow.model.PublicationMode;
 import be.myrmacta.domain.workflow.port.in.ManageDraftsUseCase;
+import be.myrmacta.infrastructure.overlay.ChicoryOverlayRuntime;
+import be.myrmacta.infrastructure.promotion.JsonArtifactCodec;
 import be.myrmacta.support.OidcClientTestConfiguration;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -28,11 +37,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,12 +65,31 @@ class FlavorBundleImportIT {
     private static final AccessContext.User ADMIN = AccessContext.user("flavor-import-test", Set.of("TENANT_ADMIN"));
     private static final int MAX_RUNS = 4;
     private static final Pattern PARAMETER = Pattern.compile("\\{\\{([A-Za-z0-9_.-]{1,64})}}");
+    private static final OverlayManifest ZIP_READER = new OverlayManifest(
+            "zip-reader", "1.0.0", 1, "flavor-test", "0".repeat(64),
+            "Extraction ZIP de démonstration",
+            new OverlayLimits(2_048, 5_000, 12 * 1024 * 1024, 512, 40L * 1024 * 1024, 64 * 1024));
 
     /** Les hôtes de l'exemple n'existent pas : la garde SSRF résout le DNS, ce que ce test n'a pas à faire. */
     @MockitoBean private be.myrmacta.infrastructure.notification.OutboundUrlGuard outboundUrlGuard;
 
+    /** Seul zip-reader est installé : les autres exigences doivent rester refusées avant toute écriture. */
+    @MockitoBean private ChicoryOverlayRuntime overlayRuntime;
+
+    /** Le validateur d'interface est un composant d'exploitation : le test fournit son contrat, pas son moteur. */
+    @MockitoBean private UiValidator uiValidator;
+
     @Autowired private ImportConfigurationUseCase importer;
     @Autowired private ManageDraftsUseCase drafts;
+
+    @BeforeEach
+    void installPrerequisites() {
+        when(overlayRuntime.manifest(anyString())).thenReturn(Optional.empty());
+        when(overlayRuntime.manifest("zip-reader")).thenReturn(Optional.of(ZIP_READER));
+        when(overlayRuntime.installed()).thenReturn(List.of(ZIP_READER));
+        when(uiValidator.available()).thenReturn(true);
+        when(uiValidator.validate(any())).thenReturn(UiValidator.Result.valid(List.of()));
+    }
 
     @Test
     void everyFlavorHasACoherentManifest() throws IOException {
@@ -110,16 +140,16 @@ class FlavorBundleImportIT {
     }
 
     /**
-     * §163 (D-OVERLAY-REQUIRES) sur l'application réelle (overlays désactivés par défaut : aucun n'est installé) : un bundle qui en
-     * requiert un est refusé net au plan comme à l'application, et rien n'est écrit.
+     * §163 (D-OVERLAY-REQUIRES) sur l'application réelle : un bundle qui exige un overlay réellement absent est refusé net au
+     * plan comme à l'application, et rien n'est écrit. Le runtime de test installe zip-reader pour les flavors, pas cet identifiant.
      */
     @Test
     void aBundleRequiringAnOverlayThisInstanceLacksIsRefusedBeforeAnyWrite() throws IOException {
         ConfigurationBundle base = load(flavors().getFirst());
         ConfigurationBundle bundle = new ConfigurationBundle(OverlayRequirement.SINCE_FORMAT, base.generatedAt(), base.sourceLabel(), "",
-                base.entries(), List.of(new OverlayRequirement("zip-reader", ">=1.0.0")));
+                base.entries(), List.of(new OverlayRequirement("absent-overlay", ">=1.0.0")));
         assertThatThrownBy(() -> importer.plan(ADMIN, bundle, parametersOf(bundle)))
-                .isInstanceOf(OverlayRequirementException.class).hasMessageContaining("'zip-reader'");
+                .isInstanceOf(OverlayRequirementException.class).hasMessageContaining("'absent-overlay'");
         assertThatThrownBy(() -> importer.apply(ADMIN, bundle, Map.of(), parametersOf(bundle), bundle.sha256(),
                 ImportConfigurationUseCase.Channel.ADMIN)).isInstanceOf(OverlayRequirementException.class);
     }
@@ -192,7 +222,10 @@ class FlavorBundleImportIT {
                 Map<String, Object> config = (Map<String, Object>) connector.getOrDefault("config", Map.of());
                 assertThat(config.keySet()).as("config of %s carries no secret value", file).doesNotContainAnyElementsOf(SECRET_KEYS);
                 List<String> declared = (List<String>) connector.getOrDefault("secretFields", List.of());
-                assertThat(config.keySet()).as("config of %s holds none of its declared secretFields", file).doesNotContainAnyElementsOf(declared);
+                if (!declared.isEmpty()) {
+                    assertThat(config.keySet()).as("config of %s holds none of its declared secretFields", file)
+                            .doesNotContainAnyElementsOf(declared);
+                }
             }
         }
     }
@@ -203,6 +236,10 @@ class FlavorBundleImportIT {
         for (ArtifactType type : ArtifactType.values()) {
             Path dir = flavor.resolve("bundle").resolve(type.directory());
             if (!Files.isDirectory(dir)) {
+                continue;
+            }
+            if (type == ArtifactType.UI_APP) {
+                loadUiApps(dir, entries);
                 continue;
             }
             try (Stream<Path> files = Files.list(dir)) {
@@ -217,6 +254,26 @@ class FlavorBundleImportIT {
         List<OverlayRequirement> overlays = requiredOverlays(manifest(flavor));
         return new ConfigurationBundle(overlays.isEmpty() ? ConfigurationBundle.FORMAT_VERSION : OverlayRequirement.SINCE_FORMAT,
                 Instant.parse("2026-12-04T10:00:00Z"), flavor.getFileName().toString(), "", entries, overlays);
+    }
+
+    /** Une interface est un dossier {@code ui/<id>/}, pas un fichier plat : son contenu devient un UiAppDoc. */
+    private static void loadUiApps(Path uiDir, List<BundleEntry> entries) throws IOException {
+        List<Path> apps;
+        try (Stream<Path> children = Files.list(uiDir)) {
+            apps = children.filter(Files::isDirectory).sorted().toList();
+        }
+        for (Path app : apps) {
+            Map<String, String> files = new TreeMap<>();
+            try (Stream<Path> paths = Files.walk(app)) {
+                for (Path file : paths.filter(Files::isRegularFile).sorted().toList()) {
+                    String relative = app.relativize(file).toString().replace('\\', '/');
+                    files.put(relative, Files.readString(file, StandardCharsets.UTF_8));
+                }
+            }
+            assertThat(files).as("interface %s", app).containsKey("app.yaml");
+            entries.add(new BundleEntry(ArtifactType.UI_APP, app.getFileName().toString(),
+                    new JsonArtifactCodec().encode(new ConfigDocs.UiAppDoc(files))));
+        }
     }
 
     /** {@code requires.overlays} du manifeste : {@code [{id, version}]}. */

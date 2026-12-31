@@ -207,6 +207,13 @@ unique), ou sa liste sous l'id de la décision ou du service de décision (résu
 refuse donc un nom réservé à ces trois places, sur tous les chemins de mise en ligne d'une table :
 [§100](../decisions/100-sortie-dmn-vers-une-variable-reservee.md) (D-DMN-RESERVED-OUTPUT).
 
+### DOCTYPE refusé dans les BPMN et DMN
+
+Un BPMN ou un DMN qui porte un DOCTYPE est refusé à sa lecture, donc au dépôt, au brouillon et au redéploiement
+(`XmlDoctypeGuard`). La validation de schéma de Flowable 8.0.0 résout les DTD et entités externes (CVE-2026-142703,
+sans version corrigée) : un fichier déposé pourrait faire appeler une adresse par le serveur. Tout nouvel appel aux
+convertisseurs XML de Flowable passe par ce garde.
+
 ### Variables de démarrage déclarées
 
 Un processus peut déclarer ses variables de démarrage par `<flowable:startVariable name label required/>` dans les

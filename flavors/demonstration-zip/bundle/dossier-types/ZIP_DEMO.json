@@ -1,0 +1,33 @@
+{
+  "code": "ZIP_DEMO",
+  "label": "Lot ZIP à extraire",
+  "workflowKey": "demonstrationZip",
+  "active": true,
+  "allowUnknownFields": false,
+  "fieldDefinitions": [
+    {
+      "name": "referenceLot",
+      "label": "Référence du lot",
+      "type": "STRING",
+      "required": true,
+      "group": "Lot"
+    },
+    {
+      "name": "typeLot",
+      "label": "Type de lot",
+      "type": "SELECT",
+      "required": true,
+      "group": "Lot",
+      "options": [
+        "STANDARD",
+        "SENSIBLE"
+      ],
+      "defaultValue": "STANDARD"
+    }
+  ],
+  "retentionDays": null,
+  "retentionNever": false,
+  "slaTargetHours": null,
+  "documentTemplateKeys": [],
+  "pieceTypes": []
+}

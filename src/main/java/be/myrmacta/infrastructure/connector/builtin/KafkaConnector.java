@@ -72,7 +72,7 @@ public class KafkaConnector implements ConnectorDefinition, TriggerConnector {
                 new ConfigField(
                         "mapping",
                         "Message mapping",
-                        ConfigFieldType.STRING,
+                        ConfigFieldType.JSON,
                         false,
                         null,
                         List.of(),

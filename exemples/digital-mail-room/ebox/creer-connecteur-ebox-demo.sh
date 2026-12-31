@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Crée par l'API le connecteur eBox de la démo digital-mail-room (#141, registre §193), à lancer après
 # ebox/generer-cle-demo.sh et avec l'application et le faux serveur eBox démarrés. L'interface
-# « Admin → Connecteurs » ne sait pas encore envoyer les champs structurés (mapping, defaultFields) de ce
-# connecteur : ce script passe par l'API existante, avec la session de l'administrateur de démonstration
+# « Admin → Connecteurs » sait aussi saisir les champs structurés (mapping, defaultFields) de ce connecteur ;
+# ce script automatise sa création par l'API existante, avec la session de l'administrateur de démonstration
 # (login Keycloak comme un navigateur, puis le jeton CSRF) — aucun contrôle n'est contourné.
 #
 #   cd exemples/digital-mail-room/ebox && ./creer-connecteur-ebox-demo.sh

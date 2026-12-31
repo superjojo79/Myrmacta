@@ -44,12 +44,18 @@ test('E2E-CONN-1 admin creates http-rest connector from generated form', async (
   await form.getByTestId('connector-config-field-webhookSecret').fill('a-very-long-secret')
   await form.getByTestId('connector-config-field-processKey').fill('signal-smoke')
   await form.getByTestId('connector-config-field-dossierTypeCode').fill('SINISTRE')
-  await expect(form.locator('textarea')).toHaveCount(0)
+  const mappingField = form.getByTestId('connector-config-field-mapping')
+  await expect(mappingField).toHaveJSProperty('tagName', 'TEXTAREA')
+  await expect(form.getByTestId('connector-config-json-fallback')).toHaveCount(0)
+  await mappingField.fill('{"fields":{"code":"$.code"}}')
   await form.getByRole('button', { name: 'Créer' }).click()
   await expect.poll(() => createdBody?.connectorType).toBe('http-rest')
   await expect
     .poll(() => (createdBody?.config as Record<string, unknown> | undefined)?.webhookAuthType)
     .toBe('HMAC_SHA256')
+  await expect
+    .poll(() => (createdBody?.config as Record<string, unknown> | undefined)?.mapping)
+    .toEqual({ fields: { code: '$.code' } })
   await expect
     .poll(() => (createdBody?.config as Record<string, unknown> | undefined)?.webhookSecret)
     .toBe('a-very-long-secret')
@@ -318,4 +324,222 @@ test('E2E-CONN-6 admin sees a missing eBox partition on the connector', async ({
   await expect(notices).toHaveCount(2)
   await expect(notices.nth(0)).toContainText('myrmacta-fantome')
   await expect(notices.nth(1)).toContainText('403')
+})
+
+test('E2E-CONN-STRUCTURED-326 ebox-inbound structured fields validate and post JSON objects', async ({
+  page,
+}) => {
+  let createdBody: Record<string, unknown> | null = null
+  let connectors: Array<Record<string, unknown>> = []
+  await mockSession(page)
+  await page.route('**/api/connector-definitions*', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        envelope([
+          {
+            type: 'ebox-inbound',
+            label: 'eBox entrant',
+            capability: 'TRIGGER',
+            configSchema: [
+              { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+              { name: 'defaultFields', label: 'Champs par défaut', type: 'JSON', required: false },
+            ],
+          },
+        ]),
+      ),
+    })
+  })
+  await page.route(/\/api\/connectors(?:\?|$)/, async (route) => {
+    if (route.request().method() === 'POST') {
+      createdBody = route.request().postDataJSON() as Record<string, unknown>
+      const created = {
+        id: 'c-ebox-new',
+        tenantId: 'tenant_dev',
+        name: createdBody.name,
+        connectorType: createdBody.connectorType,
+        enabled: true,
+        config: createdBody.config,
+        secretConfigured: {},
+      }
+      connectors = [...connectors, created]
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify(created),
+      })
+      return
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(envelope(connectors)),
+    })
+  })
+  await openApp(page)
+  await page.getByRole('link', { name: 'Connecteurs' }).click()
+  const form = page.getByTestId('connector-create-form')
+  await form.getByPlaceholder('nom').fill('eBox mairie')
+  await form.getByTestId('connector-type').selectOption('ebox-inbound')
+  const mapping = form.getByTestId('connector-config-field-mapping')
+  const defaultFields = form.getByTestId('connector-config-field-defaultFields')
+  await expect(mapping).toHaveJSProperty('tagName', 'TEXTAREA')
+  await expect(defaultFields).toHaveJSProperty('tagName', 'TEXTAREA')
+  await defaultFields.fill('{"dossierTypeCode":"COURRIER"}')
+  await mapping.fill('{ pas du json')
+  await expect(form.getByTestId('connector-config-error-mapping')).toContainText(
+    'Objet JSON invalide pour Mapping',
+  )
+  await form.getByRole('button', { name: 'Créer' }).click()
+  await expect(form.getByTestId('connector-config-error-mapping')).toBeVisible()
+  await expect.poll(() => createdBody).toBeNull()
+  await mapping.fill('{"fields":{"subject":"$.subject"}}')
+  await expect(form.getByTestId('connector-config-error-mapping')).toHaveCount(0)
+  await form.getByRole('button', { name: 'Créer' }).click()
+  await expect.poll(() => createdBody?.connectorType).toBe('ebox-inbound')
+  await expect
+    .poll(() => (createdBody?.config as Record<string, unknown> | undefined)?.mapping)
+    .toEqual({ fields: { subject: '$.subject' } })
+  await expect
+    .poll(() => (createdBody?.config as Record<string, unknown> | undefined)?.defaultFields)
+    .toEqual({ dossierTypeCode: 'COURRIER' })
+  await expect(page.getByText('eBox mairie')).toBeVisible()
+})
+
+test('E2E-CONN-EDIT-326 existing ebox reopens, saves, removes a cleared field and blocks invalid JSON', async ({
+  page,
+}) => {
+  const patchBodies: Array<Record<string, unknown>> = []
+  let postCount = 0
+  let currentName = 'eBox existante'
+  let currentConfig: Record<string, unknown> = {
+    mapping: { fields: { objet: '$.objet' } },
+    defaultFields: { canal: 'EBOX' },
+  }
+  const existing = {
+    id: 'c-ebox-edit',
+    tenantId: 'tenant_dev',
+    name: currentName,
+    connectorType: 'ebox-inbound',
+    enabled: true,
+    config: currentConfig,
+    secretConfigured: {},
+  }
+  const current = () => ({ ...existing, name: currentName, config: currentConfig })
+  await mockSession(page)
+  await page.route('**/api/connector-definitions*', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        envelope([
+          {
+            type: 'ebox-inbound',
+            label: 'eBox entrant',
+            capability: 'TRIGGER',
+            configSchema: [
+              { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+              { name: 'defaultFields', label: 'Champs par défaut', type: 'JSON', required: false },
+            ],
+          },
+        ]),
+      ),
+    })
+  })
+  await page.route(/\/api\/connectors\/c-ebox-edit$/, async (route) => {
+    if (route.request().method() === 'PATCH') {
+      const body = route.request().postDataJSON() as Record<string, unknown>
+      patchBodies.push(body)
+      if (typeof body.name === 'string') {
+        currentName = body.name
+      }
+      if (body.config && typeof body.config === 'object') {
+        const merged = { ...currentConfig }
+        for (const [key, value] of Object.entries(body.config as Record<string, unknown>)) {
+          if (value === null) {
+            delete merged[key]
+          } else {
+            merged[key] = value
+          }
+        }
+        currentConfig = merged
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(current()),
+      })
+      return
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(current()),
+    })
+  })
+  await page.route(/\/api\/connectors(?:\?|$)/, async (route) => {
+    if (route.request().method() === 'POST') {
+      postCount += 1
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify(current()),
+      })
+      return
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(envelope([current()])),
+    })
+  })
+  await openApp(page)
+  await page.getByRole('link', { name: 'Connecteurs' }).click()
+
+  await page.getByTestId('connector-edit-c-ebox-edit').click()
+  const form = page.getByTestId('connector-create-form')
+  await expect(form.getByTestId('connector-form-title')).toHaveText('Modifier le connecteur')
+  await expect(form.getByPlaceholder('nom')).toHaveValue('eBox existante')
+  const mapping = form.getByTestId('connector-config-field-mapping')
+  const defaultFields = form.getByTestId('connector-config-field-defaultFields')
+  await expect(mapping).toHaveValue(JSON.stringify(currentConfig.mapping, null, 2))
+  await expect(defaultFields).toHaveValue(JSON.stringify(currentConfig.defaultFields, null, 2))
+  await form.getByRole('button', { name: 'Enregistrer' }).click()
+
+  await expect.poll(() => patchBodies.length).toBe(1)
+  expect(patchBodies[0]?.name).toBe('eBox existante')
+  expect(patchBodies[0]?.config).toEqual(currentConfig)
+  expect(patchBodies[0]).not.toHaveProperty('enabled')
+  expect(postCount).toBe(0)
+  await expect(form.getByTestId('connector-form-title')).toHaveText('Nouveau connecteur')
+
+  await page.getByTestId('connector-edit-c-ebox-edit').click()
+  await expect(form.getByTestId('connector-form-title')).toHaveText('Modifier le connecteur')
+  await mapping.fill('{ pas du json')
+  await expect(form.getByTestId('connector-config-error-mapping')).toContainText(
+    'Objet JSON invalide pour Mapping',
+  )
+  await form.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(form.getByTestId('connector-config-error-mapping')).toBeVisible()
+  await page.waitForTimeout(200)
+  expect(patchBodies).toHaveLength(1)
+  expect(postCount).toBe(0)
+
+  await mapping.fill('')
+  await expect(form.getByTestId('connector-config-error-mapping')).toHaveCount(0)
+  await form.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect.poll(() => patchBodies.length).toBe(2)
+  expect(patchBodies[1]?.config).toEqual({
+    mapping: null,
+    defaultFields: { canal: 'EBOX' },
+  })
+  expect(patchBodies[1]).not.toHaveProperty('enabled')
+  expect(currentConfig).toEqual({ defaultFields: { canal: 'EBOX' } })
+
+  await page.getByTestId('connector-edit-c-ebox-edit').click()
+  await expect(form.getByTestId('connector-form-title')).toHaveText('Modifier le connecteur')
+  await expect(mapping).toHaveValue('')
+  await expect(defaultFields).toHaveValue(JSON.stringify({ canal: 'EBOX' }, null, 2))
+  expect(postCount).toBe(0)
 })

@@ -119,7 +119,7 @@ public class AzureServiceBusConnector implements ConnectorDefinition, PollingTri
                 new ConfigField("pollSeconds", "Polling interval (seconds)", ConfigFieldType.INTEGER, false, "60", List.of(), null),
                 new ConfigField("processKey", "Process key", ConfigFieldType.STRING, true, null, List.of(), null),
                 new ConfigField("dossierTypeCode", "Dossier type", ConfigFieldType.STRING, true, null, List.of(), null),
-                new ConfigField("mapping", "Message mapping", ConfigFieldType.STRING, false, null, List.of(),
+                new ConfigField("mapping", "Message mapping", ConfigFieldType.JSON, false, null, List.of(),
                         "JSON object of JSONPath mappings over the JSON message body: fields, variables, processKeyPath, "
                                 + "dossierTypeCodePath, existingDossierReferencePath.")));
         fields.addAll(OAuth2ConfigSupport.fields());

@@ -8114,6 +8114,7 @@ components:
           - BOOLEAN
           - SELECT
           - SECRET_TEXTAREA
+          - JSON
         required:
           type: boolean
         defaultValue:

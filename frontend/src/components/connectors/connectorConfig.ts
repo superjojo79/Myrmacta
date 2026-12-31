@@ -39,9 +39,91 @@ function defaultForField(field: ConfigField): FormValue {
   return ''
 }
 
+/** TODO §198 (D-CONN-JSON-ADMIN-OBJECTS) : un champ structuré (`JSON`) est saisi comme texte mais envoyé comme objet JSON. */
+export function parseJsonObject(text: string): Record<string, unknown> | null {
+  const trimmed = text.trim()
+  if (trimmed === '') {
+    return null
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null
+    }
+    return parsed as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
+export function isJsonFieldInvalid(field: ConfigField, raw: FormValue | undefined): boolean {
+  if (field.type !== 'JSON') {
+    return false
+  }
+  const text = raw == null ? '' : String(raw).trim()
+  return text !== '' && parseJsonObject(text) === null
+}
+
+/** Noms des champs `JSON` dont la saisie non vide n'est pas un objet JSON valide. */
+export function invalidJsonFields(schema: ConfigField[], values: FormValues): string[] {
+  return schema
+    .filter((field) => isJsonFieldInvalid(field, values[field.name]))
+    .map((field) => field.name)
+}
+
+/**
+ * Reconstruit les valeurs du formulaire depuis la configuration enregistrée d'un connecteur
+ * (réouverture) : les objets `JSON` sont réaffichés en texte indenté et redeviennent les mêmes
+ * objets à l'enregistrement. Les secrets masqués (`********`) restent tels quels, le serveur les
+ * conserve à la mise à jour.
+ */
+export function formValuesFromConfig(
+  schema: ConfigField[],
+  config: Record<string, unknown> | null | undefined,
+): FormValues {
+  const values: FormValues = {}
+  for (const field of schema) {
+    const raw = config?.[field.name]
+    if (raw === undefined || raw === null) {
+      values[field.name] = defaultForField(field)
+      continue
+    }
+    if (field.type === 'BOOLEAN') {
+      values[field.name] = raw === true || raw === 'true' || raw === '1'
+      continue
+    }
+    if (field.type === 'INTEGER') {
+      const parsed = typeof raw === 'number' ? raw : Number(raw)
+      values[field.name] = Number.isFinite(parsed) ? parsed : defaultForField(field)
+      continue
+    }
+    if (field.type === 'JSON') {
+      values[field.name] =
+        typeof raw === 'string'
+          ? raw
+          : typeof raw === 'object' && !Array.isArray(raw)
+            ? JSON.stringify(raw, null, 2)
+            : String(raw)
+      continue
+    }
+    values[field.name] = String(raw)
+  }
+  return values
+}
+
+function isSecretField(field: ConfigField): boolean {
+  return field.type === 'PASSWORD' || field.type === 'SECRET_TEXTAREA'
+}
+
+/**
+ * TODO §198 (D-CONN-EDIT-REOPEN) : à la création, un champ facultatif vide est omis ; en édition,
+ * il est envoyé à `null` pour que la fusion serveur retire la clé (hors secrets, dont le masque ou
+ * le vide conservent la valeur existante côté serveur).
+ */
 export function configFromFormValues(
   schema: ConfigField[],
   values: FormValues,
+  editing = false,
 ): Record<string, unknown> {
   const config: Record<string, unknown> = {}
   for (const field of schema) {
@@ -51,7 +133,10 @@ export function configFromFormValues(
       continue
     }
     if (field.type === 'INTEGER') {
-      if (raw === '' || raw === undefined) {
+      if (raw === '' || raw === undefined || raw === null) {
+        if (editing && !field.required) {
+          config[field.name] = null
+        }
         continue
       }
       const parsed = typeof raw === 'number' ? raw : Number(raw)
@@ -61,8 +146,27 @@ export function configFromFormValues(
       config[field.name] = parsed
       continue
     }
+    if (field.type === 'JSON') {
+      const text = raw == null ? '' : String(raw).trim()
+      if (text === '') {
+        if (editing && !field.required) {
+          config[field.name] = null
+        }
+        // Champ requis vide : le navigateur l'empêche avant l'envoi ; on n'envoie jamais une chaîne.
+        continue
+      }
+      const parsed = parseJsonObject(text)
+      if (parsed === null) {
+        throw new Error(`${field.name} must be a JSON object`)
+      }
+      config[field.name] = parsed
+      continue
+    }
     const text = raw == null ? '' : String(raw)
     if (!field.required && text === '') {
+      if (editing && !isSecretField(field)) {
+        config[field.name] = null
+      }
       continue
     }
     config[field.name] = text

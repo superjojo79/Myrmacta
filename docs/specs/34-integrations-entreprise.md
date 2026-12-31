@@ -14,7 +14,7 @@
 | Élément | Constat | Preuve |
 |---|---|---|
 | Catalogue | `http-rest`, `flowable-signal`, `scheduler`, `smtp`, `document-storage`, `flowable-callback`, `batch-import`, `kafka` | `infrastructure/connector/builtin/` |
-| SPI | `ConnectorDefinition` + `TriggerConnector` / `ServiceConnector` ; schéma de configuration typé (`ConfigFieldType` : `STRING, PASSWORD, URL, INTEGER, BOOLEAN, SELECT, SECRET_TEXTAREA`) | `HttpRestConnector`, `ConfigFieldType` |
+| SPI | `ConnectorDefinition` + `TriggerConnector` / `ServiceConnector` ; schéma de configuration typé (`ConfigFieldType` : `STRING, PASSWORD, URL, INTEGER, BOOLEAN, SELECT, SECRET_TEXTAREA, JSON`) | `HttpRestConnector`, `ConfigFieldType` |
 | Auth sortante `http-rest` | `authHeaderValue` **statique** envoyé tel quel ; aucun `client_credentials` dans le code | `HttpRestConnector` L157–164, L254–256 |
 | Méthodes `http-rest` | `GET`, `POST`, `PUT` | `SUPPORTED_METHODS` |
 | Retour d'un SERVICE | Réponse posée dans la seule variable `connectorResult` | `ConnectorServiceTask` L44 |

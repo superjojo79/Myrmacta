@@ -128,9 +128,9 @@ public class SftpPdfInboundConnector implements ConnectorDefinition, PollingTrig
                 new ConfigField("pollSeconds", "Intervalle (secondes)", ConfigFieldType.INTEGER, false, "300", List.of(), null),
                 new ConfigField("processKey", "Process key", ConfigFieldType.STRING, true, null, List.of(), null),
                 new ConfigField("dossierTypeCode", "Dossier type", ConfigFieldType.STRING, true, null, List.of(), null),
-                new ConfigField("mapping", "Mapping", ConfigFieldType.STRING, false, null, List.of(),
+                new ConfigField("mapping", "Mapping", ConfigFieldType.JSON, false, null, List.of(),
                         "Objet JSON {fields, variables} de chemins sur {\"fichier\": nom, \"index\": {…}}, ex. \"$.index.expediteur\""),
-                new ConfigField("defaultFields", "Valeurs par défaut", ConfigFieldType.STRING, false, null, List.of(),
+                new ConfigField("defaultFields", "Valeurs par défaut", ConfigFieldType.JSON, false, null, List.of(),
                         "Objet JSON de valeurs constantes, prises quand le mapping ne donne rien, ex. {\"canal\": \"PAPIER\"}"));
     }
 

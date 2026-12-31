@@ -7,7 +7,7 @@ import { toProblemDetail } from '@/api/http'
 import { listAllPages } from '@/api/page'
 import type { Connector, DossierType } from '@/api/types'
 import ConnectorConfigForm from '@/components/connectors/ConnectorConfigForm.vue'
-import { configFromFormValues, defaultsFromSchema, schemaOf, type FormValues } from '@/components/connectors/connectorConfig'
+import { configFromFormValues, defaultsFromSchema, invalidJsonFields, schemaOf, type FormValues } from '@/components/connectors/connectorConfig'
 
 /**
  * §189 — création sur place d'une connexion, par l'API des connecteurs. Les secrets restent dans la mémoire de ce
@@ -64,6 +64,9 @@ async function run(operation: () => Promise<void>) {
 
 function create() {
   return run(async () => {
+    if (invalidJsonFields(schema.value, values.value).length > 0) {
+      return
+    }
     const created = await createConnector({
       name: name.value.trim(),
       connectorType: connectorType.value,

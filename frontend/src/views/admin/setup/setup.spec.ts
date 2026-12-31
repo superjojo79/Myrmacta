@@ -508,6 +508,7 @@ const definitions = [{
   configSchema: [
     { name: 'baseUrl', label: 'URL', type: 'URL' as const, required: true },
     { name: 'authHeaderValue', label: 'Secret', type: 'PASSWORD' as const, required: false },
+    { name: 'mapping', label: 'Mapping', type: 'JSON' as const, required: false },
   ],
 }]
 const instance = { id: 'c1', tenantId: 't', name: 'COMPTA', connectorType: 'http-rest', enabled: true, config: {}, secretConfigured: { authHeaderValue: true } }
@@ -562,6 +563,25 @@ describe('§189 — connexions', () => {
     })
     expect((secret().element as HTMLInputElement).value).toBe('')
     expect(wrapper.html()).not.toContain('s3cr3t')
+  })
+
+  it('sends JSON fields as objects and blocks invalid JSON before calling the API (#326)', async () => {
+    const wrapper = await connections()
+    await wrapper.get('[data-testid="setup-connection-name"]').setValue('ERP')
+    await wrapper.get('[data-testid="connector-config-field-baseUrl"]').setValue('https://erp.example.org')
+    const mapping = wrapper.get('[data-testid="connector-config-field-mapping"]')
+    await mapping.setValue('{"fields":')
+    await submit(wrapper, 'setup-connection-create')
+    expect(wrapper.get('[data-testid="connector-config-error-mapping"]').exists()).toBe(true)
+    expect(admin.createConnector).not.toHaveBeenCalled()
+
+    await mapping.setValue('{"fields":{"code":"$.code"}}')
+    await submit(wrapper, 'setup-connection-create')
+    expect(admin.createConnector).toHaveBeenCalledWith({
+      name: 'ERP',
+      connectorType: 'http-rest',
+      config: { baseUrl: 'https://erp.example.org', mapping: { fields: { code: '$.code' } } },
+    })
   })
 
   it('says why a connection is refused and keeps the input', async () => {

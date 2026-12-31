@@ -838,6 +838,7 @@ class HttpRestConnectorTest {
         assertThat(fields.get("basicUsername").type()).isEqualTo(ConfigFieldType.STRING);
         assertThat(fields.get("basicPassword").type()).isEqualTo(ConfigFieldType.PASSWORD);
         assertThat(fields.get("customHeaders").type()).isEqualTo(ConfigFieldType.SECRET_TEXTAREA);
+        assertThat(fields.get("mapping").type()).isEqualTo(ConfigFieldType.JSON);
         assertThat(fields.get("authMode").options()).contains("STATIC_HEADER", "BASIC");
     }
 

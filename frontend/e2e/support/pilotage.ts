@@ -1080,6 +1080,7 @@ export async function mockSession(page: Page, opts: MockOpts = {}) {
         { name: 'webhookSecret', label: 'Secret webhook', type: 'PASSWORD', required: true },
         { name: 'processKey', label: 'Clé de processus', type: 'STRING', required: true },
         { name: 'dossierTypeCode', label: 'Type de dossier', type: 'STRING', required: true },
+        { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
       ],
     },
     {
@@ -1119,7 +1120,7 @@ export async function mockSession(page: Page, opts: MockOpts = {}) {
         { name: 'cronExpression', label: 'Expression cron', type: 'STRING', required: true },
         { name: 'processKey', label: 'Clé de processus', type: 'STRING', required: true },
         { name: 'dossierTypeCode', label: 'Type de dossier', type: 'STRING', required: true },
-        { name: 'mapping', label: 'Mapping de ligne', type: 'STRING', required: false },
+        { name: 'mapping', label: 'Mapping de ligne', type: 'JSON', required: false },
       ],
     },
     {

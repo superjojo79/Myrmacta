@@ -23,6 +23,7 @@ import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.AccessDeniedException;
 import be.myrmacta.domain.shared.PageQuery;
 import be.myrmacta.domain.shared.PageResult;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -54,7 +55,7 @@ class ManageConnectorInstanceUseCaseImplTest {
                         new ConfigField("webhookAuthType", "auth", ConfigFieldType.SELECT, true, null, List.of(), null),
                         new ConfigField(
                                 "webhookSecret", "secret", ConfigFieldType.PASSWORD, true, null, List.of(), null),
-                        new ConfigField("mapping", "mapping", ConfigFieldType.STRING, false, null, List.of(), null)));
+                        new ConfigField("mapping", "mapping", ConfigFieldType.JSON, false, null, List.of(), null)));
         useCase = new ManageConnectorInstanceUseCaseImpl(repository, catalog, new TenantAdminGuard());
     }
 
@@ -95,6 +96,140 @@ class ManageConnectorInstanceUseCaseImplTest {
                 "tenant_dev", "Claims webhook", "http-rest", true, config), TENANT_ADMIN);
 
         assertThat(created.config()).containsKey("mapping");
+    }
+
+    @Test
+    void create_jsonSchemaFieldWithStringValue_isRejectedWithoutRepeatingTheValue() {
+        Map<String, Object> config = Map.of("mapping", "valeur-qui-ne-doit-pas-fuiter");
+
+        assertThatThrownBy(() -> useCase.create(new ManageConnectorInstanceUseCase.CreateCommand(
+                        "tenant_dev", "Claims webhook", "http-rest", true, config), TENANT_ADMIN))
+                .isInstanceOf(ConnectorValidationException.class)
+                .hasMessageContaining("mapping")
+                .hasMessageNotContaining("valeur-qui-ne-doit-pas-fuiter");
+        verify(repository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void create_jsonSchemaFieldAbsent_isAccepted() {
+        when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ConnectorInstanceData created = useCase.create(new ManageConnectorInstanceUseCase.CreateCommand(
+                "tenant_dev", "Claims webhook", "http-rest", true, Map.of()), TENANT_ADMIN);
+
+        assertThat(created.config()).doesNotContainKey("mapping");
+    }
+
+    @Test
+    void update_jsonSchemaFieldChangedToString_isRejectedWithoutRepeatingTheValue() {
+        UUID id = UUID.randomUUID();
+        ConnectorInstanceData existing = new ConnectorInstanceData(
+                id,
+                "tenant_dev",
+                "Claims webhook",
+                "http-rest",
+                true,
+                Map.of("mapping", Map.of("fields", Map.of("a", "$.a"))));
+        when(repository.findByIdAndTenantId(id, "tenant_dev")).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> useCase.update(new ManageConnectorInstanceUseCase.UpdateCommand(
+                        id, "tenant_dev", null, null, Map.of("mapping", "valeur-qui-ne-doit-pas-fuiter"), false),
+                TENANT_ADMIN))
+                .isInstanceOf(ConnectorValidationException.class)
+                .hasMessageContaining("mapping")
+                .hasMessageNotContaining("valeur-qui-ne-doit-pas-fuiter");
+        verify(repository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void update_jsonSchemaFieldChangedToObject_isAccepted() {
+        UUID id = UUID.randomUUID();
+        ConnectorInstanceData existing = new ConnectorInstanceData(
+                id,
+                "tenant_dev",
+                "Claims webhook",
+                "http-rest",
+                false,
+                Map.of("mapping", Map.of("fields", Map.of("a", "$.a"))));
+        when(repository.findByIdAndTenantId(id, "tenant_dev")).thenReturn(Optional.of(existing));
+        when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        Map<String, Object> mapping = Map.of("fields", Map.of("b", "$.b"));
+
+        ConnectorInstanceData updated = useCase.update(new ManageConnectorInstanceUseCase.UpdateCommand(
+                id, "tenant_dev", null, null, Map.of("mapping", mapping), false), TENANT_ADMIN);
+
+        assertThat(updated.enabled()).isFalse();
+        assertThat(updated.config()).containsEntry("mapping", mapping);
+    }
+
+    @Test
+    void update_nullNonSecretConfigValue_removesKeyAndLeavesEnabledUnchanged() {
+        UUID id = UUID.randomUUID();
+        ConnectorInstanceData existing = new ConnectorInstanceData(
+                id,
+                "tenant_dev",
+                "Claims webhook",
+                "http-rest",
+                false,
+                Map.of(
+                        "webhookAuthType", "HMAC_SHA256",
+                        "webhookSecret", "plain-secret",
+                        "mapping", Map.of("fields", Map.of("a", "$.a"))));
+        when(repository.findByIdAndTenantId(id, "tenant_dev")).thenReturn(Optional.of(existing));
+        when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        Map<String, Object> updates = new LinkedHashMap<>();
+        updates.put("mapping", null);
+
+        ConnectorInstanceData updated = useCase.update(new ManageConnectorInstanceUseCase.UpdateCommand(
+                id, "tenant_dev", null, null, updates, false), TENANT_ADMIN);
+
+        assertThat(updated.enabled()).isFalse();
+        assertThat(updated.config()).doesNotContainKey("mapping");
+        assertThat(updated.config()).containsEntry("webhookSecret", "plain-secret");
+        verify(repository).save(updated);
+    }
+
+    @Test
+    void update_nullSecretConfigValue_preservesExistingSecretAndLeavesEnabledUnchanged() {
+        UUID id = UUID.randomUUID();
+        ConnectorInstanceData existing = new ConnectorInstanceData(
+                id,
+                "tenant_dev",
+                "Claims webhook",
+                "http-rest",
+                false,
+                Map.of("webhookAuthType", "HMAC_SHA256", "webhookSecret", "plain-secret"));
+        when(repository.findByIdAndTenantId(id, "tenant_dev")).thenReturn(Optional.of(existing));
+        when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        Map<String, Object> updates = new LinkedHashMap<>();
+        updates.put("webhookSecret", null);
+
+        ConnectorInstanceData updated = useCase.update(new ManageConnectorInstanceUseCase.UpdateCommand(
+                id, "tenant_dev", null, null, updates, false), TENANT_ADMIN);
+
+        assertThat(updated.enabled()).isFalse();
+        assertThat(updated.config()).containsEntry("webhookSecret", "plain-secret");
+        assertThat(updated.config()).doesNotContainKey("mapping");
+    }
+
+    @Test
+    void update_toggleEnabledWithUntouchedLegacyJsonStringConfig_doesNotRevalidateJsonFields() {
+        UUID id = UUID.randomUUID();
+        ConnectorInstanceData existing = new ConnectorInstanceData(
+                id,
+                "tenant_dev",
+                "Claims webhook",
+                "http-rest",
+                false,
+                Map.of("mapping", "legacy-string"));
+        when(repository.findByIdAndTenantId(id, "tenant_dev")).thenReturn(Optional.of(existing));
+        when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ConnectorInstanceData updated = useCase.update(new ManageConnectorInstanceUseCase.UpdateCommand(
+                id, "tenant_dev", null, true, null, false), TENANT_ADMIN);
+
+        assertThat(updated.enabled()).isTrue();
+        assertThat(updated.config()).containsEntry("mapping", "legacy-string");
     }
 
     @Test

@@ -44,7 +44,7 @@ public class MailDepositConnector implements ConnectorDefinition, TriggerConnect
                 new ConfigField("senderField", "Champ de l'expéditeur", ConfigFieldType.STRING, false, "expediteur", List.of(), null),
                 new ConfigField("subjectField", "Champ de l'objet", ConfigFieldType.STRING, false, "objet", List.of(),
                         "Objet saisi ; à défaut, le nom du fichier"),
-                new ConfigField("defaultFields", "Valeurs par défaut", ConfigFieldType.STRING, false, null, List.of(),
+                new ConfigField("defaultFields", "Valeurs par défaut", ConfigFieldType.JSON, false, null, List.of(),
                         "Objet JSON de valeurs constantes, ex. {\"canal\": \"PAPIER\"}"));
     }
 

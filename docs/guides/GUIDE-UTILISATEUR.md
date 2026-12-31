@@ -716,18 +716,37 @@ ce même catalogue, avec un formulaire généré depuis leur `configSchema`.
 2. **Type** — sélectionné dans le catalogue ci-dessus. Changer de type réinitialise les champs
    de configuration (les valeurs du type précédent ne sont pas réutilisées).
 3. **Config** — **formulaire champ par champ** généré depuis le schéma du type : texte, mot de
-   passe, liste, URL, entier, case à cocher. Un texte d'aide s'affiche sous le champ lorsqu'il
-   est fourni par le schéma (ex. longueur minimale du secret HMAC). Les types sans configuration
-   d'instance (`smtp`, `document-storage`) n'affichent aucun champ — valider suffit.
+   passe, liste, URL, entier, case à cocher, secret multiligne et objet JSON. Un texte d'aide
+   s'affiche sous le champ lorsqu'il est fourni par le schéma (ex. longueur minimale du secret
+   HMAC). Les champs d'objet JSON (`mapping`, `defaultFields` par exemple) se saisissent entre
+   accolades dans une zone de texte ; une saisie qui n'est pas un objet JSON valide est signalée
+   sous le champ avant l'envoi et empêche la création. À la création, un champ facultatif laissé
+   vide est omis de la configuration. Les types sans configuration d'instance
+   (`smtp`, `document-storage`) n'affichent aucun champ — valider suffit.
 
    La validation métier (secret trop court, cron invalide, etc.) reste faite **par le serveur** :
-   le formulaire bloque seulement les champs requis vides. Les secrets ne sont jamais réaffichés
-   dans la liste après création.
+   le formulaire bloque les champs requis vides et les objets JSON invalides. Le serveur refuse
+   aussi tout champ d'objet JSON (`mapping`, `defaultFields`…) envoyé autrement que comme objet
+   JSON, avec un message qui nomme le champ sans répéter la valeur. Les secrets ne sont jamais
+   réaffichés dans la liste après création.
 4. Valider — le connecteur est créé actif par défaut.
 
 Dans la liste, chaque connecteur affiche son nom, son type, son statut et les **clés** des
 secrets configurés (jamais leur valeur — tout champ se terminant par `password`/`secret` est
-masqué). Boutons **Basculer** (activer/désactiver) et **Supprimer**.
+masqué). Boutons **Modifier**, **Basculer** (activer/désactiver) et **Supprimer**.
+
+**Modifier une instance existante (issue #326, TODO §198).** Le bouton **Modifier** rouvre la fiche
+dans le formulaire : titre « Modifier le connecteur », type figé, champs préremplis depuis le schéma
+du type et la configuration enregistrée, objets JSON (`mapping`, `defaultFields`…) affichés en texte
+indenté. Les secrets restent masqués `********` : laissez-les tels quels pour les conserver (le
+serveur fusionne la configuration sans les réécrire). Vider un champ facultatif non secret (JSON,
+texte ou entier) en édition l'efface réellement : `null` est envoyé et le serveur retire la clé de
+la configuration fusionnée ; un secret vidé ou masqué reste au contraire conservé.
+**Enregistrer** envoie le nom et la configuration sans toucher au statut actif/inactif ; **Annuler**
+revient au formulaire de création. Une saisie JSON invalide est signalée sous le champ et bloque
+l'enregistrement sans appel serveur ; un aller-retour sans modification conserve exactement les
+mêmes objets JSON. Le type d'un connecteur existant ne se change pas (créez une nouvelle instance
+pour cela).
 
 Après création, l'écran affiche aussi l'URL d'entrée HTTP quand le type en a une :
 

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   configFromFormValues,
   defaultsFromSchema,
+  formValuesFromConfig,
   ingressUrlFor,
+  invalidJsonFields,
   schemaOf,
 } from './connectorConfig'
 import type { ConfigField, ConnectorDefinition } from '@/api/admin'
@@ -133,6 +135,120 @@ describe('configFromFormValues', () => {
   it('treats null string values as empty optional fields', () => {
     const schema: ConfigField[] = [{ name: 's', label: 'S', type: 'STRING', required: false }]
     expect(configFromFormValues(schema, { s: null as unknown as string })).toEqual({})
+  })
+
+  it('omits cleared optional fields on creation and sends null for non-secret ones when editing (#326)', () => {
+    const schema: ConfigField[] = [
+      { name: 'processKey', label: 'Process key', type: 'STRING', required: true },
+      { name: 'label', label: 'Label', type: 'STRING', required: false },
+      { name: 'url', label: 'URL', type: 'URL', required: false },
+      { name: 'timeoutSeconds', label: 'Timeout', type: 'INTEGER', required: false },
+      { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+      { name: 'webhookSecret', label: 'Secret', type: 'PASSWORD', required: false },
+      { name: 'privateKey', label: 'Private key', type: 'SECRET_TEXTAREA', required: false },
+      { name: 'mode', label: 'Mode', type: 'SELECT', required: false, options: ['A', 'B'] },
+    ]
+    const values = {
+      processKey: 'pk',
+      label: '',
+      url: '',
+      timeoutSeconds: '',
+      mapping: '',
+      webhookSecret: '',
+      privateKey: '',
+      mode: '',
+    }
+    expect(configFromFormValues(schema, values)).toEqual({ processKey: 'pk' })
+    expect(configFromFormValues(schema, values, true)).toEqual({
+      processKey: 'pk',
+      label: null,
+      url: null,
+      timeoutSeconds: null,
+      mapping: null,
+      mode: null,
+    })
+  })
+
+  it('never turns a masked or cleared secret into a deletion when editing (#326)', () => {
+    const schema: ConfigField[] = [
+      { name: 'webhookSecret', label: 'Secret', type: 'PASSWORD', required: false },
+      { name: 'privateKey', label: 'Private key', type: 'SECRET_TEXTAREA', required: false },
+      { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+    ]
+    const config = configFromFormValues(
+      schema,
+      { webhookSecret: '********', privateKey: '', mapping: '' },
+      true,
+    )
+    expect(config.webhookSecret).toBe('********')
+    expect(config).not.toHaveProperty('privateKey')
+    expect(config.mapping).toBeNull()
+  })
+})
+
+describe('JSON structured fields (#326)', () => {
+  const eboxSchema: ConfigField[] = [
+    { name: 'processKey', label: 'Process key', type: 'STRING', required: true },
+    { name: 'mapping', label: 'Mapping', type: 'JSON', required: false },
+    { name: 'defaultFields', label: 'Valeurs par défaut', type: 'JSON', required: false },
+  ]
+
+  it('sends JSON fields as objects, never as strings', () => {
+    const config = configFromFormValues(eboxSchema, {
+      processKey: 'pk',
+      mapping: '{"fields":{"objet":"$.objet"},"variables":{"montant":"$.montant"}}',
+      defaultFields: ' {"canal":"EBOX"} ',
+    })
+    expect(config).toEqual({
+      processKey: 'pk',
+      mapping: { fields: { objet: '$.objet' }, variables: { montant: '$.montant' } },
+      defaultFields: { canal: 'EBOX' },
+    })
+  })
+
+  it('omits blank optional JSON fields', () => {
+    expect(
+      configFromFormValues(eboxSchema, { processKey: 'pk', mapping: '  ', defaultFields: '' }),
+    ).toEqual({ processKey: 'pk' })
+  })
+
+  it('flags invalid JSON, arrays and primitives and refuses to convert them', () => {
+    for (const invalid of ['{oops', '["a"]', '"text"', '42', 'null']) {
+      const values = { processKey: 'pk', mapping: invalid, defaultFields: '' }
+      expect(invalidJsonFields(eboxSchema, values)).toEqual(['mapping'])
+      expect(() => configFromFormValues(eboxSchema, values)).toThrow(/mapping must be a JSON object/)
+    }
+    expect(
+      invalidJsonFields(eboxSchema, {
+        processKey: 'pk',
+        mapping: '{"fields":{}}',
+        defaultFields: '{ "canal": "EBOX" }',
+      }),
+    ).toEqual([])
+  })
+
+  it('reopens an existing connector config and saves the same object values', () => {
+    const existing = {
+      processKey: 'pk',
+      mapping: { fields: { objet: '$.objet' }, variables: { montant: '$.montant' } },
+      defaultFields: { canal: 'EBOX', source: 'eBox' },
+    }
+    const form = formValuesFromConfig(eboxSchema, existing)
+    expect(form.mapping).toBe(JSON.stringify(existing.mapping, null, 2))
+    expect(form.defaultFields).toBe(JSON.stringify(existing.defaultFields, null, 2))
+    expect(configFromFormValues(eboxSchema, form)).toEqual(existing)
+  })
+
+  it('restores scalar form values and keeps masked secrets untouched', () => {
+    const schema: ConfigField[] = [
+      { name: 'webhookSecret', label: 'Secret', type: 'PASSWORD', required: true },
+      { name: 'timeoutSeconds', label: 'Timeout', type: 'INTEGER', required: false, defaultValue: '5' },
+      { name: 'verifyTls', label: 'Verify TLS', type: 'BOOLEAN', required: false },
+    ]
+    const existing = { webhookSecret: '********', timeoutSeconds: 12, verifyTls: true }
+    const form = formValuesFromConfig(schema, existing)
+    expect(form).toEqual({ webhookSecret: '********', timeoutSeconds: 12, verifyTls: true })
+    expect(configFromFormValues(schema, form)).toEqual(existing)
   })
 })
 

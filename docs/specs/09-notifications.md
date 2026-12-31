@@ -197,6 +197,22 @@ public interface BrowserPushPort {
 
 ---
 
+## Implémentation — lecture des paramètres par canal (issue #334)
+
+- **Règle.** `NotificationDispatchTask` ne résout `notificationWebhookConfigId` que si les canaux demandés
+  contiennent `WEBHOOK`, et ne lit `notificationPayload` que si `WEBHOOK` ou `BROWSER` est demandé. Pour un
+  envoi `EMAIL` seul, ces deux variables sont ignorées : une valeur mal formée sans rapport avec le canal ne
+  peut plus faire échouer l'étape.
+- **Canaux concernés.** Lorsqu'un canal utilise ces paramètres, le comportement reste inchangé :
+  `notificationWebhookConfigId` doit être un UUID valide pour `WEBHOOK`, et une valeur non nulle de
+  `notificationPayload` doit être une `Map` pour `WEBHOOK` ou `BROWSER` (les canaux mixtes cumulent ces
+  exigences). Un `EMAIL` seul ne transporte plus le payload, qui ne lui était de toute façon pas destiné.
+- **Tests de référence.** `NotificationDispatchTaskTest` couvre les variables mal formées hors canal et le
+  maintien des erreurs pour les canaux qui les consomment ; `BlockAttributesDelegatesTest` vérifie la
+  lecture des paramètres portés par le BPMN lorsque `WEBHOOK` est demandé.
+
+---
+
 ## Implémentation — gabarits de notification (issue #19, §123)
 
 - **Comportement.** Une brique « Notifier » qui porte `flowable:notificationTemplate="<clé>"` n'a plus d'objet ni de corps

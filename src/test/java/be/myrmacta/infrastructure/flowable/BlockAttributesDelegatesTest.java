@@ -271,7 +271,7 @@ class BlockAttributesDelegatesTest {
         UUID webhook = UUID.randomUUID();
 
         delegate.execute(execution(Map.of(), Map.of(
-                "notificationChannels", "EMAIL, BROWSER",
+                "notificationChannels", "EMAIL, WEBHOOK, BROWSER",
                 "notificationTo", "a@example.org",
                 "notificationSubject", "Objet",
                 "notificationBody", "Corps",
@@ -283,7 +283,8 @@ class BlockAttributesDelegatesTest {
         ArgumentCaptor<NotificationEvent> captor = ArgumentCaptor.forClass(NotificationEvent.class);
         verify(useCase, org.mockito.Mockito.times(2)).send(captor.capture(), eq("tenant_dev"));
         NotificationEvent first = captor.getAllValues().get(0);
-        assertThat(first.channels()).containsExactly(NotificationChannel.EMAIL, NotificationChannel.BROWSER);
+        assertThat(first.channels())
+                .containsExactly(NotificationChannel.EMAIL, NotificationChannel.WEBHOOK, NotificationChannel.BROWSER);
         assertThat(first.to()).isEqualTo("a@example.org");
         assertThat(first.subject()).isEqualTo("Objet");
         assertThat(first.body()).isEqualTo("Corps");

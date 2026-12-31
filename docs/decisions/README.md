@@ -217,6 +217,7 @@ jamais en le supprimant ou en le renumérotant ; un nouveau point prend le numé
 | 197 | [Overlays installables par un opérateur et clôture de la feature](197-overlays-installables-par-un-operateur.md) | clos | — |
 | 198 | [Connecteurs : champs structurés JSON de l'écran admin et garde d'enregistrement](198-connecteurs-champs-structures-json-admin.md) | clos | — |
 | 199 | [Notifications : variables lues selon le canal](199-notifier-variables-lues-selon-le-canal.md) | clos | — |
+| 200 | [Reprise des pièces déposées par un overlay](200-reprise-des-pieces-deposees-par-un-overlay.md) | clos | — |
 
 ## Sections de l'ancien registre
 

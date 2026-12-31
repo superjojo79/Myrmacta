@@ -1,10 +1,10 @@
 # Overlays WebAssembly signés
 
-> Extension d'une instance par du code signé, confiné dans la JVM. Décisions : [§163](../decisions/163-overlays-signes-extensions-installees-cote-serveur.md) (option B), [§197](../decisions/197-overlays-installables-par-un-operateur.md) (installation par l'opérateur, figage de l'API hôte v1, clôture), issue #200. Une flavor reste de la donnée ; un overlay lève le plafond « service externe derrière un connecteur http-rest » ([§158](../decisions/158-contrats-de-requete-et-de-reponse-http-rest.md)) **sans** le remplacer : le service externe reste la voie par défaut.
+> Extension d'une instance par du code signé, confiné dans la JVM. Décisions : [§163](../decisions/163-overlays-signes-extensions-installees-cote-serveur.md) (option B), [§197](../decisions/197-overlays-installables-par-un-operateur.md) (installation par l'opérateur, figage de l'API hôte v1, clôture), issue #200. La reprise des pièces est livrée avec l'issue #330 ([§200](../decisions/200-reprise-des-pieces-deposees-par-un-overlay.md)). Une flavor reste de la donnée ; un overlay lève le plafond « service externe derrière un connecteur http-rest » ([§158](../decisions/158-contrats-de-requete-et-de-reponse-http-rest.md)) **sans** le remplacer : le service externe reste la voie par défaut.
 
 ## Ce que livre la feature (clos par §197)
 
-Le socle (lot 1) : paquet signé, vérification, chargement au démarrage, exécution bornée. Le lot 2 ajoute le **seul point d'extension** : la brique BPMN « Appeler un overlay » (voir plus bas). Rien n'est appelable depuis une expression ou l'interface ; `requires.overlays` à l'import est décrit plus bas. Le dernier lot (§197) livre l'installation par l'opérateur : outil de signature (`scripts/overlay-sign.sh`), guide ([DEPLOIEMENT.md §22](../guides/DEPLOIEMENT.md)), figage de l'API hôte v1. L'overlay ZIP de démonstration et la reprise des pièces restent hors périmètre (issue #330) ; l'overlay Java est abandonné (§197) ; pas d'écran tiers par défaut (issue #329, §197).
+Le socle (lot 1) : paquet signé, vérification, chargement au démarrage, exécution bornée. Le lot 2 ajoute le **seul point d'extension** : la brique BPMN « Appeler un overlay » (voir plus bas). Rien n'est appelable depuis une expression ou l'interface ; `requires.overlays` à l'import est décrit plus bas. Le dernier lot (§197) livre l'installation par l'opérateur : outil de signature (`scripts/overlay-sign.sh`), guide ([DEPLOIEMENT.md §22](../guides/DEPLOIEMENT.md)), figage de l'API hôte v1. La reprise des pièces déposées est livrée avec l'issue #330 (§200) ; l'overlay ZIP de démonstration et son écran sont livrés par le même lot (issue #330). L'overlay Java est abandonné (§197) ; pas d'écran tiers par défaut (issue #329, §197).
 
 **Désactivé par défaut** (`app.overlays.enabled=false`) : aucun fichier lu, aucun module compilé, tout appel est refusé (`NOT_LOADED`).
 
@@ -45,7 +45,7 @@ Le délai demandé par un manifeste a un plancher de 50 ms (`OverlayLimits.MIN_T
 
 **Contrat de l'invité.** L'hôte copie l'entrée dans la mémoire de l'invité (`alloc` ; un pointeur nul rendu par `alloc` est un refus : `TRAP`), appelle `process(adresse, longueur)` et lit le résultat `(adresse << 32) | longueur` (JSON, au plus `maxResultBytes`, lu seulement après contrôle de la longueur ; un résultat de longueur nulle passe le runtime et devient `RESULT_INVALID` côté brique). L'overlay dépose ses pièces par `env.put(nom_ptr, nom_len, données_ptr, données_len)` : elles vont dans une **zone de transit** propre à l'appel.
 
-**Tout ou rien.** Les dépôts ne sont rendus que si l'appel se termine normalement. Un dépôt hors règles (nom non sûr : absolu, `..`, `.`, vide, `\`, `:`, caractère de contrôle, de format, séparateur de ligne, non attribué, substitut ou à usage privé, segment finissant par `.` ou espace, segment de plus de 100 ou nom de plus de 200 caractères ; doublon, y compris à la casse ou à la normalisation Unicode près ; **collision de préfixe** : un nom sous un fichier déjà déposé (`a` puis `a/b`) ou qui prend le nom d'un dossier implicite (`a/b` puis `a`) ; nombre ou volume dépassé) fait échouer l'appel **entier** (`DEPOSIT_REFUSED`) **immédiatement**, même si l'overlay ignore le code de retour. Un appel interrompu, en échec ou refusé ne rend aucun dépôt. Un résultat `{"ok":false}` est un résultat, pas une exception : c'est à l'appelant de jeter la zone de transit.
+**Tout ou rien.** Les dépôts ne sont rendus que si l'appel se termine normalement. Un dépôt hors règles (nom non sûr : absolu, `..`, `.`, vide, `\`, `:`, caractère de contrôle, de format, séparateur de ligne, non attribué, substitut ou à usage privé, segment finissant par `.` ou espace, segment de plus de 100 ou nom de plus de 200 caractères ; doublon, y compris à la casse ou à la normalisation Unicode près ; **collision de préfixe** : un nom sous un fichier déjà déposé (`a` puis `a/b`) ou qui prend le nom d'un dossier implicite (`a/b` puis `a`) ; nombre ou volume dépassé) fait échouer l'appel **entier** (`DEPOSIT_REFUSED`) **immédiatement**, même si l'overlay ignore le code de retour. Un appel interrompu, en échec ou refusé ne rend aucun dépôt. Un résultat `{"ok":false}` est un résultat, pas une exception : la brique BPMN jette la zone de transit (aucune pièce reprise).
 
 **Échecs** (`OverlayFailure`, message fixe par code, jamais d'entrée, de sortie ni de message de l'overlay) : `NOT_LOADED`, `BUSY`, `INPUT_TOO_LARGE`, `TIMEOUT`, `MEMORY`, `TRAP`, `DEPOSIT_REFUSED`, `RESULT_INVALID`.
 
@@ -54,7 +54,7 @@ Le délai demandé par un manifeste a un plancher de 50 ms (`OverlayLimits.MIN_T
 L'API hôte **v1 est figée** (pas expérimentale) : `apiVersion`, manifeste, préfixe de domaine de la signature, ABI de l'invité (import unique `env.put`, exports, codage du résultat `(adresse << 32) | longueur`), codes d'échec et leurs messages fixes, plafonds par défaut et maximum absolu. Le test de contrat `OverlayHostApiV1ContractTest` échoue si l'un d'eux change : il fige aussi les noms exacts des champs JSON du manifeste (`id`, `version`, `apiVersion`, `signer`, `wasmSha256`, `description`, `limits`) et du bloc `limits` (`memoryPages`, `timeoutMillis`, `maxInputBytes`, `maxDeposits`, `maxDepositBytes`, `maxResultBytes` — les six, ni plus ni moins), et le refus d'un champ inconnu.
 
 - **Ajouts seulement, et compatibles pour les paquets existants uniquement** : un champ de manifeste facultatif, un code d'échec nouveau, une tolérance plus large. Un paquet existant, signé avec les champs ci-dessus, reste accepté après un ajout ; **un paquet qui utilise un champ nouveau exige une instance qui le connaît** — une instance plus ancienne le refuse (`MANIFEST_INVALID` : champ inconnu, ou bloc `limits` qui ne compte pas exactement les six champs). Une instance qui supporte une **v2** devra **accepter les manifestes `apiVersion: 1`** avec leur sémantique v1 (l'égalité stricte d'aujourd'hui est le comportement des instances v1).
-- **`env.put`** fait partie de v1 et y reste ; la brique BPMN refuse aujourd'hui tout appel qui rend des pièces (D-OVERLAY-BPMN) : une fonction publiée sans usage tant que la reprise des pièces n'existe pas (issue #330).
+- **`env.put`** fait partie de v1 et y reste ; la brique BPMN reprend les pièces déposées par un appel réussi comme éléments du dossier (§200, D-OVERLAY-PIECES).
 - **Non garantis** : les performances (l'AOT est un choix d'implémentation), les plafonds fixés par l'opérateur (`ceiling-*`, un manifeste au-dessus est refusé `LIMITS_ABOVE_CEILING`), le comportement d'un paquet sans `limits` sur une instance dont le plafond est en dessous des plafonds par défaut (refus).
 
 ## Configuration
@@ -73,11 +73,43 @@ Bloc `call-overlay`, `serviceTask` `flowable:delegateExpression="${overlayCallTa
 
 Après l'appel : `<overlayResult>` est le **texte JSON** du résultat (objet, sans clé en double, sans reste, au plus 64 Kio) et `<overlayResult>Ok` un booléen, vrai si et seulement si le résultat porte `"ok": true`. Une passerelle route sur `${extractionOk == true}`. Un refus métier de l'overlay (`{"ok":false,…}`) est un résultat, pas un incident.
 
-**Incidents** (job rejouable, message `<activité>: overlay <id> failed: <CODE>` sans entrée, sortie ni message de l'invité) : tout code d'`OverlayFailure` (`NOT_LOADED`, `BUSY`, `TIMEOUT`, `MEMORY`, `TRAP`, `INPUT_TOO_LARGE`, `DEPOSIT_REFUSED`) ; `RESULT_INVALID` si le résultat n'est pas un objet JSON valide ou dépasse 64 Kio ; échec si l'overlay rend des **pièces déposées**, que cette brique ne reprend pas. Une entrée qui ne produit aucune valeur échoue avant tout appel.
+**Incidents** (job rejouable, message `<activité>: overlay <id> failed: <CODE>` sans entrée, sortie ni message de l'invité) : tout code d'`OverlayFailure` (`NOT_LOADED`, `BUSY`, `TIMEOUT`, `MEMORY`, `TRAP`, `INPUT_TOO_LARGE`, `DEPOSIT_REFUSED`) ; `RESULT_INVALID` si le résultat n'est pas un objet JSON valide ou dépasse 64 Kio ; lorsque l'overlay rend des pièces, leur reprise peut aussi échouer en incident : `DEPOSIT_REFUSED` (pièce refusée par les contrôles de type, de contenu ou de scan), `DOSSIER_UNAVAILABLE` (variable `dossierId` absente ou dossier introuvable), `PIECES_NOT_STORED` (échec de stockage ou d'écriture en base, compensation faite). Une entrée qui ne produit aucune valeur échoue avant tout appel.
 
 **Réglage.** Avec le plafond par défaut (1 appel simultané par overlay), deux process qui appellent le même overlay au même instant font échouer l'un des jobs en `BUSY` : le moteur le rejoue, mais une rafale peut épuiser ses reprises. Relever `max-concurrent-per-overlay` (sous `max-concurrent`) selon la charge. Le compteur est tenu **par identifiant** et survit à un retrait suivi d'un rechargement : les appels encore en cours de l'ancien chargement comptent toujours, le plafond ne peut pas être contourné.
 
-Ce que la brique **ne fait pas encore** : reprendre les pièces déposées (lot ZIP).
+## Reprise des pièces déposées (D-OVERLAY-PIECES, §200)
+
+**Déclenchement.** Les pièces ne sont reprises que si le résultat est un objet JSON dont le champ `ok` vaut exactement le booléen `true` et que la zone de transit contient au moins un dépôt. Un résultat `{"ok":false}` (ou dont `ok` n'est pas le booléen `true`) jette la zone de transit : aucune écriture, `<overlayResult>Ok` vaut faux. Un échec d'appel (`OverlayFailure`) ou un résultat invalide ne reprend rien. La reprise a lieu **avant** l'écriture des variables de résultat : un incident de reprise ne laisse ni variable ni pièce.
+
+**Destination et forme.** Les pièces deviennent des éléments `ATTACHMENT` **non classés** (aucune métadonnée `pieceKey`, aucun type de pièce requis) du dossier désigné par la variable de processus réservée `dossierId` (même convention que les autres briques). Sans dossier résolvable dans le tenant, l'appel est un incident `DOSSIER_UNAVAILABLE`. Chaque pièce porte :
+
+| Champ de l'élément | Valeur |
+|---|---|
+| `type` | `ATTACHMENT` |
+| `label` | nom complet du dépôt tel que déposé par l'overlay (ex. `text/note.txt`), au plus 200 caractères |
+| `storageRef` | référence rendue par le port de stockage de l'instance (préfixée par le tenant) |
+| `addedBy` | `system` |
+| `workflowStepId` | identifiant de l'activité BPMN qui a appelé l'overlay |
+| `metadata.filename` | dernier segment du nom du dépôt (nom de fichier téléchargé) |
+| `metadata.contentType` | type de contenu déduit de l'extension |
+| `metadata.sizeBytes` | taille du contenu en octets |
+| `metadata.sha256` | empreinte SHA-256 hexadécimale minuscule du contenu |
+| `metadata.overlayId`, `overlayActivity`, `overlayDeposit` | overlay appelé, activité BPMN, nom complet du dépôt |
+
+**Contrôles, tous faits avant la première écriture.** Chaque dépôt doit avoir un contenu non vide (`EMPTY`), une extension connue (pdf, png, jpg/jpeg, docx, xlsx, pptx, txt, json) dont le type de contenu est autorisé par l'instance — liste des pièces jointes de `app.dossier.attachment` complétée par `application/json` (`UNSUPPORTED_TYPE`), un contenu conforme au type déclaré selon `AttachmentContentSniffer` (`CONTENT_MISMATCH`), et un scan antivirus propre selon `AttachmentScanPort` (`SCAN_REJECTED`). Une seule pièce refusée fait échouer toute la reprise avant toute écriture (`OverlayPieceRefusedException`) ; l'incident porte le code fixe `DEPOSIT_REFUSED` et ne recopie ni nom ni contenu de pièce.
+
+**Tout ou rien.** Les contrôles portent sur toutes les pièces avant le premier appel au stockage. Ensuite, pour chaque pièce, le contenu est stocké puis l'élément est ajouté au dossier dans la même transaction que le job Flowable. Si une écriture échoue en cours de reprise (stockage ou base), les objets déjà stockés sont supprimés (compensation), les éléments sont annulés par le rollback de la transaction, et l'incident `PIECES_NOT_STORED` laisse le job rejouable. Les adaptateurs de stockage enregistrent en outre l'effacement des objets à l'annulation de la transaction (`StorageRollback`) : si une étape ultérieure du job ou le commit échoue après une reprise réussie, les objets stockés sont purgés et aucun élément ne reste. Un arrêt brutal de l'instance entre l'écriture d'un objet et le commit peut laisser un objet orphelin dans le stockage (pas de ramasse-miettes des orphelins), mais jamais de ligne ni de doublon en base.
+
+**Rejeu et unicité.** Chaque pièce reçoit un identifiant déterministe (UUID version 5, dérivé par SHA-256 avec le préfixe de domaine `myrmacta-overlay-piece-v1`) calculé sur le tenant, le dossier, l'instance de processus, l'exécution, l'activité, l'overlay et le nom du dépôt. La clé primaire de `dossier_element` rend cet identifiant unique. Avant d'écrire une pièce, la reprise vérifie si cet identifiant existe déjà : si oui, elle rend l'élément existant sans réécrire ni le stockage ni la base. Contrat :
+
+- rejouer le **même appel** (même instance, même exécution, même activité, même nom de dépôt) ne crée jamais de doublon, même si le contenu redéposé a changé ; l'élément existant est conservé tel quel ;
+- deux activités différentes, deux instances de processus, deux dossiers ou deux noms de dépôt différents avec le même contenu créent chacun leur pièce (le contenu n'est pas la clé d'unicité ; son empreinte SHA-256 est une métadonnée) ;
+- une boucle qui rappelle la même activité dans la même exécution et redépose le même nom réutilise le même emplacement (pas de doublon) ;
+- deux jobs concurrents sur le même appel ne peuvent pas insérer deux fois grâce à la clé primaire ; le perdant échoue en `PIECES_NOT_STORED` et, rejoué, réutilise la pièce existante.
+
+**Incidents.** Message fixe `<activité>: overlay <id> failed: <CODE>`, sans nom ni contenu de pièce : `DEPOSIT_REFUSED`, `DOSSIER_UNAVAILABLE`, `PIECES_NOT_STORED`. Le job reste rejouable.
+
+**Ce que la brique ne fait pas :** classifier les pièces (pas de `pieceKey`), notifier les participants (la notification `DOCUMENT_GENERATED` reste réservée à `PRODUCED_DOC`), ni purger un objet orphelin laissé par un arrêt brutal.
 
 ## `requires.overlays` : l'import vérifie les overlays d'une flavor (D-OVERLAY-REQUIRES)
 

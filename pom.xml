@@ -34,9 +34,19 @@
              4.33.0 est la dernière version dont le texte de licence et le POM sont Apache-2.0.
              Dependabot ignore org.liquibase:* >= 5.0.0 (.github/dependabot.yml). -->
         <liquibase.version>4.33.0</liquibase.version>
-        <!-- Spring Boot 4.2.0 gère Tomcat 11.0.27, visé par GHSA-hjgg-fgrg-v37h (critique), corrigé en 11.0.29.
-             À retirer quand le BOM Spring Boot gère 11.0.29 ou plus. -->
-        <tomcat.version>11.0.29</tomcat.version>
+        <!-- Scan OWASP du 2026-12-28. Spring Boot 4.2.1 gère Jackson 3.1.9 et 2.21.9 : CVE-2026-142546, -142547 (8.7)
+             et -150521, corrigées en 3.1.10 et 2.21.10. À retirer quand le BOM Spring Boot gère ces versions ou plus. -->
+        <jackson-bom.version>3.1.10</jackson-bom.version>
+        <jackson-2-bom.version>2.21.10</jackson-2-bom.version>
+        <!-- Même scan. Spring Boot 4.2.1 gère commons-codec 1.22.1 : CVE-2026-119078 et -124077, corrigées en 1.23.0.
+             À retirer quand le BOM Spring Boot gère 1.23.0 ou plus. -->
+        <commons-codec.version>1.23.0</commons-codec.version>
+        <!-- Même scan. Spring Boot 4.2.1 gère commons-lang3 3.21.0 : CVE-2026-159126, corrigée en 3.22.0.
+             À retirer quand le BOM Spring Boot gère 3.22.0 ou plus. -->
+        <commons-lang3.version>3.22.0</commons-lang3.version>
+        <!-- Même scan. Chicory 1.7.5 tire ASM 9.9.1 : dix CVE de déni de service, corrigées en 9.11.
+             À retirer quand Chicory tire 9.11 ou plus. -->
+        <asm.version>9.11.1</asm.version>
         <!-- Décision n° 27 — versions de stack -->
         <flowable.version>8.0.0</flowable.version>
         <flying-saucer.version>10.9.0</flying-saucer.version>
@@ -86,6 +96,28 @@
                 <groupId>org.xerial.snappy</groupId>
                 <artifactId>snappy-java</artifactId>
                 <version>1.1.10.12</version>
+            </dependency>
+            <!-- Scan OWASP du 2026-12-28 : kafka-clients 4.4.0 tire en runtime zstd-jni 1.5.7-17 (CVE-2026-150714,
+                 CVSS 9.5, et -150713, -150715, -150716), corrigé en 1.6.0-2. À retirer quand kafka-clients tire
+                 1.6.0-2 ou plus. -->
+            <dependency>
+                <groupId>com.github.luben</groupId>
+                <artifactId>zstd-jni</artifactId>
+                <version>1.6.0-3</version>
+            </dependency>
+            <!-- Même scan : Flowable 8.0.0 tire MyBatis 3.5.19, qui embarque OGNL 3.4.4 (CVE-2026-113730, corrigée en
+                 3.4.13). MyBatis 3.5.20 embarque OGNL 3.4.18. À retirer quand Flowable tire 3.5.20 ou plus. -->
+            <dependency>
+                <groupId>org.mybatis</groupId>
+                <artifactId>mybatis</artifactId>
+                <version>3.5.20</version>
+            </dependency>
+            <dependency>
+                <groupId>org.ow2.asm</groupId>
+                <artifactId>asm-bom</artifactId>
+                <version>${asm.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
             </dependency>
             <!-- Swagger UI : springdoc 3.2.0 (dernière version) embarque swagger-ui 5.34.0, dont le bundle
                  contient DOMPurify 3.4.16 (CVE-2026-116802, -116803, -116804, CVSS 10, scan OWASP du

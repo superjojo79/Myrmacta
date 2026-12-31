@@ -1,15 +1,19 @@
 package be.myrmacta.infrastructure.flowable;
 
+import be.myrmacta.domain.dossier.model.DossierNotFoundException;
 import be.myrmacta.domain.dossier.port.in.GetDossierUseCase;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
 import be.myrmacta.domain.expression.model.ExpressionResult;
 import be.myrmacta.domain.expression.port.out.ExpressionEnginePort;
 import be.myrmacta.domain.overlay.model.OverlayFailure;
+import be.myrmacta.domain.overlay.model.OverlayPieceRefusedException;
 import be.myrmacta.domain.overlay.model.OverlayResult;
+import be.myrmacta.domain.overlay.port.in.RetrieveOverlayPiecesUseCase;
 import be.myrmacta.domain.overlay.port.out.OverlayRuntimePort;
 import be.myrmacta.domain.workflow.palette.BlockAttributeRules;
 import be.myrmacta.infrastructure.config.TenantProperties;
 import java.util.Map;
+import java.util.UUID;
 import org.flowable.bpmn.model.ServiceTask;
 import org.flowable.common.engine.api.FlowableException;
 import org.flowable.engine.delegate.DelegateExecution;
@@ -35,9 +39,13 @@ import tools.jackson.databind.ObjectMapper;
  * incident). Un échec de l'appel (délai, mémoire, simultanéité, trappe…) est un incident rejouable dont le message ne porte que
  * le code ; aucune entrée, sortie ni message de l'invité n'est recopié nulle part.
  *
- * <p>Les pièces déposées par l'overlay ne sont <b>pas</b> reprises par cette brique (elle n'a pas de destination pour elles) :
- * un appel qui en rend échoue, plutôt que de les perdre en silence. Toujours asynchrone, jamais multi-instance (contrôlé aussi
- * à l'exécution : un BPMN déployé sans le parseur ne l'appelle pas dans la transaction d'une complétion de tâche).
+ * <p>TODO §200 (D-OVERLAY-PIECES) — les pièces déposées dans la zone de transit sont reprises comme éléments
+ * {@code ATTACHMENT} du dossier désigné par la variable de processus {@code dossierId}, seulement quand le résultat porte
+ * {@code "ok": true} : toutes ou aucune, et sans doublon si le job est rejoué. Un résultat {@code ok} différent de
+ * {@code true} jette la zone de transit (les pièces restent en mémoire, rien n'est écrit) ; un échec de l'appel, un
+ * résultat invalide ou une pièce refusée ne laisse rien. Le dossier est requis dès qu'il y a des pièces à reprendre.
+ * Toujours asynchrone, jamais multi-instance (contrôlé aussi à l'exécution : un BPMN déployé sans le parseur ne
+ * l'appelle pas dans la transaction d'une complétion de tâche).
  */
 @Component("overlayCallTask")
 class OverlayCallDelegate implements JavaDelegate {
@@ -54,6 +62,7 @@ class OverlayCallDelegate implements JavaDelegate {
     private final DossierTypeRepository dossierTypes;
     private final TenantProperties tenantProperties;
     private final ObjectMapper objectMapper;
+    private final RetrieveOverlayPiecesUseCase pieces;
 
     OverlayCallDelegate(
             OverlayRuntimePort runtime,
@@ -61,13 +70,15 @@ class OverlayCallDelegate implements JavaDelegate {
             GetDossierUseCase getDossier,
             DossierTypeRepository dossierTypes,
             TenantProperties tenantProperties,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            RetrieveOverlayPiecesUseCase pieces) {
         this.runtime = runtime;
         this.engine = engine;
         this.getDossier = getDossier;
         this.dossierTypes = dossierTypes;
         this.tenantProperties = tenantProperties;
         this.objectMapper = objectMapper;
+        this.pieces = pieces;
     }
 
     @Override
@@ -99,16 +110,44 @@ class OverlayCallDelegate implements JavaDelegate {
         } catch (OverlayFailure failure) {
             throw new FlowableException(activity + ": overlay " + overlayId + " failed: " + failure.code());
         }
-        if (!called.deposits().isEmpty()) {
-            throw new FlowableException(activity + ": overlay " + overlayId
-                    + " returned deposits, which this block does not take; the call is refused as a whole");
-        }
         byte[] raw = called.result();
         JsonNode result = readResult(activity, overlayId, raw);
+        boolean ok = result.path("ok").isBoolean() && result.path("ok").booleanValue();
+        if (ok && !called.deposits().isEmpty()) {
+            retrievePieces(execution, activity, overlayId, called);
+        }
         // Le texte exact rendu par l'overlay (déjà validé) : une relecture/réécriture altérerait les nombres (précision, hors plage).
         execution.setVariable(resultVariable, new String(raw, java.nio.charset.StandardCharsets.UTF_8));
-        execution.setVariable(resultVariable + "Ok", result.path("ok").isBoolean() && result.path("ok").booleanValue());
+        execution.setVariable(resultVariable + "Ok", ok);
         LOG.debug("Overlay {} called by activity {}", overlayId, activity);
+    }
+
+    /** Reprise tout ou rien des pièces : un incident rejouable, dont le message ne recopie ni nom ni contenu de pièce. */
+    private void retrievePieces(DelegateExecution execution, String activity, String overlayId, OverlayResult called) {
+        UUID dossierId;
+        try {
+            Object raw = execution.getVariable("dossierId");
+            dossierId = raw == null ? null : UUID.fromString(raw.toString());
+        } catch (IllegalArgumentException notAnId) {
+            dossierId = null;
+        }
+        String processInstanceId = execution.getProcessInstanceId();
+        String executionId = execution.getId();
+        if (dossierId == null || processInstanceId == null || executionId == null) {
+            throw new FlowableException(activity + ": overlay " + overlayId + " failed: DOSSIER_UNAVAILABLE");
+        }
+        try {
+            pieces.retrieve(new RetrieveOverlayPiecesUseCase.RetrieveCommand(
+                    dossierId, processInstanceId, executionId, activity, overlayId, called.deposits()));
+        } catch (OverlayPieceRefusedException refused) {
+            LOG.warn("Overlay {} pieces refused by activity {}: {}", overlayId, activity, refused.code());
+            throw new FlowableException(activity + ": overlay " + overlayId + " failed: " + OverlayFailure.Code.DEPOSIT_REFUSED);
+        } catch (DossierNotFoundException notFound) {
+            throw new FlowableException(activity + ": overlay " + overlayId + " failed: DOSSIER_UNAVAILABLE");
+        } catch (RuntimeException failure) {
+            LOG.warn("Overlay {} pieces could not be stored by activity {} ({})", overlayId, activity, failure.getClass().getSimpleName());
+            throw new FlowableException(activity + ": overlay " + overlayId + " failed: PIECES_NOT_STORED");
+        }
     }
 
     private JsonNode readResult(String activity, String overlayId, byte[] bytes) {

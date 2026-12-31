@@ -219,7 +219,9 @@ public final class BuildingBlockCatalog {
                     "Appelle une extension signée, installée par l'administrateur de l'instance : un module qui ne voit que "
                             + "l'entrée calculée ici, borné en mémoire et en temps. Pose le résultat (JSON, au plus 64 Kio) dans une "
                             + "variable et une variable « <nom>Ok » (vraie si le résultat porte ok = true), qu'une passerelle lit. "
-                            + "Toujours asynchrone ; les pièces déposées par l'overlay ne sont pas reprises (l'appel échoue).",
+                            + "Toujours asynchrone ; si le résultat porte ok = true, les pièces déposées sont rattachées au dossier "
+                            + "(ATTACHMENT, variable réservée dossierId requise), toutes ou aucune et sans doublon au rejeu ; sinon la "
+                            + "zone de transit est jetée.",
                     BlockCategory.INTEGRATION, BlockElement.SERVICE_TASK, BlockMarker.asyncDelegate("overlayCallTask"),
                     text("overlayId", "Overlay", 64,
                             "Identifiant de l'overlay installé (minuscules, chiffres, tirets ; 2 à 64 caractères). Écrit ici, "

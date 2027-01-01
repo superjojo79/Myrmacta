@@ -552,4 +552,66 @@ class AddDossierElementUseCaseImplTest {
                 .isInstanceOf(DossierConflictException.class);
         verify(elementRepository, never()).save(any());
     }
+
+    @Test
+    void addWithId_keepsTheSuppliedIdentifierForAnIdempotentReplay() {
+        UUID dossierId = UUID.randomUUID();
+        UUID elementId = UUID.randomUUID();
+        when(dossierRepository.findById(dossierId)).thenReturn(Optional.of(dossier(dossierId)));
+        when(elementRepository.findByIdAndTenantId(elementId, "tenant_dev")).thenReturn(Optional.empty());
+        when(elementRepository.insert(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        DossierElement saved = useCase.addWithId(
+                new AddDossierElementUseCase.AddCommand(
+                        dossierId, ElementType.ATTACHMENT, "Pièce", "tenant_dev/p.txt", Map.of(), "system", "call"),
+                AccessContext.system("flowable-delegate"),
+                elementId);
+
+        assertThat(saved.id()).isEqualTo(elementId);
+        assertThat(saved.type()).isEqualTo(ElementType.ATTACHMENT);
+        verify(elementRepository).insert(any());
+        verify(elementRepository, never()).save(any());
+    }
+
+    @Test
+    void addWithId_existingIdentifierIsRefusedWithoutOverwriting() {
+        UUID dossierId = UUID.randomUUID();
+        UUID elementId = UUID.randomUUID();
+        DossierElement existing = new DossierElement(
+                elementId, dossierId, "tenant_dev", ElementType.ATTACHMENT, "Original", "tenant_dev/original.txt",
+                Map.of("filename", "original.txt"), "system", Instant.parse("2026-01-01T00:00:00Z"), "call");
+        when(dossierRepository.findById(dossierId)).thenReturn(Optional.of(dossier(dossierId)));
+        when(elementRepository.findByIdAndTenantId(elementId, "tenant_dev")).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> useCase.addWithId(
+                        new AddDossierElementUseCase.AddCommand(
+                                dossierId, ElementType.ATTACHMENT, "Nouveau", "tenant_dev/nouveau.txt", Map.of(),
+                                "system", "call"),
+                        AccessContext.system("flowable-delegate"),
+                        elementId))
+                .isInstanceOf(DossierConflictException.class)
+                .hasMessageContaining(elementId.toString());
+        verify(elementRepository, never()).insert(any());
+        verify(elementRepository, never()).save(any());
+    }
+
+    @Test
+    void addWithId_systemAttachmentOnArchivedDossier_isAllowed() {
+        UUID dossierId = UUID.randomUUID();
+        UUID elementId = UUID.randomUUID();
+        when(dossierRepository.findById(dossierId))
+                .thenReturn(Optional.of(dossier(dossierId, DossierStatus.ARCHIVE)));
+        when(elementRepository.findByIdAndTenantId(elementId, "tenant_dev")).thenReturn(Optional.empty());
+        when(elementRepository.insert(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        DossierElement saved = useCase.addWithId(
+                new AddDossierElementUseCase.AddCommand(
+                        dossierId, ElementType.ATTACHMENT, "Pièce reprise", "tenant_dev/p.txt", Map.of(), "system", "call"),
+                AccessContext.system("flowable-delegate"),
+                elementId);
+
+        assertThat(saved.id()).isEqualTo(elementId);
+        assertThat(saved.type()).isEqualTo(ElementType.ATTACHMENT);
+        verify(elementRepository).insert(any());
+    }
 }

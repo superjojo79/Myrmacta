@@ -1,12 +1,19 @@
 package be.myrmacta.infrastructure.config;
 
-import be.myrmacta.infrastructure.overlay.ChicoryOverlayRuntime;
+import be.myrmacta.domain.document.port.out.DocumentStoragePort;
+import be.myrmacta.domain.dossier.port.in.AddDossierElementUseCase;
+import be.myrmacta.domain.dossier.port.out.AttachmentScanPort;
+import be.myrmacta.domain.dossier.port.out.DossierElementRepository;
 import be.myrmacta.domain.overlay.port.in.ManageOverlaysUseCase;
+import be.myrmacta.domain.overlay.port.in.RetrieveOverlayPiecesUseCase;
 import be.myrmacta.domain.overlay.port.out.OverlayRevocationStore;
 import be.myrmacta.domain.overlay.usecase.ManageOverlaysUseCaseImpl;
+import be.myrmacta.domain.overlay.usecase.RetrieveOverlayPiecesUseCaseImpl;
+import be.myrmacta.infrastructure.overlay.ChicoryOverlayRuntime;
 import be.myrmacta.infrastructure.overlay.OverlayAdministrator;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -55,5 +62,29 @@ public class OverlayConfig {
     @Bean
     ManageOverlaysUseCase manageOverlaysUseCase(OverlayAdministrator administrator, OverlayRevocationStore store) {
         return new ManageOverlaysUseCaseImpl(administrator, store);
+    }
+
+    /**
+     * TODO §200 (D-OVERLAY-PIECES) — reprise des pièces d'un appel d'overlay. Types acceptés : la liste des pièces
+     * jointes de l'instance, plus les types supplémentaires de {@code app.overlays.extra-piece-content-types}
+     * ({@code application/json} par défaut, retirable en vidant la liste).
+     */
+    @Bean
+    RetrieveOverlayPiecesUseCase retrieveOverlayPiecesUseCase(
+            TenantProperties tenantProperties,
+            AttachmentUploadProperties uploadProperties,
+            OverlayProperties overlayProperties,
+            DocumentStoragePort storage,
+            AttachmentScanPort scan,
+            AddDossierElementUseCase addElement,
+            DossierElementRepository elements) {
+        Set<String> extra = Set.copyOf(overlayProperties.extraPieceContentTypes());
+        return new RetrieveOverlayPiecesUseCaseImpl(
+                tenantProperties.id(),
+                contentType -> uploadProperties.isAllowed(contentType) || extra.contains(contentType),
+                storage,
+                scan,
+                addElement,
+                elements);
     }
 }

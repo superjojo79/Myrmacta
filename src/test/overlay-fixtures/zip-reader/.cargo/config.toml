@@ -1,0 +1,5 @@
+# lopdf 0.48 dépend de getrandom (chiffrement PDF). La cible
+# wasm32-unknown-unknown n'a pas de source d'aléa : on fournit un backend
+# explicite qui échoue fermé, plutôt que d'importer du JavaScript.
+[target.wasm32-unknown-unknown]
+rustflags = ["--cfg", "getrandom_backend=\"custom\""]

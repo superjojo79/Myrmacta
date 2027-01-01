@@ -1,0 +1,16 @@
+{
+  "id": "zip-reader",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "signer": "demo",
+  "wasmSha256": "96df1e6a25d022f9ddde573668451089b9731ef4e83f16f4e47306c131c722d4",
+  "description": "Extraction bornee d'un ZIP de demonstration (JSON, PNG/JPEG, DOCX, PDF)",
+  "limits": {
+    "memoryPages": 2048,
+    "timeoutMillis": 5000,
+    "maxInputBytes": 12582912,
+    "maxDeposits": 512,
+    "maxDepositBytes": 41943040,
+    "maxResultBytes": 65536
+  }
+}

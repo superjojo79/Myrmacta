@@ -1,0 +1,7 @@
+ui-format: 0.1.0
+id: demonstration-zip
+label: Démonstration ZIP
+dossier-types: [ZIP_DEMO]
+navigation:
+  - label: Lots ZIP
+    screen: zip-extraction

@@ -19,9 +19,12 @@ import be.myrmacta.domain.dossier.port.in.GetDossierUseCase;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
 import be.myrmacta.domain.expression.model.ExpressionLimits;
 import be.myrmacta.domain.expression.port.out.ExpressionEnginePort;
+import be.myrmacta.domain.dossier.model.DossierNotFoundException;
 import be.myrmacta.domain.overlay.model.OverlayDeposit;
 import be.myrmacta.domain.overlay.model.OverlayFailure;
+import be.myrmacta.domain.overlay.model.OverlayPieceRefusedException;
 import be.myrmacta.domain.overlay.model.OverlayResult;
+import be.myrmacta.domain.overlay.port.in.RetrieveOverlayPiecesUseCase;
 import be.myrmacta.domain.overlay.port.out.OverlayRuntimePort;
 import be.myrmacta.infrastructure.config.TenantProperties;
 import be.myrmacta.infrastructure.expression.JsonataExpressionEngine;
@@ -56,9 +59,10 @@ class OverlayCallDelegateTest {
     private final GetDossierUseCase getDossier = mock(GetDossierUseCase.class);
     private final DossierTypeRepository types = mock(DossierTypeRepository.class);
     private final TenantProperties tenant = new TenantProperties("tenant_dev");
+    private final RetrieveOverlayPiecesUseCase pieces = mock(RetrieveOverlayPiecesUseCase.class);
 
     private OverlayCallDelegate delegate() {
-        return new OverlayCallDelegate(runtime, engine, getDossier, types, tenant, new ObjectMapper());
+        return new OverlayCallDelegate(runtime, engine, getDossier, types, tenant, new ObjectMapper(), pieces);
     }
 
     private static DelegateExecution execution(String overlayId, String input, String result, Map<String, Object> variables) {
@@ -71,6 +75,8 @@ class OverlayCallDelegateTest {
         DelegateExecution execution = mock(DelegateExecution.class);
         when(execution.getCurrentFlowElement()).thenReturn(task);
         when(execution.getCurrentActivityId()).thenReturn("call");
+        when(execution.getProcessInstanceId()).thenReturn("process-1");
+        when(execution.getId()).thenReturn("execution-1");
         when(execution.getVariables()).thenReturn(variables);
         variables.forEach((k, v) -> when(execution.getVariable(k)).thenReturn(v));
         return execution;
@@ -228,13 +234,168 @@ class OverlayCallDelegateTest {
     }
 
     @Test
-    void refusesDepositsBecauseThisBlockHasNoPlaceToPutThemAndLosesNothingSilently() {
-        when(runtime.invoke(anyString(), any()))
-                .thenReturn(new OverlayResult("{\"ok\":true}".getBytes(StandardCharsets.UTF_8), List.of(new OverlayDeposit("out/a.txt", new byte[] {1}))));
+    void retrievesDepositedPiecesIntoTheDossierWhenTheResultIsOk() {
+        dossierWithSensitiveIban();
+        OverlayDeposit first = new OverlayDeposit("text/note.txt", "bonjour".getBytes(StandardCharsets.UTF_8));
+        OverlayDeposit second = new OverlayDeposit("data.json", "{}".getBytes(StandardCharsets.UTF_8));
+        when(runtime.invoke(anyString(), any())).thenReturn(new OverlayResult(
+                "{\"ok\":true}".getBytes(StandardCharsets.UTF_8), List.of(first, second)));
+        DelegateExecution execution = execution("zip-extract", "{}", "extraction",
+                new HashMap<>(Map.of("dossierId", DOSSIER_ID.toString())));
+
+        delegate().execute(execution);
+
+        ArgumentCaptor<RetrieveOverlayPiecesUseCase.RetrieveCommand> command =
+                ArgumentCaptor.forClass(RetrieveOverlayPiecesUseCase.RetrieveCommand.class);
+        verify(pieces).retrieve(command.capture());
+        assertThat(command.getValue().dossierId()).isEqualTo(DOSSIER_ID);
+        assertThat(command.getValue().processInstanceId()).isEqualTo("process-1");
+        assertThat(command.getValue().executionId()).isEqualTo("execution-1");
+        assertThat(command.getValue().activityId()).isEqualTo("call");
+        assertThat(command.getValue().overlayId()).isEqualTo("zip-extract");
+        assertThat(command.getValue().deposits()).containsExactly(first, second);
+        verify(execution).setVariable("extraction", "{\"ok\":true}");
+        verify(execution).setVariable("extractionOk", Boolean.TRUE);
+    }
+
+    @Test
+    void aResultThatIsNotOkDiscardsTheTransitAreaWithoutTouchingTheDossier() {
+        dossierWithSensitiveIban();
+        when(runtime.invoke(anyString(), any())).thenReturn(new OverlayResult(
+                "{\"ok\":false,\"code\":\"ZIP_SLIP\"}".getBytes(StandardCharsets.UTF_8),
+                List.of(new OverlayDeposit("out/a.txt", new byte[] {1}))));
+        DelegateExecution execution = execution("zip-extract", "{}", "extraction",
+                new HashMap<>(Map.of("dossierId", DOSSIER_ID.toString())));
+
+        delegate().execute(execution);
+
+        verify(pieces, never()).retrieve(any());
+        verify(execution).setVariable("extraction", "{\"ok\":false,\"code\":\"ZIP_SLIP\"}");
+        verify(execution).setVariable("extractionOk", Boolean.FALSE);
+    }
+
+    @Test
+    void anOkFlagThatIsNotTheBooleanTrueDiscardsDeposits() {
+        dossierWithSensitiveIban();
+        when(runtime.invoke(anyString(), any())).thenReturn(new OverlayResult(
+                "{\"ok\":\"true\"}".getBytes(StandardCharsets.UTF_8),
+                List.of(new OverlayDeposit("out/a.txt", new byte[] {1}))));
+        DelegateExecution execution = execution("zip-extract", "{}", "extraction",
+                new HashMap<>(Map.of("dossierId", DOSSIER_ID.toString())));
+
+        delegate().execute(execution);
+
+        verify(pieces, never()).retrieve(any());
+        verify(execution).setVariable("extractionOk", Boolean.FALSE);
+    }
+
+    @Test
+    void depositsWithAnOkResultNeedTheDossierVariable() {
+        dossierWithSensitiveIban();
+        when(runtime.invoke(anyString(), any())).thenReturn(new OverlayResult(
+                "{\"ok\":true}".getBytes(StandardCharsets.UTF_8),
+                List.of(new OverlayDeposit("out/a.txt", new byte[] {1}))));
         DelegateExecution execution = execution("zip-extract", "{}", "extraction", new HashMap<>());
 
-        assertThatThrownBy(() -> delegate().execute(execution)).isInstanceOf(FlowableException.class).hasMessageContaining("deposits");
+        assertThatThrownBy(() -> delegate().execute(execution)).isInstanceOf(FlowableException.class)
+                .hasMessageContaining("call").hasMessageContaining("zip-extract").hasMessageContaining("DOSSIER_UNAVAILABLE");
+        verify(pieces, never()).retrieve(any());
         verify(execution, never()).setVariable(any(), any());
+    }
+
+    @Test
+    void aMalformedDossierVariableIsRejectedWithTheFixedIncidentBeforeAnyCall() {
+        DelegateExecution execution = execution("zip-extract", "{}", "extraction",
+                new HashMap<>(Map.of("dossierId", "not-a-uuid")));
+
+        assertThatThrownBy(() -> delegate().execute(execution)).isInstanceOf(FlowableException.class)
+                .hasMessage("call: overlay zip-extract failed: DOSSIER_UNAVAILABLE")
+                .hasMessageNotContaining("not-a-uuid");
+        verify(getDossier, never()).get(any(), any());
+        verify(runtime, never()).invoke(anyString(), any());
+        verify(pieces, never()).retrieve(any());
+        verify(execution, never()).setVariable(any(), any());
+    }
+
+    @Test
+    void anUnknownDossierVariableIsRejectedWithTheFixedIncidentBeforeAnyCall() {
+        when(getDossier.get(org.mockito.ArgumentMatchers.eq(DOSSIER_ID), any(AccessContext.class)))
+                .thenThrow(new DossierNotFoundException("Dossier not found"));
+        DelegateExecution execution = execution("zip-extract", "{}", "extraction",
+                new HashMap<>(Map.of("dossierId", DOSSIER_ID.toString())));
+
+        assertThatThrownBy(() -> delegate().execute(execution)).isInstanceOf(FlowableException.class)
+                .hasMessage("call: overlay zip-extract failed: DOSSIER_UNAVAILABLE")
+                .hasMessageNotContaining(DOSSIER_ID.toString());
+        verify(runtime, never()).invoke(anyString(), any());
+        verify(pieces, never()).retrieve(any());
+        verify(execution, never()).setVariable(any(), any());
+    }
+
+    @Test
+    void aRefusedPieceIsAnIncidentWithTheFixedDepositRefusedCode() {
+        dossierWithSensitiveIban();
+        when(runtime.invoke(anyString(), any())).thenReturn(new OverlayResult(
+                "{\"ok\":true}".getBytes(StandardCharsets.UTF_8),
+                List.of(new OverlayDeposit("out/a.bin", new byte[] {1}))));
+        org.mockito.Mockito.doThrow(new OverlayPieceRefusedException(OverlayPieceRefusedException.Code.UNSUPPORTED_TYPE))
+                .when(pieces).retrieve(any());
+        DelegateExecution execution = execution("zip-extract", "{}", "extraction",
+                new HashMap<>(Map.of("dossierId", DOSSIER_ID.toString())));
+
+        assertThatThrownBy(() -> delegate().execute(execution)).isInstanceOf(FlowableException.class)
+                .hasMessage("call: overlay zip-extract failed: DEPOSIT_REFUSED");
+        verify(execution, never()).setVariable(any(), any());
+    }
+
+    @Test
+    void aMissingDossierIsAnIncidentWithDossierUnavailable() {
+        dossierWithSensitiveIban();
+        when(runtime.invoke(anyString(), any())).thenReturn(new OverlayResult(
+                "{\"ok\":true}".getBytes(StandardCharsets.UTF_8),
+                List.of(new OverlayDeposit("out/a.txt", new byte[] {1}))));
+        org.mockito.Mockito.doThrow(new DossierNotFoundException("Dossier not found"))
+                .when(pieces).retrieve(any());
+        DelegateExecution execution = execution("zip-extract", "{}", "extraction",
+                new HashMap<>(Map.of("dossierId", DOSSIER_ID.toString())));
+
+        assertThatThrownBy(() -> delegate().execute(execution)).isInstanceOf(FlowableException.class)
+                .hasMessage("call: overlay zip-extract failed: DOSSIER_UNAVAILABLE");
+        verify(execution, never()).setVariable(any(), any());
+    }
+
+    @Test
+    void aStorageOrWriteFailureIsARetryableIncidentThatLeaksNothing() {
+        dossierWithSensitiveIban();
+        when(runtime.invoke(anyString(), any())).thenReturn(new OverlayResult(
+                "{\"ok\":true}".getBytes(StandardCharsets.UTF_8),
+                List.of(new OverlayDeposit("out/secret.txt", "SECRET-PIECE".getBytes(StandardCharsets.UTF_8)))));
+        org.mockito.Mockito.doThrow(new IllegalStateException("disque SECRET-ERREUR"))
+                .when(pieces).retrieve(any());
+        DelegateExecution execution = execution("zip-extract", "{}", "extraction",
+                new HashMap<>(Map.of("dossierId", DOSSIER_ID.toString())));
+
+        assertThatThrownBy(() -> delegate().execute(execution)).isInstanceOf(FlowableException.class)
+                .hasMessage("call: overlay zip-extract failed: PIECES_NOT_STORED");
+        verify(execution, never()).setVariable(any(), any());
+    }
+
+    @Test
+    void anOverlayFailureOrInvalidResultNeverCallsThePieceRetrieval() {
+        dossierWithSensitiveIban();
+        org.mockito.Mockito.doThrow(new OverlayFailure(OverlayFailure.Code.TIMEOUT))
+                .when(runtime).invoke(anyString(), any());
+        assertThatThrownBy(() -> delegate().execute(execution("zip-extract", "{}", "extraction",
+                new HashMap<>(Map.of("dossierId", DOSSIER_ID.toString())))))
+                .isInstanceOf(FlowableException.class);
+        org.mockito.Mockito.doReturn(new OverlayResult(
+                "not json".getBytes(StandardCharsets.UTF_8), List.of(new OverlayDeposit("out/a.txt", new byte[] {1}))))
+                .when(runtime).invoke(anyString(), any());
+        assertThatThrownBy(() -> delegate().execute(execution("zip-extract", "{}", "extraction",
+                new HashMap<>(Map.of("dossierId", DOSSIER_ID.toString())))))
+                .isInstanceOf(FlowableException.class).hasMessageContaining("RESULT_INVALID");
+
+        verify(pieces, never()).retrieve(any());
     }
 
     @Test

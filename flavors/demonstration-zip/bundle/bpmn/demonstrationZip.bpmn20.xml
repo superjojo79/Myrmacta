@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="http://myrmacta.be/flavors/demonstration-zip">
+<process id="demonstrationZip" name="Démonstration ZIP" isExecutable="true">
+<extensionElements><flowable:startVariable name="zipBase64" label="Contenu base64 du ZIP" required="true"/></extensionElements>
+<startEvent id="debut" name="Lot créé"/>
+<userTask id="utDepot" name="Fournir le ZIP en base64"/>
+<serviceTask id="stockerZip" name="DOCS : stocker le ZIP" flowable:async="true" flowable:delegateExpression="${connectorServiceTask}" flowable:connectorInstanceId="{{connector:DOCS}}" flowable:connectorRequest="{'operation':'STORE','content':variables.zipBase64,'contentType':'application/zip'}"/>
+<serviceTask id="memoriserRef" name="Mémoriser la référence stockée" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="connectorResult.storageRef" flowable:formulaResult="zipStorageRef"/>
+<serviceTask id="lireZip" name="DOCS : relire le ZIP du dossier" flowable:async="true" flowable:delegateExpression="${connectorServiceTask}" flowable:connectorInstanceId="{{connector:DOCS}}" flowable:connectorRequest="{'operation':'RETRIEVE','storageRef':variables.zipStorageRef}"/>
+<serviceTask id="extractionZip" name="Extraire les pièces du ZIP" flowable:async="true" flowable:delegateExpression="${overlayCallTask}" flowable:overlayId="zip-reader" flowable:overlayInput="connectorResult.content" flowable:overlayResult="extraction"/>
+<serviceTask id="nettoyerZip" name="DOCS : supprimer le ZIP stocké" flowable:async="true" flowable:delegateExpression="${connectorServiceTask}" flowable:connectorInstanceId="{{connector:DOCS}}" flowable:connectorRequest="{'operation':'DELETE','storageRef':variables.zipStorageRef}"/>
+<exclusiveGateway id="gExtraction" name="Extraction acceptée ?" default="fRefus"/>
+<serviceTask id="exTypeLot" name="Type de lot" flowable:delegateExpression="${businessExpressionTask}" flowable:formula="dossier.fields.typeLot" flowable:formulaResult="typeLot"/>
+<serviceTask id="routage" name="Router le lot" flowable:type="dmn"><extensionElements><flowable:field name="decisionTableReferenceKey"><flowable:string>routageZip</flowable:string></flowable:field></extensionElements></serviceTask>
+<exclusiveGateway id="gCircuit" name="Circuit" default="fRevue"/>
+<serviceTask id="stExtraite" name="Statut : pièces extraites" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="EXTRAIT"/>
+<serviceTask id="stAVerifier" name="Statut : à vérifier" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="A_VERIFIER"/>
+<serviceTask id="stRefusExtraction" name="Statut : extraction refusée" flowable:delegateExpression="${updateWorkflowLinkStatusTask}" flowable:targetWorkflowStatus="REFUS_EXTRACTION"/>
+<endEvent id="finExtraite" name="Lot standard extrait"/>
+<endEvent id="finAVerifier" name="Lot sensible à vérifier"/>
+<endEvent id="finRefus" name="Extraction refusée"/>
+<sequenceFlow id="f1" sourceRef="debut" targetRef="utDepot"/>
+<sequenceFlow id="f2" sourceRef="utDepot" targetRef="stockerZip"/>
+<sequenceFlow id="f3" sourceRef="stockerZip" targetRef="memoriserRef"/>
+<sequenceFlow id="f4" sourceRef="memoriserRef" targetRef="lireZip"/>
+<sequenceFlow id="f5" sourceRef="lireZip" targetRef="extractionZip"/>
+<sequenceFlow id="f6" sourceRef="extractionZip" targetRef="gExtraction"/>
+<sequenceFlow id="fExtraction" sourceRef="gExtraction" targetRef="nettoyerZip"><conditionExpression xsi:type="tFormalExpression">${extractionOk == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fRefus" sourceRef="gExtraction" targetRef="stRefusExtraction"/>
+<sequenceFlow id="f7" sourceRef="nettoyerZip" targetRef="exTypeLot"/>
+<sequenceFlow id="f8" sourceRef="exTypeLot" targetRef="routage"/>
+<sequenceFlow id="f9" sourceRef="routage" targetRef="gCircuit"/>
+<sequenceFlow id="fStandard" sourceRef="gCircuit" targetRef="stExtraite"><conditionExpression xsi:type="tFormalExpression">${circuit == 'STANDARD'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="fRevue" sourceRef="gCircuit" targetRef="stAVerifier"/>
+<sequenceFlow id="f10" sourceRef="stExtraite" targetRef="finExtraite"/>
+<sequenceFlow id="f11" sourceRef="stAVerifier" targetRef="finAVerifier"/>
+<sequenceFlow id="f12" sourceRef="stRefusExtraction" targetRef="finRefus"/>
+</process>
+</definitions>

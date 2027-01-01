@@ -60,6 +60,36 @@ class AttachmentContentSnifferTest {
     }
 
     @Test
+    void matchesDeclaredType_acceptsJsonObjectAndArrayWithLeadingWhitespace() {
+        assertThat(AttachmentContentSniffer.matchesDeclaredType(
+                        "{\"ok\":true}".getBytes(StandardCharsets.UTF_8), "application/json"))
+                .isTrue();
+        assertThat(AttachmentContentSniffer.matchesDeclaredType(
+                        " \r\n\t[1,2]".getBytes(StandardCharsets.UTF_8), "application/json"))
+                .isTrue();
+    }
+
+    @Test
+    void matchesDeclaredType_rejectsEmptyWhitespaceAndNonJsonTextDeclaredAsJson() {
+        assertThat(AttachmentContentSniffer.matchesDeclaredType(new byte[0], "application/json")).isFalse();
+        assertThat(AttachmentContentSniffer.matchesDeclaredType("   \n".getBytes(StandardCharsets.UTF_8), "application/json"))
+                .isFalse();
+        assertThat(AttachmentContentSniffer.matchesDeclaredType("bonjour".getBytes(StandardCharsets.UTF_8), "application/json"))
+                .isFalse();
+        assertThat(AttachmentContentSniffer.matchesDeclaredType("\"texte\"".getBytes(StandardCharsets.UTF_8), "application/json"))
+                .isFalse();
+    }
+
+    @Test
+    void matchesDeclaredType_rejectsBinaryRenamedAsJson() {
+        byte[] binary = bytes(0x89, 0x50, 0x4E, 0x47, 0x00, 0x7B);
+        byte[] nulAfterOpenBrace = bytes(0x7B, 0x00, 0x7D);
+
+        assertThat(AttachmentContentSniffer.matchesDeclaredType(binary, "application/json")).isFalse();
+        assertThat(AttachmentContentSniffer.matchesDeclaredType(nulAfterOpenBrace, "application/json")).isFalse();
+    }
+
+    @Test
     void matchesDeclaredType_rejectsEmptyContentWithoutThrowing() {
         assertThat(AttachmentContentSniffer.matchesDeclaredType(new byte[0], "application/pdf")).isFalse();
     }

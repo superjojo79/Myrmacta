@@ -8,7 +8,11 @@ import be.myrmacta.infrastructure.config.OverlayProperties.TrustedKey;
 import java.security.KeyPairGenerator;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 
 /** TODO §163 (D-OVERLAY-TRUST) — configuration des overlays : désactivée par défaut, refus au démarrage si incohérente. */
 class OverlayPropertiesTest {
@@ -45,6 +49,35 @@ class OverlayPropertiesTest {
         assertThatThrownBy(() -> props(true, "/var/overlays", List.of(), 2, 8_388_608, 1_024))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("trusted-keys");
         assertThat(props(true, "/var/overlays", List.of(new TrustedKey("k1", newPublicKey())), 2, 8_388_608, 1_024).publicKeys()).containsKey("k1");
+    }
+
+    @Test
+    void extraPieceContentTypesDefaultToJsonAndAreNormalizedOrRefusedWhenBlank() {
+        assertThat(props(false, "", List.of(), 2, 8_388_608, 1_024).extraPieceContentTypes())
+                .containsExactly("application/json");
+        OverlayProperties custom = new OverlayProperties(false, "", List.of(), List.of(), List.of(),
+                2, 1, 8_388_608, 1_024, 10_000, 16_777_216, 200, 67_108_864L, 65_536,
+                List.of(" Text/CSV ", "application/json", "text/csv"));
+        assertThat(custom.extraPieceContentTypes()).containsExactly("text/csv", "application/json");
+        assertThat(new OverlayProperties(false, "", List.of(), List.of(), List.of(),
+                2, 1, 8_388_608, 1_024, 10_000, 16_777_216, 200, 67_108_864L, 65_536, List.of())
+                .extraPieceContentTypes()).isEmpty();
+        assertThatThrownBy(() -> new OverlayProperties(false, "", List.of(), List.of(), List.of(),
+                2, 1, 8_388_608, 1_024, 10_000, 16_777_216, 200, 67_108_864L, 65_536, List.of(" ")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("extra-piece-content-types");
+    }
+
+    @Test
+    void bindsDefaultJsonAndRemovesTheExtraTypeWithAnEmptyProperty() {
+        Binder defaults = new Binder(new MapConfigurationPropertySource(Map.of()));
+        assertThat(defaults.bindOrCreate("app.overlays", Bindable.of(OverlayProperties.class)).extraPieceContentTypes())
+                .containsExactly("application/json");
+
+        Binder emptied = new Binder(new MapConfigurationPropertySource(
+                Map.of("app.overlays.extra-piece-content-types", "")));
+        assertThat(emptied.bindOrCreate("app.overlays", Bindable.of(OverlayProperties.class)).extraPieceContentTypes())
+                .isEmpty();
     }
 
     @Test

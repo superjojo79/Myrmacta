@@ -53,16 +53,25 @@ class StorageRollbackTest {
     }
 
     @Test
-    void aPurgeFailureDoesNotEscapeTheRollback() {
+    void aPurgeFailureDoesNotEscapeTheRollbackAndLogsTheOrphanReference() {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(StorageRollback.class);
+        var logs = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        logs.start();
+        logger.addAppender(logs);
         TransactionSynchronizationManager.initSynchronization();
         try {
-            StorageRollback.purgeOnRollback(() -> {
+            StorageRollback.purgeOnRollback("tenant_dev/ref-orphan", () -> {
                 throw new IllegalStateException("disk");
             });
             for (TransactionSynchronization synchronization : TransactionSynchronizationManager.getSynchronizations()) {
                 synchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
             }
+            assertThat(logs.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
+                    .contains("tenant_dev/ref-orphan")
+                    .contains("IllegalStateException"));
         } finally {
+            logger.detachAppender(logs);
             TransactionSynchronizationManager.clearSynchronization();
         }
     }

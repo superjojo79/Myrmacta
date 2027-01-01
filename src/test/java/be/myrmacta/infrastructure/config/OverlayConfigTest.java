@@ -2,13 +2,23 @@ package be.myrmacta.infrastructure.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
+import be.myrmacta.domain.document.port.out.DocumentStoragePort;
+import be.myrmacta.domain.dossier.port.in.AddDossierElementUseCase;
+import be.myrmacta.domain.dossier.port.out.AttachmentScanPort;
+import be.myrmacta.domain.dossier.port.out.DossierElementRepository;
+import be.myrmacta.domain.overlay.model.OverlayDeposit;
+import be.myrmacta.domain.overlay.model.OverlayPieceRefusedException;
+import be.myrmacta.domain.overlay.port.in.RetrieveOverlayPiecesUseCase;
 import be.myrmacta.infrastructure.config.OverlayProperties.TrustedKey;
 import be.myrmacta.infrastructure.overlay.ChicoryOverlayRuntime;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.KeyPairGenerator;
 import java.util.Base64;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -79,6 +89,26 @@ class OverlayConfigTest {
             config.overlayInitialLoad(p, config.overlayAdministrator(p, rt, store)).afterSingletonsInstantiated();
             assertThat(rt.installed()).isEmpty();
         }
+    }
+
+    @Test
+    void extraPieceContentTypesAreReadFromOverlayPropertiesAndCanBeRemoved() {
+        OverlayProperties withoutExtra = new OverlayProperties(false, "", List.of(), List.of(), List.of(),
+                2, 1, 8_388_608, 1_024, 10_000, 16_777_216, 200, 67_108_864L, 65_536, List.of());
+        RetrieveOverlayPiecesUseCase useCase = new OverlayConfig().retrieveOverlayPiecesUseCase(
+                new TenantProperties("tenant_dev"),
+                new AttachmentUploadProperties(List.of("text/plain")),
+                withoutExtra,
+                mock(DocumentStoragePort.class),
+                mock(AttachmentScanPort.class),
+                mock(AddDossierElementUseCase.class),
+                mock(DossierElementRepository.class));
+
+        assertThatThrownBy(() -> useCase.retrieve(new RetrieveOverlayPiecesUseCase.RetrieveCommand(
+                        UUID.randomUUID(), "process-1", "execution-1", "call", "deposit",
+                        List.of(new OverlayDeposit("metadata.json", "{\"ok\":true}".getBytes(StandardCharsets.UTF_8))))))
+                .isInstanceOfSatisfying(OverlayPieceRefusedException.class,
+                        e -> assertThat(e.code()).isEqualTo(OverlayPieceRefusedException.Code.UNSUPPORTED_TYPE));
     }
 
     @Test

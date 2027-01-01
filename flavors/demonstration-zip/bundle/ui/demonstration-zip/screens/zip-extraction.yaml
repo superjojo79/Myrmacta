@@ -1,0 +1,25 @@
+id: zip-extraction
+title: Extraction d'un lot ZIP
+dossier-type: ZIP_DEMO
+sections:
+  - title: Lot
+    fields:
+      - name: referenceLot
+        label: Référence
+        readonly: true
+      - name: typeLot
+        label: Type de lot
+        readonly: true
+  - title: Extraction
+    fields:
+      - name: workflowStatus
+        label: Statut métier
+        source: workflow
+      - name: extractionOk
+        label: Extraction acceptée
+        source: variable
+      - name: extraction
+        label: Résultat de l'overlay
+        source: variable
+        format: json
+        readonly: true

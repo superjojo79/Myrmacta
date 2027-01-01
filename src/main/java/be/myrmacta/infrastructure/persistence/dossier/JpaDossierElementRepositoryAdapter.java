@@ -8,13 +8,18 @@ import be.myrmacta.infrastructure.persistence.SpringPages;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.stereotype.Component;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-@Component
+@Repository
 public class JpaDossierElementRepositoryAdapter implements DossierElementRepository {
 
     private final SpringDataDossierElementRepository repository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     public JpaDossierElementRepositoryAdapter(SpringDataDossierElementRepository repository) {
         this.repository = repository;
@@ -24,6 +29,19 @@ public class JpaDossierElementRepositoryAdapter implements DossierElementReposit
     @Transactional
     public DossierElement save(DossierElement element) {
         return repository.save(DossierElementJpaEntity.fromDomain(element)).toDomain();
+    }
+
+    /**
+     * INSERT explicite : contrairement à {@link #save(DossierElement)} (qui fait un merge/upsert sur un
+     * identifiant assigné), un identifiant déjà présent lève une violation de clé primaire au flush.
+     */
+    @Override
+    @Transactional
+    public DossierElement insert(DossierElement element) {
+        DossierElementJpaEntity entity = DossierElementJpaEntity.fromDomain(element);
+        entityManager.persist(entity);
+        entityManager.flush();
+        return entity.toDomain();
     }
 
     @Override

@@ -60,6 +60,15 @@ public final class AddDossierElementUseCaseImpl implements AddDossierElementUseC
 
     @Override
     public DossierElement add(AddCommand command, AccessContext ctx) {
+        return add(command, ctx, UUID.randomUUID(), false);
+    }
+
+    @Override
+    public DossierElement addWithId(AddCommand command, AccessContext ctx, UUID elementId) {
+        return add(command, ctx, Objects.requireNonNull(elementId, "elementId"), true);
+    }
+
+    private DossierElement add(AddCommand command, AccessContext ctx, UUID elementId, boolean insertOnly) {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(ctx, "ctx");
         ElementType type = Objects.requireNonNull(command.type(), "type");
@@ -95,8 +104,11 @@ public final class AddDossierElementUseCaseImpl implements AddDossierElementUseC
         Map<String, Object> metadata = command.metadata() == null ? Map.of() : command.metadata();
         // TODO §106 (D-PIECE-CLASSIFY) — même contrôle pour la fiche, le portail et MCP (add_dossier_element).
         pieceTypes.requireValid(dossier, type, metadata);
+        if (insertOnly && elementRepository.findByIdAndTenantId(elementId, tenantId).isPresent()) {
+            throw new DossierConflictException("Dossier element already exists: " + elementId);
+        }
         DossierElement element = new DossierElement(
-                UUID.randomUUID(),
+                elementId,
                 dossier.id(),
                 tenantId,
                 type,
@@ -106,7 +118,7 @@ public final class AddDossierElementUseCaseImpl implements AddDossierElementUseC
                 addedBy,
                 Instant.now(),
                 command.workflowStepId());
-        DossierElement saved = elementRepository.save(element);
+        DossierElement saved = insertOnly ? elementRepository.insert(element) : elementRepository.save(element);
         if (type == ElementType.PRODUCED_DOC) {
             notifyParticipants(dossier.id());
         }

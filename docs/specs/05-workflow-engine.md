@@ -353,7 +353,8 @@ considéré terminé : `endedAt` est renseigné et l'index unique partiel
 `uq_dossier_workflow_link_active` libère le dossier pour un futur workflow.
 
 À la fin normale du processus, un lien resté ouvert est clos (§190) : `ProcessCompletionEventListener` applique
-l'unique statut d'issue `COMPLETED` déclaré, ou garde le statut courant s'il y en a plusieurs ou aucun.
+l'unique statut d'issue `COMPLETED` déclaré si le lien est encore sur son statut initial ; un statut non initial posé
+par une étape est conservé, et avec plusieurs statuts `COMPLETED` ou aucun, le statut courant reste.
 
 ```java
 // domain/workflow/port/out

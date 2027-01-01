@@ -11,6 +11,13 @@ public interface DossierElementRepository {
 
     DossierElement save(DossierElement element);
 
+    /**
+     * Insère un nouvel élément (INSERT réel, jamais un upsert) et échoue si son identifiant existe déjà.
+     * À réserver aux créations dont l'identifiant est choisi par l'appelant (reprise d'overlay idempotente) :
+     * la clé primaire de {@code dossier_element} est la garantie anti-doublon, y compris sous concurrence.
+     */
+    DossierElement insert(DossierElement element);
+
     Optional<DossierElement> findByIdAndTenantId(UUID id, String tenantId);
 
     List<DossierElement> findByDossierIdOrderByAddedAtAsc(UUID dossierId);

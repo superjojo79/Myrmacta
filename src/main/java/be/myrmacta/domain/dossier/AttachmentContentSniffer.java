@@ -20,7 +20,8 @@ public final class AttachmentContentSniffer {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document", AttachmentContentSniffer::isZip,
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", AttachmentContentSniffer::isZip,
             "application/vnd.openxmlformats-officedocument.presentationml.presentation", AttachmentContentSniffer::isZip,
-            "text/plain", AttachmentContentSniffer::looksLikeText);
+            "text/plain", AttachmentContentSniffer::looksLikeText,
+            "application/json", AttachmentContentSniffer::looksLikeJson);
 
     private AttachmentContentSniffer() {
     }
@@ -61,6 +62,35 @@ public final class AttachmentContentSniffer {
             }
         }
         return true;
+    }
+
+    /**
+     * Signature minimale JSON : non vide, aucun octet NUL, premier octet non blanc '{' ou '['.
+     * Elle ne remplace pas une analyse JSON complète (les métadonnées d'overlay sont déjà du JSON valide côté
+     * producteur) mais refuse un binaire simplement renommé en {@code .json}.
+     */
+    private static boolean looksLikeJson(byte[] content) {
+        if (content.length == 0) {
+            return false;
+        }
+        for (byte b : content) {
+            if (b == 0) {
+                return false;
+            }
+        }
+        int i = 0;
+        while (i < content.length && isJsonWhitespace(content[i])) {
+            i++;
+        }
+        if (i >= content.length) {
+            return false;
+        }
+        int first = content[i] & 0xFF;
+        return first == '{' || first == '[';
+    }
+
+    private static boolean isJsonWhitespace(byte b) {
+        return b == ' ' || b == '\t' || b == '\r' || b == '\n';
     }
 
     private static boolean startsWith(byte[] content, int... expectedUnsignedBytes) {

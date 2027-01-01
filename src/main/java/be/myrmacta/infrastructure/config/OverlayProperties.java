@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
@@ -35,13 +36,15 @@ public record OverlayProperties(
         @DefaultValue("16777216") int ceilingMaxInputBytes,
         @DefaultValue("200") int ceilingMaxDeposits,
         @DefaultValue("67108864") long ceilingMaxDepositBytes,
-        @DefaultValue("65536") int ceilingMaxResultBytes) {
+        @DefaultValue("65536") int ceilingMaxResultBytes,
+        @DefaultValue({"application/json"}) List<String> extraPieceContentTypes) {
 
     /** Clé de confiance : identifiant que porte le manifeste, clé publique Ed25519 (X.509, base64). */
     public record TrustedKey(String id, String publicKey) {}
 
     private static final int MAX_MODULE_BYTES_CEILING = 32 * 1024 * 1024;
 
+    @ConstructorBinding
     public OverlayProperties {
         directory = directory == null ? "" : directory.strip();
         trustedKeys = trustedKeys == null ? List.of() : List.copyOf(trustedKeys);
@@ -58,6 +61,15 @@ public record OverlayProperties(
         revokedHashes = revokedHashes == null ? List.of() : revokedHashes.stream().map(h -> h == null ? "" : h.strip().toLowerCase(java.util.Locale.ROOT)).toList();
         if (revokedHashes.stream().anyMatch(h -> !h.matches("[0-9a-f]{64}"))) {
             throw new IllegalArgumentException("app.overlays.revoked-hashes: each entry must be a SHA-256 in 64 hexadecimal characters");
+        }
+        extraPieceContentTypes = extraPieceContentTypes == null
+                ? List.of()
+                : extraPieceContentTypes.stream()
+                        .map(t -> t == null ? "" : t.strip().toLowerCase(java.util.Locale.ROOT))
+                        .distinct()
+                        .toList();
+        if (extraPieceContentTypes.stream().anyMatch(String::isEmpty)) {
+            throw new IllegalArgumentException("app.overlays.extra-piece-content-types: entries must not be blank");
         }
         if (maxConcurrent < 1 || maxConcurrent > 64) {
             throw new IllegalArgumentException("app.overlays.max-concurrent must be between 1 and 64");
@@ -77,6 +89,27 @@ public record OverlayProperties(
                 throw new IllegalArgumentException("app.overlays.trusted-keys needs at least one key when app.overlays.enabled=true");
             }
         }
+    }
+
+    /** Constructeur sans surcharge : type supplémentaire par défaut {@code application/json}. */
+    public OverlayProperties(
+            boolean enabled,
+            String directory,
+            List<TrustedKey> trustedKeys,
+            List<String> revokedKeys,
+            List<String> revokedHashes,
+            int maxConcurrent,
+            int maxConcurrentPerOverlay,
+            int maxModuleBytes,
+            int ceilingMemoryPages,
+            long ceilingTimeoutMillis,
+            int ceilingMaxInputBytes,
+            int ceilingMaxDeposits,
+            long ceilingMaxDepositBytes,
+            int ceilingMaxResultBytes) {
+        this(enabled, directory, trustedKeys, revokedKeys, revokedHashes, maxConcurrent, maxConcurrentPerOverlay,
+                maxModuleBytes, ceilingMemoryPages, ceilingTimeoutMillis, ceilingMaxInputBytes, ceilingMaxDeposits,
+                ceilingMaxDepositBytes, ceilingMaxResultBytes, List.of("application/json"));
     }
 
     private static OverlayLimits ceiling(int pages, long timeout, int in, int deposits, long depositBytes, int result) {

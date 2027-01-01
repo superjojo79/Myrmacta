@@ -304,15 +304,30 @@ class OverlayCallDelegateTest {
     }
 
     @Test
-    void aMalformedDossierVariableIsRejectedByTheBusinessContextBeforeAnyRetrieval() {
-        dossierWithSensitiveIban();
-        when(runtime.invoke(anyString(), any())).thenReturn(new OverlayResult(
-                "{\"ok\":true}".getBytes(StandardCharsets.UTF_8),
-                List.of(new OverlayDeposit("out/a.txt", new byte[] {1}))));
+    void aMalformedDossierVariableIsRejectedWithTheFixedIncidentBeforeAnyCall() {
         DelegateExecution execution = execution("zip-extract", "{}", "extraction",
                 new HashMap<>(Map.of("dossierId", "not-a-uuid")));
 
-        assertThatThrownBy(() -> delegate().execute(execution)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> delegate().execute(execution)).isInstanceOf(FlowableException.class)
+                .hasMessage("call: overlay zip-extract failed: DOSSIER_UNAVAILABLE")
+                .hasMessageNotContaining("not-a-uuid");
+        verify(getDossier, never()).get(any(), any());
+        verify(runtime, never()).invoke(anyString(), any());
+        verify(pieces, never()).retrieve(any());
+        verify(execution, never()).setVariable(any(), any());
+    }
+
+    @Test
+    void anUnknownDossierVariableIsRejectedWithTheFixedIncidentBeforeAnyCall() {
+        when(getDossier.get(org.mockito.ArgumentMatchers.eq(DOSSIER_ID), any(AccessContext.class)))
+                .thenThrow(new DossierNotFoundException("Dossier not found"));
+        DelegateExecution execution = execution("zip-extract", "{}", "extraction",
+                new HashMap<>(Map.of("dossierId", DOSSIER_ID.toString())));
+
+        assertThatThrownBy(() -> delegate().execute(execution)).isInstanceOf(FlowableException.class)
+                .hasMessage("call: overlay zip-extract failed: DOSSIER_UNAVAILABLE")
+                .hasMessageNotContaining(DOSSIER_ID.toString());
+        verify(runtime, never()).invoke(anyString(), any());
         verify(pieces, never()).retrieve(any());
         verify(execution, never()).setVariable(any(), any());
     }

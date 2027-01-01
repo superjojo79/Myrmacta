@@ -15,7 +15,7 @@ final class StorageRollback {
 
     private StorageRollback() {}
 
-    static void purgeOnRollback(Runnable purge) {
+    static void purgeOnRollback(String storageReference, Runnable purge) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             return;
         }
@@ -28,7 +28,9 @@ final class StorageRollback {
                 try {
                     purge.run();
                 } catch (RuntimeException failure) {
-                    log.warn("stored object left after rollback ({})", failure.getClass().getSimpleName());
+                    // Référence de stockage opaque (aucun nom ni contenu) pour réconcilier l'orphelin.
+                    log.warn("stored object left after rollback (storageRef={}, cause={})",
+                            storageReference, failure.getClass().getSimpleName());
                 }
             }
         });

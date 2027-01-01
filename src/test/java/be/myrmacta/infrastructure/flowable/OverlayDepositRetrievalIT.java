@@ -329,6 +329,43 @@ class OverlayDepositRetrievalIT {
         assertThat(managementService.createTimerJobQuery().processInstanceId(instance.getId()).count()).isOne();
     }
 
+    @Test
+    void aMalformedDossierVariableIsAnIncidentWithTheFixedMessageAndWritesNothing() {
+        deploy(false);
+        ProcessInstance instance = start(Map.of("dossierId", "not-a-uuid"));
+
+        assertThatThrownBy(() -> runJob(instance))
+                .satisfies(failure -> assertFixedDossierUnavailable(failure, "not-a-uuid"));
+        assertThat(storage.refs()).isEmpty();
+        assertThat(managementService.createJobQuery().processInstanceId(instance.getId()).count()).isZero();
+    }
+
+    @Test
+    void anUnknownDossierVariableIsAnIncidentWithTheFixedMessageAndWritesNothing() {
+        deploy(false);
+        UUID unknown = UUID.randomUUID();
+        ProcessInstance instance = start(Map.of("dossierId", unknown.toString()));
+
+        assertThatThrownBy(() -> runJob(instance))
+                .satisfies(failure -> assertFixedDossierUnavailable(failure, unknown.toString()));
+        assertThat(storage.refs()).isEmpty();
+        assertThat(elements.findByDossierIdOrderByAddedAtAsc(unknown)).isEmpty();
+        assertThat(managementService.createJobQuery().processInstanceId(instance.getId()).count()).isZero();
+    }
+
+    private static void assertFixedDossierUnavailable(Throwable failure, String forbidden) {
+        assertThat(failure).isInstanceOf(FlowableException.class);
+        StringBuilder messages = new StringBuilder();
+        for (Throwable current = failure; current != null; current = current.getCause()) {
+            if (current.getMessage() != null) {
+                messages.append(current.getMessage()).append('\n');
+            }
+        }
+        assertThat(messages.toString())
+                .contains("call: overlay deposit failed: DOSSIER_UNAVAILABLE")
+                .doesNotContain(forbidden);
+    }
+
     private static String sha256Hex(byte[] data) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));

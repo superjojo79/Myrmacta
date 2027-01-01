@@ -30,8 +30,10 @@ import java.util.function.Predicate;
  * <p>Tout ou rien : toutes les pièces sont validées en mémoire (dépôt non vide, extension/type repris et autorisé par
  * l'instance, contenu conforme au type, antivirus) avant la moindre écriture. Puis chaque pièce est écrite dans le
  * stockage et ajoutée au dossier sous un identifiant déterministe ({@link OverlayPieceId}) : un rejeu retrouve la
- * pièce existante sans réécrire ni recréer. Si une écriture échoue après d'autres, les objets déjà écrits sont
- * effacés (et les adaptateurs de stockage les effacent aussi au rollback de la transaction porteuse, Flowable).
+ * pièce existante sans réécrire ni recréer. Si une écriture échoue après d'autres, une compensation best-effort
+ * tente d'effacer les objets déjà écrits (et les adaptateurs de stockage les effacent aussi au rollback de la
+ * transaction porteuse, Flowable) ; un échec d'effacement laisse un orphelin journalisé par sa référence de stockage
+ * et son identifiant dérivé, sans nom ni contenu. Seules les lignes en base sont garanties par la transaction.
  *
  * <p>Le type retenu est {@code ATTACHMENT} : les pièces d'overlay sont des fichiers de type quelconque (le type
  * {@code PRODUCED_DOC} est réservé aux documents générés servis en PDF et notifie les participants). Aucun type de
@@ -39,6 +41,8 @@ import java.util.function.Predicate;
  */
 public final class RetrieveOverlayPiecesUseCaseImpl implements RetrieveOverlayPiecesUseCase {
 
+    // JDK System.Logger : le domaine ne dépend d'aucun cadriciel de journalisation (règle ArchUnit)
+    private static final System.Logger log = System.getLogger(RetrieveOverlayPiecesUseCaseImpl.class.getName());
     private static final String SYSTEM_REASON = "flowable-delegate";
 
     private final String tenantId;
@@ -74,7 +78,7 @@ public final class RetrieveOverlayPiecesUseCaseImpl implements RetrieveOverlayPi
             prepared.add(prepare(command, deposit));
         }
         List<DossierElement> result = new ArrayList<>(prepared.size());
-        List<String> stored = new ArrayList<>();
+        List<StoredObject> stored = new ArrayList<>();
         try {
             for (Prepared piece : prepared) {
                 Optional<DossierElement> existing = elements.findByIdAndTenantId(piece.id, tenantId);
@@ -83,7 +87,7 @@ public final class RetrieveOverlayPiecesUseCaseImpl implements RetrieveOverlayPi
                     continue;
                 }
                 String storageRef = storage.store(tenantId, piece.contentType, piece.content);
-                stored.add(storageRef);
+                stored.add(new StoredObject(storageRef, piece.id));
                 result.add(addElement.addWithId(
                         new AddDossierElementUseCase.AddCommand(
                                 command.dossierId(),
@@ -98,10 +102,14 @@ public final class RetrieveOverlayPiecesUseCaseImpl implements RetrieveOverlayPi
             }
             return List.copyOf(result);
         } catch (RuntimeException failure) {
-            for (String ref : stored) {
+            for (StoredObject object : stored) {
                 try {
-                    storage.delete(tenantId, ref);
+                    storage.delete(tenantId, object.storageRef());
                 } catch (RuntimeException cleanup) {
+                    log.log(System.Logger.Level.WARNING,
+                            "Overlay piece orphan candidate left in storage (storageRef=" + object.storageRef()
+                                    + ", pieceId=" + object.pieceId() + ", cause="
+                                    + cleanup.getClass().getSimpleName() + ")");
                     failure.addSuppressed(cleanup);
                 }
             }
@@ -161,4 +169,6 @@ public final class RetrieveOverlayPiecesUseCaseImpl implements RetrieveOverlayPi
             String sha256,
             UUID id,
             Map<String, Object> metadata) {}
+
+    private record StoredObject(String storageRef, UUID pieceId) {}
 }

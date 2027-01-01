@@ -66,17 +66,19 @@ public class OverlayConfig {
 
     /**
      * TODO §200 (D-OVERLAY-PIECES) — reprise des pièces d'un appel d'overlay. Types acceptés : la liste des pièces
-     * jointes de l'instance, plus {@code application/json} (métadonnées produites par les overlays de démonstration).
+     * jointes de l'instance, plus les types supplémentaires de {@code app.overlays.extra-piece-content-types}
+     * ({@code application/json} par défaut, retirable en vidant la liste).
      */
     @Bean
     RetrieveOverlayPiecesUseCase retrieveOverlayPiecesUseCase(
             TenantProperties tenantProperties,
             AttachmentUploadProperties uploadProperties,
+            OverlayProperties overlayProperties,
             DocumentStoragePort storage,
             AttachmentScanPort scan,
             AddDossierElementUseCase addElement,
             DossierElementRepository elements) {
-        Set<String> extra = Set.of("application/json");
+        Set<String> extra = Set.copyOf(overlayProperties.extraPieceContentTypes());
         return new RetrieveOverlayPiecesUseCaseImpl(
                 tenantProperties.id(),
                 contentType -> uploadProperties.isAllowed(contentType) || extra.contains(contentType),

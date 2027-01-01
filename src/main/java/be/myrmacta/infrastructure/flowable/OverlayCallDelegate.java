@@ -1,5 +1,6 @@
 package be.myrmacta.infrastructure.flowable;
 
+import be.myrmacta.domain.dossier.model.AccessContext;
 import be.myrmacta.domain.dossier.model.DossierNotFoundException;
 import be.myrmacta.domain.dossier.port.in.GetDossierUseCase;
 import be.myrmacta.domain.dossier.port.out.DossierTypeRepository;
@@ -95,6 +96,7 @@ class OverlayCallDelegate implements JavaDelegate {
         // Défense en profondeur : mêmes règles de forme qu'au déploiement (un BPMN peut arriver sans passer par le parseur).
         BlockAttributeRules.validate(activity, DELEGATE,
                 Map.of("overlayId", overlayId, "overlayInput", input, "overlayResult", resultVariable));
+        validateDossierVariableIfPresent(execution, activity, overlayId);
 
         Map<String, Object> context = BusinessExpressionContext.forExecution(
                 execution, getDossier, dossierTypes, tenantProperties, objectMapper).context();
@@ -122,6 +124,33 @@ class OverlayCallDelegate implements JavaDelegate {
         LOG.debug("Overlay {} called by activity {}", overlayId, activity);
     }
 
+    /**
+     * Variable plateforme {@code dossierId} : quand elle est présente, un UUID mal formé ou un dossier inconnu
+     * devient l'incident fixe {@code DOSSIER_UNAVAILABLE} avant toute évaluation ou appel, sans recopier l'UUID.
+     * L'absence de la variable reste tolérée pour un appel sans dépôt ; la reprise des pièces l'exige.
+     */
+    private void validateDossierVariableIfPresent(DelegateExecution execution, String activity, String overlayId) {
+        Object raw = execution.getVariable("dossierId");
+        if (raw == null) {
+            return;
+        }
+        UUID dossierId;
+        try {
+            dossierId = raw instanceof UUID uuid ? uuid : UUID.fromString(raw.toString());
+        } catch (IllegalArgumentException notAnId) {
+            throw dossierUnavailable(activity, overlayId);
+        }
+        try {
+            getDossier.get(dossierId, AccessContext.system("flowable-expression"));
+        } catch (DossierNotFoundException unavailable) {
+            throw dossierUnavailable(activity, overlayId);
+        }
+    }
+
+    private static FlowableException dossierUnavailable(String activity, String overlayId) {
+        return new FlowableException(activity + ": overlay " + overlayId + " failed: DOSSIER_UNAVAILABLE");
+    }
+
     /** Reprise tout ou rien des pièces : un incident rejouable, dont le message ne recopie ni nom ni contenu de pièce. */
     private void retrievePieces(DelegateExecution execution, String activity, String overlayId, OverlayResult called) {
         UUID dossierId;
@@ -134,7 +163,7 @@ class OverlayCallDelegate implements JavaDelegate {
         String processInstanceId = execution.getProcessInstanceId();
         String executionId = execution.getId();
         if (dossierId == null || processInstanceId == null || executionId == null) {
-            throw new FlowableException(activity + ": overlay " + overlayId + " failed: DOSSIER_UNAVAILABLE");
+            throw dossierUnavailable(activity, overlayId);
         }
         try {
             pieces.retrieve(new RetrieveOverlayPiecesUseCase.RetrieveCommand(
@@ -143,7 +172,7 @@ class OverlayCallDelegate implements JavaDelegate {
             LOG.warn("Overlay {} pieces refused by activity {}: {}", overlayId, activity, refused.code());
             throw new FlowableException(activity + ": overlay " + overlayId + " failed: " + OverlayFailure.Code.DEPOSIT_REFUSED);
         } catch (DossierNotFoundException notFound) {
-            throw new FlowableException(activity + ": overlay " + overlayId + " failed: DOSSIER_UNAVAILABLE");
+            throw dossierUnavailable(activity, overlayId);
         } catch (RuntimeException failure) {
             LOG.warn("Overlay {} pieces could not be stored by activity {} ({})", overlayId, activity, failure.getClass().getSimpleName());
             throw new FlowableException(activity + ": overlay " + overlayId + " failed: PIECES_NOT_STORED");

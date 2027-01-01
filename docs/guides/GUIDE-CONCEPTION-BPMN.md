@@ -1415,6 +1415,16 @@ Toutes ces classes vivent dans `src/main/java/be/myrmacta/infrastructure/flowabl
 de doute sur une variable, elles font foi avant ce document ou avant les `docs/specs/*`
 pseudo-code.
 
+**Reprise des pièces par `overlayCallTask` — points à connaître avant de concevoir un process.**
+
+- **Identifiant déterministe.** Chaque pièce reçoit un UUID dérivé du tenant, du dossier, de l'instance de processus, de l'exécution, de l'activité, de l'overlay et du nom du dépôt. Rejouer le même appel ne crée jamais de doublon ; les SHA ne sont pas comparés au rejeu : si le contenu redéposé a changé, l'élément existant est conservé tel quel alors que `overlayResult` décrit le nouveau résultat. Une boucle qui rappelle la même activité dans la même exécution avec le même nom réutilise le même emplacement.
+- **Pas de test Flowable boucle/multi-instance/migration.** La brique refuse le multi-instance (déploiement et exécution) ; la réutilisation en boucle est une conséquence de l'identifiant déterministe, sans test de process dédié, et la migration d'instance n'est pas testée.
+- **Contrôles et destination.** Tous les contrôles (contenu non vide, extension connue, type autorisé par l'instance plus `app.overlays.extra-piece-content-types` — `application/json` par défaut, retirable —, signature JSON, scan) ont lieu avant la première écriture. Les pièces sont des `ATTACHMENT` non classés (pas de `pieceKey`), en contexte système : l'ajout reste autorisé sur un dossier `CLOTURE`/`ARCHIVE`. Une pièce refusée fait échouer tout l'appel en `DEPOSIT_REFUSED`.
+- **`dossierId`.** Présent mais mal formé ou inconnu : incident fixe `DOSSIER_UNAVAILABLE` pour tout appel d'overlay, sans UUID dans le message. Absent : toléré seulement si l'overlay ne dépose aucune pièce ; sinon `DOSSIER_UNAVAILABLE`.
+- **Tout ou rien.** L'absence de ligne en base est garantie par la transaction du job ; la purge des objets stockés est une compensation best-effort (reprise et `StorageRollback`). Un échec persistant de suppression ou un arrêt brutal peut laisser un objet orphelin, journalisé par sa référence de stockage et l'identifiant dérivé de la pièce, sans nom ni contenu ; pas de ramasse-miettes ni de réconciliation automatique.
+- **Ce que la brique ne fait pas.** Classer les pièces, envoyer une notification `DOCUMENT_GENERATED` (réservée à `PRODUCED_DOC`), ni purger les orphelins.
+- **Démonstration ZIP et transport.** Dans le parcours BPMN de démo, `overlayInput="connectorResult.content"` et les appels `DOCS` passent par des expressions plafonnées (1 Mio en entrée, 64 KiB en résultat, chaîne intermédiaire comprise), soit environ 48 Ko de ZIP brut ; `zipBase64` est plafonné à 4 000 caractères et `DOCS` à 5 242 880 octets par défaut. Les plafonds du manifeste zip-reader (12 Mio d'enveloppe, 8 Mio d'archive) ne sont atteignables que par invocation directe runtime/ABI, pas par le BPMN de démo ; le transport binaire volumineux par expression est un point ouvert hors #330. Détail : [spec 51](../specs/51-overlays.md) et [flavors/demonstration-zip/SPEC.md](../../flavors/demonstration-zip/SPEC.md).
+
 ### §7bis. `serviceTask flowable:type="dmn"` — invoquer une table de décision (TODO §61)
 
 Mécanisme distinct des `serviceTask` du tableau ci-dessus : pas de `flowable:delegateExpression`,

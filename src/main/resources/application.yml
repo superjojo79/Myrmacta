@@ -238,6 +238,9 @@ app:
     ceiling-max-deposits: ${APP_OVERLAYS_CEILING_MAX_DEPOSITS:200}
     ceiling-max-deposit-bytes: ${APP_OVERLAYS_CEILING_MAX_DEPOSIT_BYTES:67108864}
     ceiling-max-result-bytes: ${APP_OVERLAYS_CEILING_MAX_RESULT_BYTES:65536}
+    # Types MIME supplémentaires acceptés pour les pièces reprises d'un overlay, en plus de app.dossier.attachment.allowed-content-types.
+    # Défaut : application/json (métadonnées JSON des overlays) ; liste vide (APP_OVERLAYS_EXTRA_PIECE_CONTENT_TYPES=) pour retirer cette exception.
+    extra-piece-content-types: ${APP_OVERLAYS_EXTRA_PIECE_CONTENT_TYPES:application/json}
     # Clés de confiance, révocations : à poser par fichier de configuration ou variables APP_OVERLAYS_TRUSTED_KEYS_0_ID, …
   inbound:
     # Connecteurs d'entrée par interrogation (e-mail IMAP, Azure Service Bus) : bornes communes.

@@ -178,6 +178,27 @@ class RetrieveOverlayPiecesUseCaseImplTest {
     }
 
     @Test
+    void aBinaryRenamedAsJsonIsRefusedByTheHostRetrieval() {
+        byte[] binary = {(byte) 0x89, 'P', 'N', 'G', 0x00, 0x01, 0x02};
+
+        assertThatThrownBy(() -> useCase.retrieve(command(new OverlayDeposit("metadata.json", binary))))
+                .isInstanceOfSatisfying(OverlayPieceRefusedException.class,
+                        e -> assertThat(e.code()).isEqualTo(OverlayPieceRefusedException.Code.CONTENT_MISMATCH));
+        verify(storage, never()).store(anyString(), anyString(), any());
+        verify(addElement, never()).addWithId(any(), any(), any());
+    }
+
+    @Test
+    void jsonMetadataIsAcceptedAsAnAttachment() {
+        List<DossierElement> result = useCase.retrieve(command(
+                new OverlayDeposit("metadata.json", " {\"ok\":true} ".getBytes(StandardCharsets.UTF_8))));
+
+        assertThat(result).hasSize(1);
+        assertThat(result.getFirst().metadata()).containsEntry("contentType", "application/json");
+        verify(storage).store(TENANT, "application/json", " {\"ok\":true} ".getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
     void aPieceRefusedByTheScanPortIsRefusedWithoutLeakingItsNameOrContent() {
         when(scan.scan(any(), anyString())).thenReturn(AttachmentScanResult.ofInfected("EICAR"));
 
@@ -229,15 +250,49 @@ class RetrieveOverlayPiecesUseCaseImplTest {
     }
 
     @Test
-    void aCleanupFailureIsSuppressedAndNeverHidesTheOriginalFailure() {
-        when(storage.store(eq(TENANT), eq("image/png"), any()))
-                .thenThrow(new DocumentStorageException("disque plein", new RuntimeException("io")));
-        org.mockito.Mockito.doThrow(new DocumentStorageException("effacement impossible", new RuntimeException("io")))
-                .when(storage).delete(TENANT, TENANT + "/ref-1");
+    void aCleanupFailureIsSuppressedLoggedByReferenceWithoutNameOrContentAndNeverHidesTheOriginalFailure() {
+        java.util.logging.Logger logger =
+                java.util.logging.Logger.getLogger(RetrieveOverlayPiecesUseCaseImpl.class.getName());
+        java.util.logging.Level previousLevel = logger.getLevel();
+        logger.setLevel(java.util.logging.Level.ALL);
+        java.util.List<java.util.logging.LogRecord> logs = new java.util.ArrayList<>();
+        java.util.logging.Handler handler = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord record) {
+                logs.add(record);
+            }
 
-        assertThatThrownBy(() -> useCase.retrieve(command(text("text/note.txt", "bonjour"), new OverlayDeposit("img/photo.png", PNG))))
-                .isInstanceOf(DocumentStorageException.class)
-                .satisfies(e -> assertThat(e.getSuppressed()).hasSize(1));
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        handler.setLevel(java.util.logging.Level.ALL);
+        logger.addHandler(handler);
+        try {
+            when(storage.store(eq(TENANT), eq("image/png"), any()))
+                    .thenThrow(new DocumentStorageException("disque plein", new RuntimeException("io")));
+            org.mockito.Mockito.doThrow(new DocumentStorageException("effacement impossible", new RuntimeException("io")))
+                    .when(storage).delete(TENANT, TENANT + "/ref-1");
+
+            assertThatThrownBy(() -> useCase.retrieve(command(
+                            text("text/secret-note.txt", "contenu-confidentiel"), new OverlayDeposit("img/photo.png", PNG))))
+                    .isInstanceOf(DocumentStorageException.class)
+                    .satisfies(e -> assertThat(e.getSuppressed()).hasSize(1));
+
+            assertThat(logs).anySatisfy(record -> {
+                assertThat(record.getMessage())
+                        .contains("tenant_dev/ref-1")
+                        .contains("pieceId=")
+                        .doesNotContain("secret-note")
+                        .doesNotContain("contenu-confidentiel");
+                assertThat(record.getThrown()).isNull();
+            });
+        } finally {
+            logger.removeHandler(handler);
+            logger.setLevel(previousLevel);
+        }
     }
 
     @Test

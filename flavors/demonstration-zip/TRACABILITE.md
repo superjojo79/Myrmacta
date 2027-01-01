@@ -15,7 +15,9 @@
 | chemin base64 du BPMN | `unpack_input`, `connectorResult.content` | `jsonBase64Envelope_isAcceptedForTheBpmnPath` |
 | limites transport honnêtes | variable de démarrage ≤ 4 000 caractères ; plafonds directs distincts | [README.md](README.md), [SPEC.md](SPEC.md), recette |
 | déclaration `zipBase64` au démarrage | `<flowable:startVariable … required="true"/>` sur le processus | `demonstrationZip_declaresTheBase64PayloadAsARequiredStartVariable` via `BpmnParserPort` |
-| reprise des dépôts en `ATTACHMENT` non classés via `dossierId` | volet hôte #330, non modifié ici | tests du volet hôte ; pas d'IT intégré dans ce lot |
+| reprise des dépôts en `ATTACHMENT` non classés via `dossierId` | volet hôte #330 | `DemonstrationZipFlowIT`, tests du volet hôte |
+| IT de bout en bout BPMN + wasm + `DOCS` + base | `DemonstrationZipFlowIT` | circuits `STANDARD`, `SENSIBLE`, refus `ZIP_SLIP`, jobs, stockage et sept pièces |
+| statut non initial conservé à la clôture du processus | `CompleteWorkflowLinkUseCaseImpl` | `aStatusPosedDuringTheProcessIsKeptWhenTheLinkIsClosed`, circuit `SENSIBLE` |
 | ZIP glissé, bombes, doublons, XXE, noms et types | corpus déterministe `gen_corpus.py` | `corpus_pieges_refuses_sans_depot` et tests Java |
 | limite d'entrée exacte | manifeste 12 Mio | `base64Input_isAcceptedAtTheConfiguredLimitAndRefusedOneByteAbove` |
 | flavor format 5 et exigence d'overlay | `flavor.yaml`, BPMN `overlayId=zip-reader` | `FlavorBundleImportIT` |
@@ -36,7 +38,7 @@ python -I gen_corpus.py
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" build --release --target wasm32-unknown-unknown
 Copy-Item target/wasm32-unknown-unknown/release/zipoverlay.wasm ../../resources/overlay/zip-reader/zip-reader.wasm -Force
 Set-Location ../../../..
-.\mvnw.cmd "-Dskip.frontend=true" "-Dtest=ZipReaderOverlayTest,FlavorBundleImportIT" test
+.\mvnw.cmd "-Dskip.frontend=true" "-Dtest=ZipReaderOverlayTest,FlavorBundleImportIT,DemonstrationZipFlowIT,CompleteWorkflowLinkUseCaseImplTest" test
 python -I scripts/check_docs.py
 ```
 
@@ -50,11 +52,9 @@ Unicode (`java gen_unicode_ranges.java src/unicode_ranges.rs`), le wasm et le SH
 
 ## Hors périmètre de ce lot
 
-- modification des fichiers du volet hôte (`src/main/java/**`, délégués et tests Flowable) ;
+- modification du volet hôte autre que le correctif ciblé de clôture des liens qui écrasait un statut
+  non initial (`A_VERIFIER`) ;
 - modification de `docs/specs/51-overlays.md`, des décisions et du registre d'identifiants ;
-- IT intégré BPMN réel + zip-reader + `DOCS` + statuts + reprise : à écrire après fusion, avec
-  déploiement du bundle, démarrage déclaré, transitions de statut, exécution manuelle des jobs et
-  assertions base/stockage ;
 - signature avec une clé de production et installation sur une instance réelle ;
 - validation de documents réels et mise au point du renderer d'interface ;
 - mesure du pic mémoire invité, que le runtime n'expose pas.

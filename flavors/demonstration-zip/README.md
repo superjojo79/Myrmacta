@@ -66,9 +66,10 @@ plateforme `dossierId` comme éléments `ATTACHMENT` non classés, avec leur nom
 La reprise est tout ou rien et ne crée pas de doublon si le job est rejoué ; un utilisateur peut ensuite
 classer les pièces. Un résultat `"ok":false` ne laisse aucune pièce.
 
-## Ce que cette flavor ne prouve pas
+## Couverture et limites de preuve
 
-Le module est testé en direct par Chicory et l'import du bundle est testé sur l'application. Ce lot ne
-contient pas d'IT intégré jouant le BPMN réel, le vrai wasm, `DOCS`, les statuts et la reprise en base :
-il est à écrire après fusion des volets hôte et ZIP. L'écran reste une proposition déclarative : le
-contrat entre le renderer et les fichiers de `screens/` n'est pas fixé dans ce dépôt.
+Le module est testé en direct par Chicory, l'import du bundle sur l'application et l'IT
+`DemonstrationZipFlowIT` couvre le BPMN réel, le vrai wasm versionné, `DOCS`, les statuts et la reprise
+en base pour les circuits `STANDARD`, `SENSIBLE` et refus `ZIP_SLIP`. Elle utilise la base PostgreSQL
+embarquée et le vrai stockage. L'écran reste une proposition déclarative : le contrat entre le renderer
+et les fichiers de `screens/` n'est pas fixé dans ce dépôt.

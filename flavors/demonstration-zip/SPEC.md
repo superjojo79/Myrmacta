@@ -168,8 +168,11 @@ le validateur et le renderer de l'instance. Aucun renderer n'est livré ici.
 
 - Les corpus sont synthétiques : aucun PDF, DOCX ou JPEG réel de production n'a été validé.
 - Les tests prouvent l'exécution directe du wasm par Chicory, la déclaration de démarrage via le
-  parseur réel et l'import du bundle, pas le traitement complet de dossiers réels.
-- La reprise des dépôts appartient au volet hôte de #330. Aucun IT de ce lot ne joue l'enchaînement
-  BPMN réel + vrai wasm + `DOCS` + statuts + reprise en base ; il est à écrire après intégration.
+  parseur réel, l'import du bundle et le traitement de bout en bout des trois circuits sur base
+  PostgreSQL embarquée et stockage réel.
+- La reprise des dépôts appartient au volet hôte de #330. L'IT `DemonstrationZipFlowIT` joue
+  l'enchaînement BPMN réel + vrai wasm + `DOCS` + statuts + reprise en base pour `STANDARD`, `SENSIBLE`
+  et refus `ZIP_SLIP`. Le circuit `SENSIBLE` vérifie aussi que la clôture conserve `A_VERIFIER` ; ce
+  correctif de clôture est couvert unitairement par `CompleteWorkflowLinkUseCaseImplTest`.
 - La suppression du ZIP stocké est un choix de démonstration ; elle n'a lieu que sur le chemin de
   succès. En cas de refus, la référence reste disponible pour l'analyse.

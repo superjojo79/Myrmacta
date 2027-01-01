@@ -36,6 +36,8 @@ class CompleteWorkflowLinkUseCaseImplTest {
     private static final WorkflowStatusDefinition OPEN = new WorkflowStatusDefinition("OUVERT", "Ouvert", true, StatusOutcome.NONE);
     private static final WorkflowStatusDefinition DONE =
             new WorkflowStatusDefinition("TERMINE", "Terminé", false, StatusOutcome.COMPLETED);
+    private static final WorkflowStatusDefinition REVIEW =
+            new WorkflowStatusDefinition("A_VERIFIER", "À vérifier", false, StatusOutcome.NONE);
 
     private DossierWorkflowLink link(String processInstanceId) {
         DossierWorkflowLink link = new DossierWorkflowLink(UUID.randomUUID(), UUID.randomUUID(), TENANT, processInstanceId,
@@ -71,6 +73,20 @@ class CompleteWorkflowLinkUseCaseImplTest {
         assertThat(saved().endedAt()).isNotNull();
         assertThat(saved().endReason()).isEqualTo("COMPLETED");
         verify(dossiers).save(cleared);
+    }
+
+    @Test
+    void aStatusPosedDuringTheProcessIsKeptWhenTheLinkIsClosed() {
+        DossierWorkflowLink link = link("proc-1");
+        statuses(OPEN, DONE, REVIEW);
+        when(links.findById(link.id())).thenReturn(Optional.of(link.withStatus("A_VERIFIER", null, null)));
+        when(dossiers.findById(link.dossierId())).thenReturn(Optional.empty());
+
+        useCase.processCompleted(link.id(), "proc-1");
+
+        assertThat(saved().status()).isEqualTo("A_VERIFIER");
+        assertThat(saved().endedAt()).isNotNull();
+        assertThat(saved().endReason()).isEqualTo("COMPLETED");
     }
 
     @Test

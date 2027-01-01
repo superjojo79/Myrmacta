@@ -65,5 +65,9 @@ Résultat attendu :
 
 Le test d'import de la flavor ne rejoue pas ce parcours métier : il valide le bundle sur l'application
 et la déclaration `zipBase64` avec le parseur réel. Les appels directs du module et l'absence de dépôt
-sur refus sont couverts par `ZipReaderOverlayTest`. L'IT intégré BPMN + wasm + `DOCS` + reprise reste
-à écrire après fusion des volets.
+sur refus sont couverts par `ZipReaderOverlayTest`.
+
+L'IT `DemonstrationZipFlowIT` rejoue le parcours sur l'application réelle : import de la flavor,
+activation de `DOCS`, publication DMN/BPMN, vrai Flowable, vrai wasm `zip-reader`, jobs et reprise en
+base. Elle couvre les trois circuits `STANDARD`, `SENSIBLE` et refus `ZIP_SLIP`, avec la vraie base
+PostgreSQL embarquée et le vrai stockage.

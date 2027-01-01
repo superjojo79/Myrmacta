@@ -5,6 +5,7 @@ import be.myrmacta.domain.dossier.port.out.DossierRepository;
 import be.myrmacta.domain.dossier.port.out.DossierWorkflowLinkRepository;
 import be.myrmacta.domain.workflow.model.StatusOutcome;
 import be.myrmacta.domain.workflow.model.WorkflowStatusDefinition;
+import be.myrmacta.domain.workflow.model.WorkflowTypeConfig;
 import be.myrmacta.domain.workflow.port.in.CompleteWorkflowLinkUseCase;
 import be.myrmacta.domain.workflow.port.out.WorkflowTypeConfigRepository;
 import java.time.Instant;
@@ -13,9 +14,10 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Registre §190 — un processus terminé ne laisse pas son lien « en cours ». Le statut final est celui que la configuration
- * déclare avec l'issue {@code COMPLETED} s'il n'y en a qu'un ; avec plusieurs (ou aucun), le statut courant reste : choisir
- * au hasard entre « accepté » et « refusé » serait pire que ne rien changer.
+ * Registre §190 — un processus terminé ne laisse pas son lien « en cours ». Si le lien est encore sur son statut initial,
+ * le statut final est celui que la configuration déclare avec l'issue {@code COMPLETED} s'il n'y en a qu'un ; avec
+ * plusieurs (ou aucun), le statut courant reste : choisir au hasard entre « accepté » et « refusé » serait pire que ne
+ * rien changer. Un statut non initial posé par une étape (par exemple « à vérifier ») est conservé.
  */
 public final class CompleteWorkflowLinkUseCaseImpl implements CompleteWorkflowLinkUseCase {
 
@@ -38,13 +40,19 @@ public final class CompleteWorkflowLinkUseCaseImpl implements CompleteWorkflowLi
         if (link == null || link.isTerminated() || !Objects.equals(link.processInstanceId(), processInstanceId)) {
             return;
         }
-        List<String> completed = configRepository.findByWorkflowKey(link.tenantId(), link.processDefinitionKey())
-                .map(config -> config.statusDefinitions().stream()
-                        .filter(status -> status.outcome() == StatusOutcome.COMPLETED)
-                        .map(WorkflowStatusDefinition::code)
-                        .toList())
-                .orElse(List.of());
-        String status = completed.size() == 1 ? completed.getFirst() : link.status();
+        WorkflowTypeConfig config = configRepository
+                .findByWorkflowKey(link.tenantId(), link.processDefinitionKey())
+                .orElse(null);
+        String status = link.status();
+        if (config != null && Objects.equals(link.status(), config.initialStatusCode())) {
+            List<String> completed = config.statusDefinitions().stream()
+                    .filter(definition -> definition.outcome() == StatusOutcome.COMPLETED)
+                    .map(WorkflowStatusDefinition::code)
+                    .toList();
+            if (completed.size() == 1) {
+                status = completed.getFirst();
+            }
+        }
         Instant now = Instant.now();
         linkRepository.save(link.withStatus(status, now, StatusOutcome.COMPLETED.name()));
         dossierRepository.findById(link.dossierId())

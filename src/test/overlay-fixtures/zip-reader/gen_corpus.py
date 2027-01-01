@@ -126,12 +126,17 @@ def docx_bytes(body: str) -> bytes:
     )
 
 
-def pdf_bytes(text: str, extra_streams: list[tuple[bytes, bool]] | None = None) -> bytes:
+def pdf_bytes(
+    text: str,
+    extra_streams: list[tuple[bytes, bool]] | None = None,
+    raw_content: bytes | None = None,
+    declared_pages: int = 1,
+) -> bytes:
     """PDF synthétique simple, avec flux additionnels (compressés ou non)."""
-    content = f"BT /F1 12 Tf 20 100 Td ({text}) Tj ET".encode()
+    content = raw_content if raw_content is not None else f"BT /F1 12 Tf 20 100 Td ({text}) Tj ET".encode()
     objects: list[bytes] = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        f"<< /Type /Pages /Kids [3 0 R] /Count {declared_pages} >>".encode(),
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
         b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
@@ -165,6 +170,13 @@ def pdf_bytes(text: str, extra_streams: list[tuple[bytes, bool]] | None = None) 
     return bytes(pdf)
 
 
+def pdf_utf16_nul_bytes() -> bytes:
+    """PDF avec une chaîne UTF-16BE à BOM et un littéral contenant un NUL brut."""
+    utf16 = b"\xfe\xff" + "Facture UTF-16".encode("utf-16-be")
+    content = b"BT /F1 12 Tf 20 100 Td (" + utf16 + b") Tj (A\x00B) Tj ET"
+    return pdf_bytes("", raw_content=content)
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     metadata = json.dumps({"reference": "DEMO-1", "type": "facture"}, ensure_ascii=False).encode()
@@ -187,7 +199,7 @@ def main() -> None:
         "zip-slip.zip": zip_bytes([("metadata.json", b"{}"), ("../x", b"x")]),
         "bomb-declared.zip": zip_bytes([("metadata.json", b"{}"), ("zeros.pdf", b"\0" * (90 * 1024 * 1024))]),
         "bomb-lying.zip": patch_uncompressed_size(
-            zip_bytes([("metadata.json", b"{}"), ("zeros.pdf", b"\0" * (20 * 1024 * 1024))]), 1024
+            zip_bytes([("metadata.json", b"{}"), ("zeros.pdf", b"\0" * (2 * 1024 * 1024))]), 1024
         ),
         "too-many.zip": zip_bytes([("metadata.json", b"{}")] + [(f"f{i}.json", b"{}") for i in range(200)]),
         "docx-xxe.zip": zip_bytes(
@@ -220,6 +232,9 @@ def main() -> None:
                 ("bomb.pdf", pdf_bytes("x", [(b"\0" * (64 * 1024 * 1024), True)])),
             ]
         ),
+        "pdf-pages.zip": zip_bytes(
+            [("metadata.json", b"{}"), ("pages.pdf", pdf_bytes("x", declared_pages=201))]
+        ),
         "image-large.zip": zip_bytes([("metadata.json", b"{}"), ("photo.png", png(30_000, 30_000))]),
         "no-metadata.zip": zip_bytes([("photo.png", png(10, 10))]),
         "unexpected-type.zip": zip_bytes([("metadata.json", b"{}"), ("run.exe", b"MZ")]),
@@ -230,6 +245,39 @@ def main() -> None:
                 ("metadata.json", b"{}"),
                 ("Caf\u00e9.pdf", pdf_bytes("a")),
                 ("Cafe\u0301.pdf", pdf_bytes("b")),
+            ]
+        ),
+        "docx-empty.zip": zip_bytes([("metadata.json", b"{}"), ("empty.docx", docx_bytes(""))]),
+        "pdf-empty.zip": zip_bytes(
+            [("metadata.json", b"{}"), ("empty.pdf", pdf_bytes("", raw_content=b"BT ET"))]
+        ),
+        "pdf-utf16-nul.zip": zip_bytes(
+            [("metadata.json", b"{}"), ("docs/facture.pdf", pdf_utf16_nul_bytes())]
+        ),
+        "name-format.zip": zip_bytes(
+            [("metadata.json", b"{}"), ("facture\U00013430.pdf", b"x")]
+        ),
+        "name-unassigned.zip": zip_bytes(
+            [("metadata.json", b"{}"), ("facture\u0378.pdf", b"x")]
+        ),
+        "name-utf16-long.zip": zip_bytes(
+            [("metadata.json", b"{}"), ("\U0001f600" * 49 + ".pdf", b"x")]
+        ),
+        "name-prefix.zip": zip_bytes(
+            [
+                ("metadata.json", b"{}"),
+                ("dossier", b"x"),
+                ("dossier/child.json", b"{}"),
+            ]
+        ),
+        "name-generated-long.zip": zip_bytes(
+            [("metadata.json", b"{}"), ("a" * 96 + ".pdf", pdf_bytes("x"))]
+        ),
+        "name-generated-collision.zip": zip_bytes(
+            [
+                ("metadata.json", b"{}"),
+                ("docs/facture.pdf", pdf_bytes("x")),
+                ("text/docs/facture.pdf.txt/child.json", b"{}"),
             ]
         ),
     }

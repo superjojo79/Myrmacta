@@ -27,6 +27,6 @@ manual-steps:
   - "Admin → Connecteurs → DOCS : vérifier que le connecteur document-storage est actif ; il ne demande ni configuration ni secret"
   - "Admin → Interfaces : fournir le validateur et le renderer de l'instance avant d'importer UI_APP ; sans validateur, la ligne de l'interface reste BLOCKED"
   - "Admin → Brouillons à publier : publier la table routageZip, relancer l'import, puis relire et publier le processus demonstrationZip"
-  - "Créer un dossier ZIP_DEMO de type de lot STANDARD ou SENSIBLE, puis compléter sa tâche « Fournir le ZIP » avec la variable zipBase64 (voir demo/recipe.md)"
+  - "Créer un dossier ZIP_DEMO (STANDARD ou SENSIBLE), le passer de DRAFT à OUVERT, démarrer demonstrationZip en collant zipBase64 dans « Contenu base64 du ZIP » (4 000 caractères au plus), puis compléter la tâche sans variable (voir demo/recipe.md)"
   - "Le rendu effectif de l'écran dépend du contrat du renderer d'exploitation ; cette flavor fournit une proposition déclarative, pas un renderer"
 recipe: demo/recipe.md

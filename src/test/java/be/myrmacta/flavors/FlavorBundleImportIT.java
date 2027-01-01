@@ -25,7 +25,9 @@ import be.myrmacta.domain.promotion.port.out.UiValidator;
 import be.myrmacta.domain.workflow.model.DraftArtifactType;
 import be.myrmacta.domain.workflow.model.PendingDraft;
 import be.myrmacta.domain.workflow.model.PublicationMode;
+import be.myrmacta.domain.workflow.model.StartVariableDeclaration;
 import be.myrmacta.domain.workflow.port.in.ManageDraftsUseCase;
+import be.myrmacta.domain.workflow.port.out.BpmnParserPort;
 import be.myrmacta.infrastructure.overlay.ChicoryOverlayRuntime;
 import be.myrmacta.infrastructure.promotion.JsonArtifactCodec;
 import be.myrmacta.support.OidcClientTestConfiguration;
@@ -81,6 +83,7 @@ class FlavorBundleImportIT {
 
     @Autowired private ImportConfigurationUseCase importer;
     @Autowired private ManageDraftsUseCase drafts;
+    @Autowired private BpmnParserPort bpmnParser;
 
     @BeforeEach
     void installPrerequisites() {
@@ -109,6 +112,13 @@ class FlavorBundleImportIT {
             // aucun secret : aucun connecteur du bundle ne porte la valeur d'un champ qu'il déclare secret (secretFields), ni l'un des champs secrets connus
             assertNoSecretValues(flavor);
         }
+    }
+
+    @Test
+    void demonstrationZip_declaresTheBase64PayloadAsARequiredStartVariable() throws IOException {
+        Path bpmn = FLAVORS.resolve("demonstration-zip/bundle/bpmn/demonstrationZip.bpmn20.xml");
+        assertThat(bpmnParser.extractStartVariables(Files.readAllBytes(bpmn), "demonstrationZip"))
+                .containsExactly(new StartVariableDeclaration("zipBase64", "Contenu base64 du ZIP", true));
     }
 
     @Test

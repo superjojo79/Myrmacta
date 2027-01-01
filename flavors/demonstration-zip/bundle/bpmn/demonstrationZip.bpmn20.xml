@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="http://myrmacta.be/flavors/demonstration-zip">
 <process id="demonstrationZip" name="Démonstration ZIP" isExecutable="true">
+<extensionElements><flowable:startVariable name="zipBase64" label="Contenu base64 du ZIP" required="true"/></extensionElements>
 <startEvent id="debut" name="Lot créé"/>
 <userTask id="utDepot" name="Fournir le ZIP en base64"/>
 <serviceTask id="stockerZip" name="DOCS : stocker le ZIP" flowable:async="true" flowable:delegateExpression="${connectorServiceTask}" flowable:connectorInstanceId="{{connector:DOCS}}" flowable:connectorRequest="{'operation':'STORE','content':variables.zipBase64,'contentType':'application/zip'}"/>

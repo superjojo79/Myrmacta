@@ -131,6 +131,11 @@ class ZipReaderOverlayTest {
             long start = System.nanoTime();
             OverlayResult result = sharedRuntime().invoke("zip-reader", corpus(name));
             assertRefusal(result, "ZIP_BOMB");
+            if (name.equals("bomb-lying.zip")) {
+                assertThat(text(result.result()))
+                        .contains("taille réelle")
+                        .contains("différente de sa taille déclarée");
+            }
             assertThat(System.nanoTime() - start).isLessThan(5_000_000_000L);
         }
     }
@@ -166,6 +171,49 @@ class ZipReaderOverlayTest {
         assertRefusal(sharedRuntime().invoke("zip-reader", corpus("unexpected-type.zip")), "ZIP_UNEXPECTED_TYPE");
         assertRefusal(sharedRuntime().invoke("zip-reader", corpus("pdf-corrupt.zip")), "PDF_CORRUPT");
         assertRefusal(sharedRuntime().invoke("zip-reader", corpus("duplicate.zip")), "ZIP_DUPLICATE");
+    }
+
+    @Test
+    void emptyExtractedText_isNotDeposited() {
+        for (String name : new String[] {"docx-empty.zip", "pdf-empty.zip"}) {
+            OverlayResult result = sharedRuntime().invoke("zip-reader", corpus(name));
+            assertThat(text(result.result()))
+                    .contains("\"ok\":true")
+                    .contains("\"text\":[]")
+                    .contains("\"textExtracted\":false");
+            assertThat(result.deposits())
+                    .as("aucun texte vide déposé pour " + name)
+                    .noneMatch(d -> d.name().startsWith("text/"));
+        }
+    }
+
+    @Test
+    void utf16PdfText_isNormalizedWithoutNulBeforeDeposit() {
+        OverlayResult result = sharedRuntime().invoke("zip-reader", corpus("pdf-utf16-nul.zip"));
+        assertThat(text(result.result())).contains("\"ok\":true");
+        assertThat(result.deposits())
+                .filteredOn(d -> d.name().equals("text/docs/facture.pdf.txt"))
+                .singleElement()
+                .satisfies(d -> {
+                    String extracted = text(d.content());
+                    assertThat(extracted).contains("Facture UTF-16").contains("A B");
+                    assertThat(d.content()).doesNotContain((byte) 0);
+                });
+    }
+
+    @Test
+    void depositNames_followHostUtf16UnicodeAndPrefixRules() {
+        assertRefusal(sharedRuntime().invoke("zip-reader", corpus("name-format.zip")), "ZIP_SLIP");
+        assertRefusal(sharedRuntime().invoke("zip-reader", corpus("name-unassigned.zip")), "ZIP_SLIP");
+        assertRefusal(sharedRuntime().invoke("zip-reader", corpus("name-utf16-long.zip")), "ZIP_SLIP");
+        assertRefusal(sharedRuntime().invoke("zip-reader", corpus("name-prefix.zip")), "ZIP_DUPLICATE");
+        assertRefusal(sharedRuntime().invoke("zip-reader", corpus("name-generated-long.zip")), "ZIP_SLIP");
+        assertRefusal(sharedRuntime().invoke("zip-reader", corpus("name-generated-collision.zip")), "ZIP_DUPLICATE");
+    }
+
+    @Test
+    void pdfDeclaredPageCount_isRefusedBeforePageTreeReading() {
+        assertRefusal(sharedRuntime().invoke("zip-reader", corpus("pdf-pages.zip")), "PDF_TOO_MANY_PAGES");
     }
 
     @Test

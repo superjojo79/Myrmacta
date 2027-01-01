@@ -31,10 +31,34 @@ pub const MAX_IMAGE_PIXELS: u64 = 40_000_000;
 pub const MAX_DEPOSITS: usize = 512;
 pub const MAX_STAGED_BYTES: usize = 40 * 1024 * 1024;
 pub const MAX_RESULT_BYTES: usize = 64 * 1024;
+/// Longueurs exprimées en unités UTF-16, comme `String.length()` côté hôte.
 pub const MAX_NAME_CHARS: usize = 200;
 pub const MAX_SEGMENT_CHARS: usize = 100;
 const MAX_RATIO: u64 = 200;
 const MAX_COMPRESSION_RATIO_EXEMPT: u64 = 1024 * 1024;
+
+include!("unicode_ranges.rs");
+
+fn utf16_len(value: &str) -> usize {
+    value.encode_utf16().count()
+}
+
+fn refused_unicode(cp: u32) -> bool {
+    let mut low = 0usize;
+    let mut high = REFUSED_UNICODE_RANGES.len();
+    while low < high {
+        let middle = (low + high) / 2;
+        let (from, to) = REFUSED_UNICODE_RANGES[middle];
+        if cp < from {
+            high = middle;
+        } else if cp > to {
+            low = middle + 1;
+        } else {
+            return true;
+        }
+    }
+    false
+}
 
 #[derive(Debug, Clone)]
 struct Fail {
@@ -106,36 +130,17 @@ fn failure_result(failure: &Fail) -> String {
     result_json(false, failure.code, &failure.message)
 }
 
-/// Limite et valide un nom de dépôt avec les mêmes règles utiles que `OverlayNames`.
+/// Reproduit `OverlayNames.isSafeDepositName` : les longueurs Java sont des unités UTF-16 et les
+/// catégories Unicode proviennent du JDK, pas d'une table Rust potentiellement désynchronisée.
 fn safe_deposit_name(name: &str) -> bool {
-    if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
+    if name.is_empty() || utf16_len(name) > MAX_NAME_CHARS {
         return false;
     }
     if name.contains('\\') || name.contains(':') {
         return false;
     }
     for c in name.chars() {
-        let cp = c as u32;
-        if c.is_control()
-            || cp == 0x00ad
-            || cp == 0x180e
-            || (0x0600..=0x0605).contains(&cp)
-            || cp == 0x061c
-            || cp == 0x06dd
-            || cp == 0x070f
-            || (0x0890..=0x0891).contains(&cp)
-            || cp == 0x08e2
-            || (0x200b..=0x200f).contains(&cp)
-            || (0x2028..=0x202e).contains(&cp)
-            || (0x2060..=0x2064).contains(&cp)
-            || (0x2066..=0x206f).contains(&cp)
-            || cp == 0xfeff
-            || (0xfff9..=0xfffb).contains(&cp)
-            || (0xe000..=0xf8ff).contains(&cp)
-            || (0xe0000..=0xe0fff).contains(&cp)
-            || (0xf0000..=0xffffd).contains(&cp)
-            || (0x100000..=0x10fffd).contains(&cp)
-        {
+        if refused_unicode(c as u32) {
             return false;
         }
     }
@@ -143,7 +148,7 @@ fn safe_deposit_name(name: &str) -> bool {
         if segment.is_empty()
             || segment == "."
             || segment == ".."
-            || segment.chars().count() > MAX_SEGMENT_CHARS
+            || utf16_len(segment) > MAX_SEGMENT_CHARS
             || segment.ends_with('.')
             || segment.ends_with(' ')
         {
@@ -157,14 +162,67 @@ fn collision_key(name: &str) -> String {
     name.nfc().flat_map(char::to_lowercase).collect()
 }
 
-fn read_capped<R: Read>(reader: R, cap: u64) -> Result<Vec<u8>, Fail> {
+/// Équivalent de `DepositNameSet` : un dépôt ne peut ni devenir le dossier d'un fichier déjà
+/// présent, ni être placé sous un fichier existant.
+struct DepositNames {
+    files: std::collections::HashSet<String>,
+    folders: std::collections::HashSet<String>,
+}
+
+impl DepositNames {
+    fn new() -> Self {
+        Self {
+            files: std::collections::HashSet::new(),
+            folders: std::collections::HashSet::new(),
+        }
+    }
+
+    fn add(&mut self, name: &str) -> bool {
+        let key = collision_key(name);
+        if self.files.contains(&key) || self.folders.contains(&key) {
+            return false;
+        }
+        let mut slash = key.find('/');
+        while let Some(index) = slash {
+            if self.files.contains(&key[..index]) {
+                return false;
+            }
+            slash = key[index + 1..].find('/').map(|next| index + 1 + next);
+        }
+        self.files.insert(key.clone());
+        let mut slash = key.find('/');
+        while let Some(index) = slash {
+            self.folders.insert(key[..index].to_string());
+            slash = key[index + 1..].find('/').map(|next| index + 1 + next);
+        }
+        true
+    }
+}
+
+/// Lit une entrée sans dépasser `cap`, puis compare le nombre d'octets obtenus à la taille annoncée.
+///
+/// La crate `zip` signale aussi un dépassement de la taille déclarée pendant la décompression ;
+/// ce cas est distingué d'une corruption pour rendre `ZIP_BOMB` dans les deux sens.
+fn read_entry_capped<R: Read>(reader: R, cap: u64, declared: u64) -> Result<Vec<u8>, Fail> {
     let mut data = Vec::new();
     let mut limited = reader.take(cap.saturating_add(1));
-    limited
-        .read_to_end(&mut data)
-        .map_err(|_| Fail::new("ZIP_CORRUPT", "lecture d'une entrée impossible"))?;
+    if let Err(error) = limited.read_to_end(&mut data) {
+        if error.to_string().contains("declared uncompressed size") || data.len() as u64 > declared {
+            return fail(
+                "ZIP_BOMB",
+                "taille réelle d'une entrée différente de sa taille déclarée",
+            );
+        }
+        return fail("ZIP_CORRUPT", "lecture d'une entrée impossible");
+    }
     if data.len() as u64 > cap {
         return fail("ZIP_BOMB", "entrée décompressée au-delà de la borne");
+    }
+    if data.len() as u64 != declared {
+        return fail(
+            "ZIP_BOMB",
+            "taille réelle d'une entrée différente de sa taille déclarée",
+        );
     }
     Ok(data)
 }
@@ -330,6 +388,20 @@ fn exif_json(data: &[u8]) -> serde_json::Value {
     serde_json::Value::Object(object)
 }
 
+/// Retire les contrôles qui feraient refuser un texte par le contrôle de contenu de l'hôte
+/// (notamment NUL). Les sauts de ligne, retours chariot et tabulations restent significatifs.
+fn normalize_extracted_text(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() && !matches!(c, '\n' | '\r' | '\t') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
 fn quality(text: &str, empty_pages: usize, pages: usize) -> serde_json::Value {
     let total = text.chars().count();
     let readable = text
@@ -415,6 +487,7 @@ fn docx_text(data: &[u8]) -> Result<(String, serde_json::Value), Fail> {
         }
         buffer.clear();
     }
+    let out = normalize_extracted_text(&out);
     let report = quality(&out, 0, 1);
     Ok((out, report))
 }
@@ -446,13 +519,37 @@ fn precheck_pdf_streams(doc: &lopdf::Document) -> Result<(), Fail> {
     Ok(())
 }
 
+fn push_utf16(out: &mut String, bytes: &[u8], big_endian: bool) {
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|pair| {
+            if big_endian {
+                u16::from_be_bytes([pair[0], pair[1]])
+            } else {
+                u16::from_le_bytes([pair[0], pair[1]])
+            }
+        })
+        .collect();
+    out.push_str(&String::from_utf16_lossy(&units));
+}
+
+fn push_pdf_text(out: &mut String, bytes: &[u8]) {
+    if bytes.starts_with(&[0xfe, 0xff]) {
+        push_utf16(out, &bytes[2..], true);
+    } else if bytes.starts_with(&[0xff, 0xfe]) {
+        push_utf16(out, &bytes[2..], false);
+    } else {
+        out.push_str(&String::from_utf8_lossy(bytes));
+    }
+}
+
 fn pdf_text_operand(out: &mut String, operand: &lopdf::Object) {
     match operand {
-        lopdf::Object::String(bytes, _) => out.push_str(&String::from_utf8_lossy(bytes)),
+        lopdf::Object::String(bytes, _) => push_pdf_text(out, bytes),
         lopdf::Object::Array(items) => {
             for item in items {
                 if let Ok(bytes) = item.as_str() {
-                    out.push_str(&String::from_utf8_lossy(bytes));
+                    push_pdf_text(out, bytes);
                 }
             }
         }
@@ -465,6 +562,14 @@ fn pdf_text_operand(out: &mut String, operand: &lopdf::Object) {
 // de glyphes qui compile en une méthode JVM de plus de 500 Kio, refusée par le
 // runtime AOT (FUNCTION_TOO_LARGE). Les PDF réels avec encodage de police
 // doivent donc passer par le repli docling de la flavor.
+fn pdf_declared_page_count(doc: &lopdf::Document) -> Option<usize> {
+    let pages = doc.catalog().ok()?.get(b"Pages").ok()?;
+    let (_, pages) = doc.dereference(pages).ok()?;
+    let count = pages.as_dict().ok()?.get(b"Count").ok()?;
+    let (_, count) = doc.dereference(count).ok()?;
+    usize::try_from(count.as_i64().ok()?).ok()
+}
+
 fn pdf_text(data: &[u8]) -> Result<(String, serde_json::Value), Fail> {
     let options = lopdf::LoadOptions::with_max_decompressed_size(MAX_PDF_STREAM_BYTES);
     let doc = match lopdf::Document::load_mem_with_options(data, options) {
@@ -474,6 +579,14 @@ fn pdf_text(data: &[u8]) -> Result<(String, serde_json::Value), Fail> {
         }
         Err(_) => return fail("PDF_CORRUPT", "pdf illisible"),
     };
+    // Précontrôle bon marché du `/Count` avant de matérialiser l'arbre des pages. Un `/Count`
+    // absent ou mensonger reste couvert par le comptage effectif ci-dessous ; le pic mémoire
+    // invité n'est pas mesuré par le runtime.
+    if let Some(declared) = pdf_declared_page_count(&doc) {
+        if declared > MAX_PDF_PAGES {
+            return fail("PDF_TOO_MANY_PAGES", "trop de pages PDF");
+        }
+    }
     let pages = doc.get_pages();
     if pages.len() > MAX_PDF_PAGES {
         return fail("PDF_TOO_MANY_PAGES", "trop de pages PDF");
@@ -523,6 +636,7 @@ fn pdf_text(data: &[u8]) -> Result<(String, serde_json::Value), Fail> {
                 _ => {}
             }
         }
+        let page_text = normalize_extracted_text(&page_text);
         if page_text.trim().is_empty() {
             empty += 1;
         } else {
@@ -554,7 +668,8 @@ fn analyse(input: &[u8], staged: &mut Vec<Deposit>) -> Result<String, Fail> {
 
     // Passe 1 : contrôles d'en-tête, tous avant la moindre lecture complète.
     let mut total_declared = 0u64;
-    let mut names = std::collections::HashSet::new();
+    let mut names = DepositNames::new();
+    let mut source_names = Vec::new();
     for index in 0..zip.len() {
         let entry = zip
             .by_index_raw(index)
@@ -575,9 +690,10 @@ fn analyse(input: &[u8], staged: &mut Vec<Deposit>) -> Result<String, Fail> {
         if std::str::from_utf8(entry.name_raw()).is_err() || !safe_deposit_name(&name) {
             return fail("ZIP_SLIP", "nom d'entrée refusé");
         }
-        if !names.insert(collision_key(&name)) {
+        if !names.add(&name) {
             return fail("ZIP_DUPLICATE", "noms d'entrées en collision");
         }
+        source_names.push(name.clone());
         let cap = if extension(&name) == "json" { MAX_JSON_BYTES } else { MAX_ENTRY_BYTES };
         let (declared, compressed) = (entry.size(), entry.compressed_size());
         if declared > cap {
@@ -591,6 +707,21 @@ fn analyse(input: &[u8], staged: &mut Vec<Deposit>) -> Result<String, Fail> {
         total_declared = total_declared.saturating_add(declared);
         if total_declared > MAX_TOTAL_UNCOMPRESSED {
             return fail("ZIP_BOMB", "total décompressé déclaré trop grand");
+        }
+    }
+
+    // Les noms de textes générés font partie du même espace de noms que les sources : on les
+    // réserve avant toute lecture, y compris contre un fichier/dossier implicite.
+    for name in &source_names {
+        let ext = extension(name);
+        if ext == "docx" || ext == "pdf" {
+            let generated = text_name(name);
+            if !safe_deposit_name(&generated) {
+                return fail("ZIP_SLIP", "nom du texte extrait refusé");
+            }
+            if !names.add(&generated) {
+                return fail("ZIP_DUPLICATE", "nom du texte extrait en collision");
+            }
         }
     }
 
@@ -612,8 +743,8 @@ fn analyse(input: &[u8], staged: &mut Vec<Deposit>) -> Result<String, Fail> {
             .to_string();
         let ext = extension(&name);
         let cap = if ext == "json" { MAX_JSON_BYTES } else { MAX_ENTRY_BYTES };
-        let data = read_capped(&mut entry, cap)
-            .map_err(|_| Fail::new("ZIP_BOMB", "lecture réelle d'une entrée au-delà de sa taille déclarée"))?;
+        let declared = entry.size();
+        let data = read_entry_capped(&mut entry, cap, declared)?;
         total_read = total_read.saturating_add(data.len() as u64);
         if total_read > MAX_TOTAL_UNCOMPRESSED {
             return fail("ZIP_BOMB", "total décompressé réel trop grand");
@@ -637,25 +768,41 @@ fn analyse(input: &[u8], staged: &mut Vec<Deposit>) -> Result<String, Fail> {
             }
             "docx" => {
                 let (text, report) = docx_text(&data)?;
-                let deposited_as = text_name(&name);
-                staged_name(staged, deposited_as.clone(), text.into_bytes())?;
-                text_reports.push(serde_json::json!({
-                    "part": name,
-                    "name": deposited_as,
-                    "quality": report
-                }));
                 kind = "docx";
+                if text.trim().is_empty() {
+                    extra.insert("textExtracted".into(), false.into());
+                    extra.insert("textQuality".into(), report);
+                } else {
+                    let deposited_as = text_name(&name);
+                    staged_name(staged, deposited_as.clone(), text.into_bytes())?;
+                    text_reports.push(serde_json::json!({
+                        "part": name,
+                        "name": deposited_as,
+                        "quality": report
+                    }));
+                    extra.insert("textExtracted".into(), true.into());
+                    extra.insert("textName".into(), deposited_as.into());
+                    extra.insert("textQuality".into(), report);
+                }
             }
             "pdf" => {
                 let (text, report) = pdf_text(&data)?;
-                let deposited_as = text_name(&name);
-                staged_name(staged, deposited_as.clone(), text.into_bytes())?;
-                text_reports.push(serde_json::json!({
-                    "part": name,
-                    "name": deposited_as,
-                    "quality": report
-                }));
                 kind = "pdf";
+                if text.trim().is_empty() {
+                    extra.insert("textExtracted".into(), false.into());
+                    extra.insert("textQuality".into(), report);
+                } else {
+                    let deposited_as = text_name(&name);
+                    staged_name(staged, deposited_as.clone(), text.into_bytes())?;
+                    text_reports.push(serde_json::json!({
+                        "part": name,
+                        "name": deposited_as,
+                        "quality": report
+                    }));
+                    extra.insert("textExtracted".into(), true.into());
+                    extra.insert("textName".into(), deposited_as.into());
+                    extra.insert("textQuality".into(), report);
+                }
             }
             _ => return fail("ZIP_UNEXPECTED_TYPE", "type de pièce non prévu"),
         }
@@ -776,6 +923,10 @@ mod tests {
     }
 
     fn minimal_docx() -> Vec<u8> {
+        docx_with_body("<w:p><w:r><w:t>Bonjour ZIP</w:t></w:r></w:p>")
+    }
+
+    fn docx_with_body(body: &str) -> Vec<u8> {
         zip_bytes(&[
             (
                 "[Content_Types].xml",
@@ -783,18 +934,25 @@ mod tests {
             ),
             (
                 "word/document.xml",
-                r#"<?xml version="1.0"?><w:document xmlns:w="urn:w"><w:body><w:p><w:r><w:t>Bonjour ZIP</w:t></w:r></w:p></w:body></w:document>"#.as_bytes().to_vec(),
+                format!(
+                    "<?xml version=\"1.0\"?><w:document xmlns:w=\"urn:w\"><w:body>{body}</w:body></w:document>"
+                )
+                .into_bytes(),
             ),
         ])
     }
 
     fn minimal_pdf(text: &str) -> Vec<u8> {
-        let content = format!("BT /F1 12 Tf 20 100 Td ({text}) Tj ET");
+        let content = format!("BT /F1 12 Tf 20 100 Td ({text}) Tj ET").into_bytes();
+        pdf_with_content(content, 1)
+    }
+
+    fn pdf_with_content(content: Vec<u8>, declared_pages: usize) -> Vec<u8> {
         let objects = [
             "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+            format!("<< /Type /Pages /Kids [3 0 R] /Count {declared_pages} >>"),
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>".to_string(),
-            format!("<< /Length {} >>\nstream\n{}\nendstream", content.len(), content),
+            format!("<< /Length {} >>\nstream\n", content.len()),
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
         ];
         let mut pdf = b"%PDF-1.4\n".to_vec();
@@ -802,6 +960,10 @@ mod tests {
         for (index, object) in objects.iter().enumerate() {
             offsets.push(pdf.len());
             pdf.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", index + 1, object).as_bytes());
+            if index == 3 {
+                pdf.extend_from_slice(&content);
+                pdf.extend_from_slice(b"\nendstream\nendobj\n");
+            }
         }
         let xref = pdf.len();
         pdf.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
@@ -969,6 +1131,13 @@ mod tests {
             ("image-large.zip", "IMAGE_TOO_LARGE"),
             ("no-metadata.zip", "ZIP_NO_METADATA"),
             ("unexpected-type.zip", "ZIP_UNEXPECTED_TYPE"),
+            ("name-format.zip", "ZIP_SLIP"),
+            ("name-unassigned.zip", "ZIP_SLIP"),
+            ("name-utf16-long.zip", "ZIP_SLIP"),
+            ("name-prefix.zip", "ZIP_DUPLICATE"),
+            ("name-generated-long.zip", "ZIP_SLIP"),
+            ("name-generated-collision.zip", "ZIP_DUPLICATE"),
+            ("pdf-pages.zip", "PDF_TOO_MANY_PAGES"),
         ];
         for (name, expected) in cases {
             let mut sink = CollectSink { deposits: Vec::new() };
@@ -979,10 +1148,156 @@ mod tests {
     }
 
     #[test]
+    fn corpus_textes_vides_et_controles_respectent_le_contrat_hote() {
+        for name in ["docx-empty.zip", "pdf-empty.zip"] {
+            let mut sink = CollectSink { deposits: Vec::new() };
+            let result = execute(&corpus(name), &mut sink).unwrap();
+            assert!(result.contains("\"ok\":true"), "{name}: {result}");
+            assert!(result.contains("\"text\":[]"), "{name}: {result}");
+            assert!(result.contains("\"textExtracted\":false"), "{name}: {result}");
+            assert!(!sink.deposits.iter().any(|(name, _)| name.starts_with("text/")), "{name}");
+        }
+
+        let mut sink = CollectSink { deposits: Vec::new() };
+        let result = execute(&corpus("pdf-utf16-nul.zip"), &mut sink).unwrap();
+        assert!(result.contains("\"ok\":true"), "{result}");
+        let (_, data) = sink
+            .deposits
+            .iter()
+            .find(|(name, _)| name == "text/docs/facture.pdf.txt")
+            .unwrap();
+        let text = String::from_utf8(data.clone()).unwrap();
+        assert!(!text.as_bytes().contains(&0), "{text:?}");
+        assert!(text.contains("Facture UTF-16"), "{text:?}");
+        assert!(text.contains("A B"), "{text:?}");
+    }
+
+    #[test]
     fn base64_invalide_refuse_sans_depot() {
         let mut sink = CollectSink { deposits: Vec::new() };
         let error = execute(br#""***""#, &mut sink).unwrap_err();
         assert_eq!(error.code, "INPUT_BASE64");
         assert!(sink.deposits.is_empty());
+    }
+
+    #[test]
+    fn textes_vides_ne_sont_pas_deposes() {
+        for (name, source) in [
+            ("empty.docx", docx_with_body("")),
+            ("empty.pdf", pdf_with_content(b"BT ET".to_vec(), 1)),
+        ] {
+            let archive = zip_bytes(&[("metadata.json", b"{}".to_vec()), (name, source)]);
+            let mut sink = CollectSink { deposits: Vec::new() };
+            let result = execute(&archive, &mut sink).unwrap();
+            assert!(result.contains("\"text\":[]"), "{result}");
+            assert!(result.contains("\"textExtracted\":false"), "{result}");
+            assert!(!sink.deposits.iter().any(|(name, _)| name.starts_with("text/")), "{name}");
+        }
+    }
+
+    #[test]
+    fn texte_pdf_utf16_et_nul_est_normalise_avant_depot() {
+        let mut content = b"BT /F1 12 Tf 20 100 Td (".to_vec();
+        content.extend_from_slice(&[0xfe, 0xff]);
+        for unit in "Facture UTF-16".encode_utf16() {
+            content.extend_from_slice(&unit.to_be_bytes());
+        }
+        content.extend_from_slice(b") Tj (A\0B) Tj ET");
+        let archive = zip_bytes(&[
+            ("metadata.json", b"{}".to_vec()),
+            ("docs/facture.pdf", pdf_with_content(content, 1)),
+        ]);
+        let mut sink = CollectSink { deposits: Vec::new() };
+        let result = execute(&archive, &mut sink).unwrap();
+        assert!(result.contains("\"textExtracted\":true"), "{result}");
+        let (_, data) = sink
+            .deposits
+            .iter()
+            .find(|(name, _)| name == "text/docs/facture.pdf.txt")
+            .unwrap();
+        let text = String::from_utf8(data.clone()).unwrap();
+        assert!(!text.as_bytes().contains(&0), "{text:?}");
+        assert!(text.contains("Facture UTF-16"), "{text:?}");
+        assert!(text.contains("A B"), "{text:?}");
+    }
+
+    #[test]
+    fn noms_unicode_et_longueurs_utf16_suivent_l_hote() {
+        for name in [
+            "facture\u{0378}.pdf",   // UNASSIGNED
+            "facture\u{13430}.pdf",  // FORMAT
+            "facture\u{2028}.pdf",   // LINE_SEPARATOR
+            "facture\u{e000}.pdf",   // PRIVATE_USE
+        ] {
+            assert!(!safe_deposit_name(name), "{name}");
+            let archive = zip_bytes(&[("metadata.json", b"{}".to_vec()), (name, b"x".to_vec())]);
+            let mut sink = CollectSink { deposits: Vec::new() };
+            let error = execute(&archive, &mut sink).unwrap_err();
+            assert_eq!(error.code, "ZIP_SLIP", "{name}");
+            assert!(sink.deposits.is_empty(), "{name}");
+        }
+
+        let at_limit = format!("{}.pdf", "\u{1f600}".repeat(48)); // 100 unités UTF-16
+        assert!(safe_deposit_name(&at_limit));
+        let too_long = format!("{}.pdf", "\u{1f600}".repeat(49)); // 102 unités UTF-16
+        assert!(!safe_deposit_name(&too_long));
+        let archive = zip_bytes(&[("metadata.json", b"{}".to_vec()), (too_long.as_str(), b"x".to_vec())]);
+        let mut sink = CollectSink { deposits: Vec::new() };
+        assert_eq!(execute(&archive, &mut sink).unwrap_err().code, "ZIP_SLIP");
+    }
+
+    #[test]
+    fn noms_fichier_dossier_et_texte_genere_ne_collisent_pas() {
+        let mut names = DepositNames::new();
+        assert!(names.add("a/b"));
+        assert!(!names.add("a"));
+        let mut names = DepositNames::new();
+        assert!(names.add("a"));
+        assert!(!names.add("a/b"));
+
+        let archive = zip_bytes(&[
+            ("metadata.json", b"{}".to_vec()),
+            ("dossier", b"x".to_vec()),
+            ("dossier/child.json", b"{}".to_vec()),
+        ]);
+        let mut sink = CollectSink { deposits: Vec::new() };
+        assert_eq!(execute(&archive, &mut sink).unwrap_err().code, "ZIP_DUPLICATE");
+
+        let long_pdf = format!("{}.pdf", "a".repeat(96));
+        assert!(safe_deposit_name(&long_pdf));
+        assert!(!safe_deposit_name(&text_name(&long_pdf)));
+        let archive = zip_bytes(&[
+            ("metadata.json", b"{}".to_vec()),
+            (long_pdf.as_str(), minimal_pdf("x")),
+        ]);
+        let mut sink = CollectSink { deposits: Vec::new() };
+        assert_eq!(execute(&archive, &mut sink).unwrap_err().code, "ZIP_SLIP");
+
+        let archive = zip_bytes(&[
+            ("metadata.json", b"{}".to_vec()),
+            ("docs/facture.pdf", minimal_pdf("x")),
+            ("text/docs/facture.pdf.txt/child.json", b"{}".to_vec()),
+        ]);
+        let mut sink = CollectSink { deposits: Vec::new() };
+        assert_eq!(execute(&archive, &mut sink).unwrap_err().code, "ZIP_DUPLICATE");
+    }
+
+    #[test]
+    fn taille_reelle_differente_de_la_taille_declaree_refusee() {
+        for data in [b"a".as_slice(), b"abc".as_slice()] {
+            let error = read_entry_capped(data, 10, 2).unwrap_err();
+            assert_eq!(error.code, "ZIP_BOMB");
+            assert!(error.message.contains("différente"), "{}", error.message);
+        }
+    }
+
+    #[test]
+    fn pdf_count_excessif_est_refuse_avant_l_arbre_des_pages() {
+        let pdf = pdf_with_content(
+            b"BT /F1 12 Tf 20 100 Td (x) Tj ET".to_vec(),
+            MAX_PDF_PAGES + 1,
+        );
+        let error = pdf_text(&pdf).unwrap_err();
+        assert_eq!(error.code, "PDF_TOO_MANY_PAGES");
     }
 }

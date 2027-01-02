@@ -97,7 +97,8 @@ jobs:
   full:
     if: github.event_name != 'pull_request'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 90
+    # Le périmètre complet ne tient pas en 90 min sur le runner partagé (aucun passage planifié terminé).
+    timeout-minutes: 300
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

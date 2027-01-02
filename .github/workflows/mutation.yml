@@ -3,7 +3,7 @@ name: Mutation
 # TODO §108 : tests de mutation, hors `verify` et hors `npm run test:all`.
 # - Backend : PIT (profil Maven `mutation`). Frontend : StrykerJS (`npm run test:mutation`, frontend/stryker.config.mjs).
 # - Chaque semaine et à la demande : tout le périmètre, seuil bloquant (pit.mutationThreshold du pom, thresholds.break
-#   de la configuration Stryker).
+#   de la configuration Stryker). Le run complet backend est découpé en lots, le seuil porte sur leur réunion.
 # - Sur une PR : seulement les classes ou fichiers du périmètre modifiés (ou dont le test l'est),
 #   avec le même seuil bloquant que le run complet (pit.mutationThreshold du pom, thresholds.break de Stryker).
 # Rapport HTML en artefact, mutants non tués dans le résumé du job.
@@ -94,11 +94,16 @@ jobs:
           path: target/pit-reports/
           if-no-files-found: ignore
 
+  # Périmètre complet en 4 lots (scripts/mutation-shards.py) : un seul job prenait 4 h 21. Le seuil n'est pas appliqué
+  # lot par lot mais par full-score, sur les 4 rapports réunis.
   full:
     if: github.event_name != 'pull_request'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    # Le périmètre complet ne tient pas en 90 min sur le runner partagé (aucun passage planifié terminé).
-    timeout-minutes: 300
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,20 +115,73 @@ jobs:
           java-version: "25"
           cache: maven
 
-      - name: Mutation testing (full scope, threshold enforced)
-        run: ./mvnw -B -Pmutation test-compile pitest:mutationCoverage
+      - name: Classes of this shard
+        id: targets
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          scripts/mutation-shards.py --self-test
+          classes="$(scripts/mutation-shards.py targets --shard "$SHARD" --of "${{ strategy.job-total }}")"
+          echo "classes=$classes" >> "$GITHUB_OUTPUT"
+          tr ',' '\n' <<< "$classes"
 
-      - name: Summary
-        if: always()
-        run: scripts/mutation-summary.py >> "$GITHUB_STEP_SUMMARY"
+      - name: Mutation testing (one shard, threshold enforced by full-score)
+        env:
+          TARGETS: ${{ steps.targets.outputs.classes }}
+        run: >
+          ./mvnw -B -Pmutation test-compile pitest:mutationCoverage
+          "-Dpit.targetClasses=$TARGETS" -Dpit.mutationThreshold=0
 
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pit-report
+          name: pit-report-${{ matrix.shard }}
           path: target/pit-reports/
           if-no-files-found: ignore
+          overwrite: true
+
+  full-score:
+    needs: full
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # curl, et non gh : l'image du runner auto-hébergé ne contient pas gh.
+      - name: Download shard reports
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          rm -rf shard-reports && mkdir shard-reports
+          curl -fsSL --retry 3 -H "Authorization: Bearer $TOKEN" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            | jq -r '.artifacts[] | select(.name | startswith("pit-report-")) | [.name, .archive_download_url] | @tsv' \
+            | while IFS=$'\t' read -r name url; do
+                curl -fsSL --retry 3 -H "Authorization: Bearer $TOKEN" -o "shard-reports/$name.zip" "$url"
+                unzip -q "shard-reports/$name.zip" mutations.xml -d "shard-reports/$name"
+              done
+
+      - name: Global score (threshold enforced)
+        run: scripts/mutation-shards.py score shard-reports --of 4
+
+      - name: Summary
+        if: always()
+        run: scripts/mutation-summary.py >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload merged report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pit-report
+          path: target/pit-reports/mutations.xml
+          if-no-files-found: ignore
+          overwrite: true
 
   frontend-changed-files:
     if: github.event_name == 'pull_request'

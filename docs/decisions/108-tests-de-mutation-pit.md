@@ -123,6 +123,13 @@ de méthode, pas la classe : le dépôt n'a pas d'autre méthode `uniqueId`. L'e
 périmètre, tests compris qui continuent de verrouiller les identifiants. `timeoutConstant`, `timeoutFactor` et
 `pit.mutationThreshold` ne changent pas.
 
+**Run complet en 4 lots (2027-01-02).** Mesure sur le runner partagé (4 vCPU) : 12 894 mutants, score 90 %, 4 h 21 en
+un seul job, au-delà des 90 minutes qui annulaient chaque passage planifié. Le job `full` devient une matrice de 4 lots
+calculés par `scripts/mutation-shards.py` (paquets répartis selon la taille des sources), et `full-score` applique
+`pit.mutationThreshold` au score des 4 rapports réunis. Un lot sans rapport fait échouer le score. Écarté : un seuil par
+lot, qui changerait le sens du cliquet. Sur un runner auto-hébergé unique (`CI_RUNNER`), les lots passent l'un après
+l'autre.
+
 **Écarté.** PIT dans `verify` (environ 25 min de plus à chaque build) ; l'infrastructure testée sous Spring (au moins
 3 h estimées sur 4 cœurs, faux survivants des classes Spring) ; analyse incrémentale `withHistory` (retirée de PIT
 libre, réservée à Arcmutate, commercial). Le seuil bloquant PIT sur les PR, d'abord écarté pour la même raison

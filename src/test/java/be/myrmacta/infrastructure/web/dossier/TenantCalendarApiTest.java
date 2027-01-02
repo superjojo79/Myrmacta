@@ -1,6 +1,7 @@
 package be.myrmacta.infrastructure.web.dossier;
 
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -13,6 +14,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import be.myrmacta.support.OidcClientTestConfiguration;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Arrays;
 import org.springframework.mock.web.MockMultipartFile;
 import com.sun.net.httpserver.HttpServer;
@@ -47,6 +50,11 @@ class TenantCalendarApiTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    /** Les fériés chargés suivent l'année en cours du tenant : aucune année figée dans les assertions sur la source. */
+    private static int currentYear() {
+        return LocalDate.now(ZoneId.of("Europe/Brussels")).getYear();
+    }
 
     @BeforeEach
     void clearCalendar() {
@@ -100,8 +108,9 @@ class TenantCalendarApiTest {
         mockMvc.perform(post("/api/tenant/calendar/belgian-federal-holidays").with(admin()).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sources[0].entryCount").value(20))
-                .andExpect(jsonPath("$.sources[0].entries[?(@.start == '2026-04-06')]").isNotEmpty())
-                .andExpect(jsonPath("$.sources[0].entries[?(@.start == '2026-05-14')]").isNotEmpty())
+                .andExpect(jsonPath("$.sources[0].entries[?(@.label == 'Lundi de Pâques')]", hasSize(2)))
+                .andExpect(jsonPath("$.sources[0].entries[?(@.label == 'Ascension')]", hasSize(2)))
+                .andExpect(jsonPath("$.sources[0].entries[?(@.start == '%s-07-21')]".formatted(currentYear())).isNotEmpty())
                 .andExpect(jsonPath("$.entries[0].start").value("2026-11-11"))
                 .andExpect(jsonPath("$.holidays").isEmpty());
 
@@ -217,7 +226,7 @@ class TenantCalendarApiTest {
                 .andExpect(jsonPath("$.sources[0].name").value("Fériés fédéraux belges"))
                 .andExpect(jsonPath("$.sources[0].entryCount").value(20))
                 .andExpect(jsonPath("$.sources[0].maskedUrl").doesNotExist())
-                .andExpect(jsonPath("$.sources[0].entries[?(@.start == '2026-12-25')].label", hasItem("Noël")))
+                .andExpect(jsonPath("$.sources[0].entries[?(@.start == '%s-12-25')].label".formatted(currentYear()), hasItem("Noël")))
                 .andExpect(jsonPath("$.entries.length()").value(1))
                 .andExpect(jsonPath("$.entries[0].nature").value("OPEN"))
                 .andExpect(jsonPath("$.holidays").isEmpty());
